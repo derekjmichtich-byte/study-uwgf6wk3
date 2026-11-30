@@ -21,6 +21,7 @@ PAGES = [  # (source html, site path)
     ("/workspace/practice/Kathryn_WordList6_Spelling.html",         "kathryn/spelling-word-list-6.html"),
     ("/workspace/practice/Kathryn_WordList7_Spelling.html",         "kathryn/spelling-word-list-7.html"),
     ("/workspace/practice/Kathryn_WordList8_Spelling.html",         "kathryn/spelling-word-list-8.html"),
+    ("/workspace/practice/Kathryn_WordList9_Spelling.html",         "kathryn/spelling-word-list-9.html"),
     ("/workspace/practice/Kathryn_Math_Quiz2_3.html",              "kathryn/math-quiz-2-3.html"),
     ("/workspace/practice/Eli_Math_Quiz5_Review.html",             "eli/math-quiz-5.html"),
     ("/workspace/practice/Eli_Number_Bonds_2x1.html",              "eli/number-bonds-2-digit-x-1-digit.html"),
