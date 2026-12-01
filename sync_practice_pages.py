@@ -27,6 +27,7 @@ PAGES = [  # (source html, site path)
     ("/workspace/practice/Eli_Number_Bonds_2x1.html",              "eli/number-bonds-2-digit-x-1-digit.html"),
     ("/workspace/practice/Eli_Number_Bonds_3digit.html",            "eli/number-bonds-3digit.html"),
     ("/workspace/practice/Eli_PA_Government_Test.html",             "eli/pa-government-test.html"),
+    ("/workspace/practice/Owen_Lesson55_Practice.html",            "owen/lesson-55-practice.html"),
     ("/workspace/owen-lesson27/Owen_Lesson27_Practice.html",        "owen/lesson-27.html"),
     ("/workspace/eli-eng28/Eli_English_Lessons28_31_Practice.html", "eli/english-test-review-lessons-28-31.html"),
     # weekly extra practice (built by practice/src/build.py from extra_practice.html + xp_<week>_<kid>.json)
