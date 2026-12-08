@@ -292,18 +292,25 @@
       "pdf": "spelling-word-list-9.pdf"
     },
     {
-      "title": "Reading Practice",
-      "subject": "Reading",
-      "date": "2026-11-30",
-      "html": "reading-practice.html",
-      "pdf": "reading-practice.pdf"
-    },
-    {
       "title": "Extra practice: week of Dec 5",
       "subject": "Spelling",
       "date": "2026-12-05",
       "html": "extra-practice-2026-12-05.html",
       "pdf": "extra-practice-2026-12-05.pdf"
+    },
+    {
+      "title": "Spelling Word List 10",
+      "subject": "Spelling",
+      "date": "2026-12-07",
+      "html": "spelling-word-list-10.html",
+      "pdf": "spelling-word-list-10.pdf"
+    },
+    {
+      "title": "Reading Practice",
+      "subject": "Reading",
+      "date": "2026-12-07",
+      "html": "reading-practice.html",
+      "pdf": "reading-practice.pdf"
     }
   ],
   "aydan": [
