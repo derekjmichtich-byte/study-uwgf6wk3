@@ -164,13 +164,6 @@
       "pdf": "spelling-vowel-sounds-ur-or.pdf"
     },
     {
-      "title": "Reading Practice",
-      "subject": "Reading",
-      "date": "2026-11-16",
-      "html": "reading-practice.html",
-      "pdf": "reading-practice.pdf"
-    },
-    {
       "title": "Number Bonds: 3-digit by 3-digit",
       "subject": "Math",
       "date": "2026-11-17",
@@ -197,6 +190,20 @@
       "date": "2026-12-05",
       "html": "extra-practice-2026-12-05.html",
       "pdf": "extra-practice-2026-12-05.pdf"
+    },
+    {
+      "title": "Spelling: Adding -ed or -ing (1)",
+      "subject": "Spelling",
+      "date": "2026-12-09",
+      "html": "spelling-adding-ed-or-ing-1.html",
+      "pdf": "spelling-adding-ed-or-ing-1.pdf"
+    },
+    {
+      "title": "Reading Practice",
+      "subject": "Reading",
+      "date": "2026-12-09",
+      "html": "reading-practice.html",
+      "pdf": "reading-practice.pdf"
     }
   ],
   "kathryn": [

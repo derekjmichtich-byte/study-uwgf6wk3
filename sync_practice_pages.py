@@ -14,6 +14,7 @@ PAGES = [  # (source html, site path)
     ("/workspace/practice/Eli_Spelling_Vowel_Sounds_ou_aw.html",    "eli/spelling-vowel-sounds-ou-aw.html"),
     ("/workspace/practice/Eli_Spelling_Vowel_Sounds_ar.html",       "eli/spelling-vowel-sounds-ar-air-ear.html"),
     ("/workspace/practice/Eli_Spelling_Vowel_Sounds_ur.html",       "eli/spelling-vowel-sounds-ur-or.html"),
+    ("/workspace/practice/Eli_Spelling_Adding_ed_ing_1.html",       "eli/spelling-adding-ed-or-ing-1.html"),
     ("/workspace/practice/Eli_Multiplication_Facts.html",           "eli/multiplication-facts.html"),
     ("/workspace/practice/Kathryn_Spelling_Practice.html",          "kathryn/silent-e-words.html"),
     ("/workspace/practice/Kathryn_WordList4_Spelling.html",         "kathryn/word-list-4.html"),
