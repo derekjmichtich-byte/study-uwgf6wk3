@@ -213,18 +213,25 @@
       "pdf": "spelling-adding-ed-or-ing-1.pdf"
     },
     {
-      "title": "Reading Practice",
-      "subject": "Reading",
-      "date": "2026-12-09",
-      "html": "reading-practice.html",
-      "pdf": "reading-practice.pdf"
-    },
-    {
       "title": "Extra practice: week of Dec 12",
       "subject": "Spelling",
       "date": "2026-12-12",
       "html": "extra-practice-2026-12-12.html",
       "pdf": "extra-practice-2026-12-12.pdf"
+    },
+    {
+      "title": "Spelling: Adding -ed or -ing (2)",
+      "subject": "Spelling",
+      "date": "2026-12-15",
+      "html": "spelling-adding-ed-or-ing-2.html",
+      "pdf": "spelling-adding-ed-or-ing-2.pdf"
+    },
+    {
+      "title": "Reading Practice",
+      "subject": "Reading",
+      "date": "2026-12-15",
+      "html": "reading-practice.html",
+      "pdf": "reading-practice.pdf"
     }
   ],
   "kathryn": [
