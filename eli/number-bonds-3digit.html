@@ -1598,7 +1598,16 @@ function celebrate(big){
     c.style.setProperty("--dx",(Math.random()*160-80)+"px");c.style.animationDelay=(Math.random()*.35)+"s";
     document.body.appendChild(c);(function(x){setTimeout(function(){x.remove();},2300);})(c);}
 }
-function num(s){s=String(s).replace(/[,\s]/g,"");return /^-?\d+$/.test(s)?parseInt(s,10):null;}
+function normMath(s){   // grading fix 2026-12-16: every minus/dash and space variant -> plain ASCII
+  return String(s==null?"":s)
+    .replace(/[\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u2043\uFE58\uFE63\uFF0D]/g,"-")
+    .replace(/[\uFF0B\uFE62]/g,"+")
+    .replace(/[\uFF10-\uFF19]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);})
+    .replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g,"")
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g," ");
+}
+function num(s){s=normMath(s).replace(/[,\s]/g,"").replace(/^\+/,"").replace(/\.$/,"");   // grading fix
+return /^-?\d+$/.test(s)?parseInt(s,10):null;}
 var LEGS3='<svg width="360" height="50" viewBox="0 0 360 50" aria-hidden="true"><line x1="180" y1="0" x2="60" y2="50" stroke="#7b4fa3" stroke-width="5"/><line x1="180" y1="0" x2="180" y2="50" stroke="#7b4fa3" stroke-width="5"/><line x1="180" y1="0" x2="300" y2="50" stroke="#7b4fa3" stroke-width="5"/></svg>';
 
 // ---------- place-value helpers + generators ----------

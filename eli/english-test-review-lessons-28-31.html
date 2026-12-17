@@ -742,7 +742,7 @@ var SKILLS=DATA.skills, Q=DATA.questions;
 var UFR={"½":" 1/2","¼":" 1/4","¾":" 3/4","⅓":" 1/3","⅔":" 2/3","⅕":" 1/5","⅖":" 2/5","⅗":" 3/5","⅘":" 4/5","⅙":" 1/6","⅚":" 5/6","⅛":" 1/8"};
 function basic(s){
   s=String(s==null?"":s).toLowerCase();
-  s=s.replace(/[\u2212\u2013\u2014\u2010\u2011]/g,"-").replace(/\u00a0/g," ");
+  s=s.replace(/[\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u2043\uFE58\uFE63\uFF0D]/g,"-").replace(/[\u2044\u2215\uFF0F]/g,"/").replace(/[\uFF0B\uFE62]/g,"+").replace(/[\uFF1C\uFE64]/g,"<").replace(/[\uFF1E\uFE65]/g,">").replace(/[\uFF1D\uFE66]/g,"=").replace(/[\u00D7\u22C5\u00B7\u2219\uFF0A]/g,"\u00d7").replace(/[\uFF10-\uFF19]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);}).replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g,"").replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g," ");   // grading fix 2026-12-16
   s=s.replace(/[½¼¾⅓⅔⅕⅖⅗⅘⅙⅚⅛]/g,function(c){return UFR[c];});
   return s;
 }
@@ -752,9 +752,11 @@ function toNum(raw){
   s=s.replace(/^(about|answer|is|=|\s)+/,"");
   s=s.replace(/^[a-z]+\s*=\s*/,"");                 // "x = 6", "w=4"
   s=s.replace(/\$/g,"").replace(/\s+/g," ").trim();
+  s=s.replace(/^\+\s*/,"").replace(/\s*\/\s*/g,"/");   // grading fix: leading + and spaces around /
   s=s.replace(/^(-)\s+/,"$1");
   s=s.replace(/\s*(\/|per)\s*[a-z]+\.?$/,"");       // "/bag", "per bag"
-  s=s.replace(/(\d)\s*[a-z°'".][a-z°'". ]*$/,"$1");  // trailing units: m, miles, tenths, °f, children
+  s=s.replace(/(\d)\s*[a-z°'".][a-z°'". ]*$/,"$1");
+  s=s.replace(/(\d)\s*[a-z]+\s*[23]$/,"$1");   // grading fix: units like mm3, cm3  // trailing units: m, miles, tenths, °f, children
   s=s.trim();
   var m;
   if((m=s.match(/^(-?)(\d+)(?:\s+|-|\s*and\s*)(\d+)\/(\d+)$/))) return (m[1]?-1:1)*(+m[2]+ +m[3]/ +m[4]);
@@ -767,6 +769,7 @@ function algebra(raw,ineqMode){
   if(ineqMode){s=s.replace(/≥|=>/g,">=").replace(/≤|=</g,"<=");}
   else{s=s.replace(/^[a-z]+=/,"");}                  // "h=l+3", "height=l+3"
   s=s.replace(/^\((.*)\)$/,"$1");
+  s=s.replace(/\.+$/,"");   // grading fix: a final period is ignored
   return s;
 }
 function esc(t){return t.replace(/[.*+?^${}()|[\]\\\/]/g,"\\$&");}

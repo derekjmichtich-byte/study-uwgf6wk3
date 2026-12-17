@@ -1595,7 +1595,17 @@ function yard(){var b='<rect x="20" y="20" width="540" height="40" fill="#ffe3a3
 function visual(v){if(!v)return "";return {round:round,col:col,geo:geo,area:area,rect:rect,tri:tri,frac:frac,bar:bar,rainbow:rainbow,coins:coins,yard:yard}[v.t](v);}
 function choiceHTML(q,c){return c;}
 // flexible number reading: "1,384" "1384 " "22 cm" "$23" "23 quarters" "1 yard" -> number (null if no number)
-function parseNum(s){s=String(s).toLowerCase().replace(/[,\s$]/g,"");var m=s.match(/^-?\d+(\.\d+)?/);return m?parseFloat(m[0]):null;}
+function normMath(s){   // grading fix 2026-12-16: every minus/dash, slash and space variant -> plain ASCII
+  return String(s==null?"":s)
+    .replace(/[\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u2043\uFE58\uFE63\uFF0D]/g,"-")
+    .replace(/[\u2044\u2215\uFF0F]/g,"/")
+    .replace(/[\uFF0B\uFE62]/g,"+")
+    .replace(/[\uFF10-\uFF19]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);})
+    .replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g,"")
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g," ");
+}
+function parseNum(s){s=normMath(s).toLowerCase().replace(/[,\s$]/g,"").replace(/^\+/,"").replace(/(\d)[a-z]+[23]?$/,"$1");   // grading fix
+var m=s.match(/^-?\d+(\.\d+)?/);return m?parseFloat(m[0]):null;}
 // ---------- adaptive extra practice: generators (one per skill, same format as Q) ----------
 var ri=Adapt.ri,pk=Adapt.pick,CH=Adapt.choices;
 var WORDN=["zero","one","two","three","four","five","six","seven","eight","nine","ten"];

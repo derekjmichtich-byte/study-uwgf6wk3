@@ -772,11 +772,20 @@ var SKILLS={
 
 // ---------- Answer normalizing ----------
 // Removes commas, spaces, $ and unit words ("ft", "inches", "boxes", "quarters"...), then reads the number.
+function normMath(s){   // grading fix 2026-12-16: every minus/dash, slash and space variant -> plain ASCII
+  return String(s==null?"":s)
+    .replace(/[\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u2043\uFE58\uFE63\uFF0D]/g,"-")
+    .replace(/[\u2044\u2215\uFF0F]/g,"/")
+    .replace(/[\uFF0B\uFE62]/g,"+")
+    .replace(/[\uFF10-\uFF19]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);})
+    .replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g,"")
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g," ");
+}
 function toNum(s){
   if(s==null) return NaN;
-  s=String(s).toLowerCase().replace(/[\u00a0\s,$]/g,"");
+  s=normMath(s).toLowerCase().replace(/[\u00a0\s,$]/g,"").replace(/^\+/,"");   // grading fix
   s=s.replace(/^(about|=)+/,"");
-  s=s.replace(/[a-z°'".]+$/,"");      // trailing units: ft, in., inches, boxes, °, lb ...
+  s=s.replace(/[a-z°'".]+$/,"").replace(/(\d)[a-z]+[23]$/,"$1");   // grading fix: units like cm3      // trailing units: ft, in., inches, boxes, °, lb ...
   s=s.replace(/^[a-z]+(?=\d)/,"");     // leading word, e.g. "is72" (rare)
   if(!/^-?\d+(\.\d+)?$/.test(s)) return NaN;
   return parseFloat(s);

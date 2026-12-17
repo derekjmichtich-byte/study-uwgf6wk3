@@ -1820,14 +1820,23 @@ function celebrate(big){
     document.body.appendChild(c);(function(x){setTimeout(function(){x.remove();},2300);})(c);}
 }
 // ---------- answer checking ----------
+function normMath(s){   // grading fix 2026-12-16: every minus/dash, slash and space variant -> plain ASCII
+  return String(s==null?"":s)
+    .replace(/[\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u2043\uFE58\uFE63\uFF0D]/g,"-")
+    .replace(/[\u2044\u2215\uFF0F]/g,"/")
+    .replace(/[\uFF0B\uFE62]/g,"+")
+    .replace(/[\uFF10-\uFF19]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);})
+    .replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g,"")
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g," ");
+}
 function parseNum(s){
-  s=String(s).trim().replace(/\u2212/g,"-").replace(/[$,\s]/g,"").replace(/(cents?|¢|dollars?|[a-z]+\.?)$/i,"");
+  s=normMath(s).trim().replace(/[$,\s]/g,"").replace(/\.\s*$/,"").replace(/^\s*\+\s*/,"").replace(/^(-)\s+/,"$1").replace(/\s*(?:(?:cubic|square)\s+)?(?:[a-zA-Z]+\s*(?:\^\s*[23]|[²³]|[23])?|[²³])\s*$/i,"");   // grading fix: trailing period, leading +, units like mm³ / mm^3 / mm3
   if(s.charAt(0)===".")s="0"+s;
   return /^-?\d+(\.\d+)?$/.test(s)?parseFloat(s):null;
 }
 // "frac": fraction / mixed number / decimal, any equivalent value (form:"improper" -> must be typed as a/b); added 2026-10-24
 function parseFrac(s){
-  s=String(s).trim().replace(/\u2212/g,"-").replace(/\s+/g," ").replace(/ ?\/ ?/g,"/");var m;
+  s=normMath(s).trim().replace(/\.\s*$/,"").replace(/^\s*\+\s*/,"").replace(/\s+/g," ").replace(/ ?\/ ?/g,"/");var m;
   if((m=s.match(/^(-?)(\d+)[ -](\d+)\/(\d+)$/))){var d=+m[4];if(!d)return null;var n=(+m[2])*d+(+m[3]);return [m[1]?-n:n,d];}
   if((m=s.match(/^(-?\d+)\/(\d+)$/))){if(!+m[2])return null;return [+m[1],+m[2]];}
   var v=parseNum(s);if(v===null)return null;var p=1;while(Math.abs(Math.round(v*p)-v*p)>1e-9&&p<1e6)p*=10;return [Math.round(v*p),p];
@@ -1836,7 +1845,7 @@ function normWord(q,s){s=String(s).trim().replace(/[\u2018\u2019\u02bc`]/g,"'").
 function grade(q,given){
   if(q.type==="choice")return given===q.ans;
   if(q.type==="word")return [q.ans].concat(q.alt||[]).some(function(a){return normWord(q,a)===normWord(q,given);});
-  if(q.type==="frac"){if(q.form==="improper"&&!/^\s*-?\d+\s*\/\s*\d+\s*$/.test(String(given)))return false;
+  if(q.type==="frac"){if(q.form==="improper"&&!/^\s*\+?\s*-?\d+\s*\/\s*\d+\s*\.?\s*$/.test(normMath(given)))return false;   /* grading fix 2026-12-16b: optional leading + and trailing period */
     var f=parseFrac(given);return !!f&&f[0]*q.den===q.num*f[1];}
   if(q.type==="spell")return String(given).trim().toLowerCase()===String(q.ans).toLowerCase();
   var v=parseNum(given);if(v===null)return false;
