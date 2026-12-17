@@ -993,9 +993,20 @@ function celebrate(big){
     document.body.appendChild(c);(function(x){setTimeout(function(){x.remove();},2300);})(c);}
 }
 /* ---------- parsing helpers ---------- */
-function clean(s){return String(s==null?"":s).replace(/[\u2212\u2013\u2014]/g,"-").replace(/[×·]/g,"*").replace(/÷/g,"/").replace(/\u00a0/g," ");}
+function clean(s){   // grading fix 2026-12-16: every minus/dash, times sign, slash and space variant -> plain ASCII
+  return String(s==null?"":s)
+    .replace(/[\u2212\u2010\u2011\u2012\u2013\u2014\u2015\u2043\uFE58\uFE63\uFF0D]/g,"-")
+    .replace(/[\u00D7\u22C5\u00B7\u2219\u2022\u204E\uFF0A\u2715\u2716]/g,"*")
+    .replace(/[\u00F7\u2044\u2215\uFF0F]/g,"/")
+    .replace(/[\uFF0B\uFE62\u207A]/g,"+")
+    .replace(/[\uFF08\uFE59]/g,"(").replace(/[\uFF09\uFE5A]/g,")")
+    .replace(/[\uFF1D\uFE66]/g,"=")
+    .replace(/[\uFF10-\uFF19]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);})
+    .replace(/[\u200B-\u200F\u2060\uFEFF\u00AD]/g,"")
+    .replace(/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000]/g," ");}
 function toNum(s){
-  s=clean(s).replace(/^\s*\+/,"").replace(/[$,%°]/g,"").replace(/[a-zA-Z²³]+\s*$/,"").trim();if(!s)return null;
+  s=clean(s).replace(/\.\s*$/,"").replace(/^\s*\+\s*/,"").replace(/^\s*\+/,"").replace(/[$,%°]/g,"").replace(/\s*(?:(?:cubic|square)\s+)?(?:[a-zA-Z]+\s*(?:\^\s*[23]|[²³]|[23])?|[²³])\s*$/,"").replace(/(\d)\s+[a-zA-Z][a-zA-Z\s]*$/,"$1").trim();if(!s)return null;
+  s=s.replace(/^(-)\s+/,"$1").replace(/\s*\/\s*/g,"/");
   var m=s.match(/^(-?)\s*(\d+)\s+(\d+)\s*\/\s*(\d+)$/);if(m){var v=(+m[2])+(+m[3])/(+m[4]);return m[1]?-v:v;}
   m=s.match(/^(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/);if(m&&+m[2]!==0)return (+m[1])/(+m[2]);
   if(/^-?(\d+\.?\d*|\.\d+)$/.test(s))return parseFloat(s);
@@ -1003,7 +1014,7 @@ function toNum(s){
   return null;
 }
 function parseExpr(str,v){   // returns function(x)->number, or null if it can't be read
-  var s=clean(str).toLowerCase().replace(/\s+/g,"");if(!s)return null;
+  var s=clean(str).toLowerCase().replace(/\s+/g,"").replace(/\.+$/,"");if(!s)return null;   // grading fix: a final period is ignored
   var toks=[],i=0,m;
   while(i<s.length){var c=s[i];
     if(/[0-9.]/.test(c)){m=s.slice(i).match(/^\d*\.?\d+|^\d+\.?/);if(!m)return null;toks.push({n:parseFloat(m[0])});i+=m[0].length;}
@@ -1156,8 +1167,14 @@ function mkField(f,ctx){
   var row=el("div","frow"),w={f:f,row:row,msg:""};
   if(f.pre)row.appendChild(el("span","pre",esc(f.pre)));
   function input(wide,ph){var inp=el("input","bi"+(wide?" wide":""));inp.type="text";inp.setAttribute("autocomplete","off");inp.setAttribute("autocapitalize","off");inp.setAttribute("spellcheck","false");inp.inputMode="text";
-    if(ph||f.ph)inp.placeholder=ph||f.ph;inp.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();ctx.check();}});return inp;}
+    if(ph||f.ph)inp.placeholder=ph||f.ph;inp.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();ctx.check();}});inp.addEventListener("input",function(){if(ctx.edited)ctx.edited();});return inp;}   // grading fix: editing clears the previous "wrong" mark
   function markEl(e,ok){e.classList.remove("ok","bad");e.classList.add(ok?"ok":"bad");}
+  ctx.edited=function(){   // grading fix 2026-12-16: once the answer is changed, the old "Not quite" no longer describes what is typed
+    if(ctx.done&&ctx.done())return;
+    row.querySelectorAll(".bad").forEach(function(e){e.classList.remove("bad");});
+    var card=row.closest("#qcard"),m=card&&card.querySelector("#msg");
+    if(m&&m.classList.contains("wrong")&&m.textContent&&m.textContent!=="Fill in every answer first."){m.textContent="Answer changed. Press Check when you're ready.";m.className="msg";}
+  };
   if(f.type==="num"){
     var inp=input(false,f.ph);row.appendChild(inp);if(f.post)row.appendChild(el("span","post",esc(f.post)));
     w.value=function(){return inp.value;};w.disable=function(){inp.disabled=true;};
@@ -1169,7 +1186,7 @@ function mkField(f,ctx){
     var inp2=input(true,f.ph);row.appendChild(inp2);
     w.value=function(){return inp2.value;};w.disable=function(){inp2.disabled=true;};
     w.grade=function(){w.msg="";var raw=inp2.value.trim();if(!raw)return{empty:true,ok:false};var s=clean(raw).toLowerCase().replace(/\s+/g,""),rhs=s,ok=true;
-      if(s.indexOf("=")>=0){var parts=s.split("=");if(parts.length!==2||!f.needeq||parts[0]!==f.needeq){ok=false;w.msg="Write it like "+(f.needeq||"")+" = ...";}rhs=parts[1];}
+      if(s.indexOf("=")>=0){var parts=s.split("=");if(parts.length!==2||!f.needeq||parts[0].replace(/^\+/,"")!==f.needeq){ok=false;w.msg="Write it like "+(f.needeq||"")+" = ...";}rhs=parts[1];}
       var fn=ok?parseExpr(rhs,f.v):null;
       if(ok&&!fn){ok=false;w.msg=w.msg||"I can't read that. Use numbers, the letter "+f.v+", + and −.";}
       if(ok){[-3,-1,0,1,2,5,7].forEach(function(x){var got=fn(x),want=f.a*x+f.b;if(!isFinite(got)||Math.abs(got-want)>1e-6)ok=false;});
@@ -1182,7 +1199,7 @@ function mkField(f,ctx){
     var inp3=input(true,f.ph);row.appendChild(inp3);
     w.value=function(){return inp3.value;};w.disable=function(){inp3.disabled=true;};
     w.grade=function(){w.msg="";var raw=inp3.value.trim();if(!raw)return{empty:true,ok:false};
-      var s=clean(raw).replace(/[$\s]/g,""),m=s.match(/^\(?(-?\d+(?:\.\d+)?)\)?\+\(?(-?\d+(?:\.\d+)?)\)?=\(?(-?\d+(?:\.\d+)?)\)?$/),ok=false;
+      var s=clean(raw).replace(/\.\s*$/,"").replace(/[$\s]/g,""),m=s.match(/^\(?(-?\d+(?:\.\d+)?)\)?\+\(?(-?\d+(?:\.\d+)?)\)?=\(?(-?\d+(?:\.\d+)?)\)?$/),ok=false;
       if(!m){w.msg=(/\d-\d|\)-\(?\d/.test(s)&&s.indexOf("+")<0)?"Write it as an ADDITION equation, like 8 + (\u22123) = 5.":"Write it like  8 + (\u22123) = 5  (two numbers added, then = the answer).";}
       else{var a=+m[1],b=+m[2],c=+m[3],t=f.terms,same=(a===t[0]&&b===t[1])||(a===t[1]&&b===t[0]);
         ok=same&&c===f.sum;if(!ok){if(!same&&Math.abs(a+b-f.sum)<1e-9)w.msg="That adds up, but use the numbers from the problem (a check is negative).";else if(same)w.msg="The numbers are right. Check the answer after the = sign.";else w.msg="Check which numbers are positive and which are negative.";}}
