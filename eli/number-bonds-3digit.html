@@ -1796,6 +1796,7 @@ function home(){
 function box(inp,f,ph){
   var x=el("input","bi");x.id="in_"+f;x.setAttribute("inputmode","numeric");x.setAttribute("autocomplete","off");x.setAttribute("enterkeyhint","next");x.placeholder=ph||"?";inp[f]=x;
   x.addEventListener("keydown",function(e){if(e.key==="Enter"){var keys=Object.keys(inp),i=keys.indexOf(f);if(i>=0&&i<keys.length-1)inp[keys[i+1]].focus();else if(!nx.disabled)nx.click();else chk.click();}});
+  x.addEventListener("input",function(){if(x.disabled)return;x.classList.remove("bad");var m3=document.getElementById("msg");if(m3&&m3.textContent){m3.textContent="Answer changed. Press Check when you're ready.";m3.className="msg";}});   // stale-verdict fix 2026-12-16: editing a typed answer clears the old verdict and red mark
   return x;
 }
 function circ(html,cls){var d=el("div","bcirc"+(cls?" "+cls:""));if(typeof html==="string")d.innerHTML=html;else d.appendChild(html);return d;}

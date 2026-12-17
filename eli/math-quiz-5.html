@@ -1777,6 +1777,7 @@ function start(orig,mode){
       fr.appendChild(inp);if(q.unit)fr.appendChild(el("span","sub",q.unit));
       fr.appendChild(btn("green big","Check ✓",function(){var v=inp.value.trim();if(!v)return;var n=parseNum(v);grade(v,n!==null&&n===parseNum(q.ans),null);},"checkBtn"));
       inp.addEventListener("keydown",function(e){if(e.key==="Enter"){if(!nx.disabled)nx.click();else document.getElementById("checkBtn").click();}});
+      inp.addEventListener("input",function(){if(done)return;inp.classList.remove("bad");if(msg.textContent){msg.textContent="Answer changed. Press Check when you're ready.";msg.className="msg";}});   // stale-verdict fix 2026-12-16: editing a typed answer clears the old verdict and red mark
       card.appendChild(fr);setTimeout(function(){inp.focus();},50);
     }
     var hb=el("div","hintbox","💡 "+q.hint);hb.id="hint";card.appendChild(hb);

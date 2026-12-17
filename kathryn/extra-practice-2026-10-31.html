@@ -2166,6 +2166,7 @@ function start(orig,mode,round){
       inp.setAttribute("inputmode",(q.type==="spell"||q.type==="word"||q.type==="frac")?"text":(q.type==="money"||String(q.ans).indexOf(".")>=0||KID==="owen")?"decimal":"numeric");
       inp.placeholder=q.type==="spell"?"type the word":q.type==="word"?"your answer":q.type==="frac"?"like 1 1/2 or 3/2":"answer";
       inp.addEventListener("keydown",function(e){if(e.key==="Enter"){if(!nx.disabled)nx.click();else check();}});
+      inp.addEventListener("input",function(){if(done)return;inp.classList.remove("bad");if(msg.textContent){msg.textContent="Answer changed. Press Check when you're ready.";msg.className="msg";}});   // stale-verdict fix 2026-12-16: editing a typed answer clears the old verdict and red mark
       ir.appendChild(inp);var chk=btn("green big","Check ✓",check,"checkBtn");ir.appendChild(chk);card.appendChild(ir);
     }
     var hb=el("div","hintbox","💡 "+esc(q.hint));hb.id="hint";card.appendChild(hb);

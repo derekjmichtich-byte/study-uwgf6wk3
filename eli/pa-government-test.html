@@ -1077,6 +1077,7 @@ function start(orig,mode,round){
       q.parts.forEach(function(p){
         if(typeof p==="number"){var x=el("input","bi");x.id="in_"+n;x.setAttribute("inputmode","numeric");x.setAttribute("autocomplete","off");x.placeholder="?";x.dataset.want=p;
           (function(idx){x.addEventListener("keydown",function(e){if(e.key==="Enter"){if(idx<inputs.length-1)inputs[idx+1].focus();else chk.click();}});})(n);
+          x.addEventListener("input",function(){if(done)return;x.classList.remove("bad");if(msg.textContent){msg.textContent="Answer changed. Press Check when you're ready.";msg.className="msg";}});   // stale-verdict fix 2026-12-16: editing a typed answer clears the old verdict and red mark
           inputs.push(x);fl.appendChild(x);n++;}
         else fl.appendChild(document.createTextNode(p));
       });

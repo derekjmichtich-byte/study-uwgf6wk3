@@ -1211,7 +1211,8 @@ function start(orig,mode,round){
     card.appendChild(el("div","qtext",q.n+" × "+q.m+" = ?")).id="qtext";
     var inp={};
     function box(f,ph){var x=el("input","bi");x.id="in_"+f;x.setAttribute("inputmode","numeric");x.setAttribute("autocomplete","off");x.placeholder=ph||"?";inp[f]=x;
-      x.addEventListener("keydown",function(e){if(e.key==="Enter"){if(!nx.disabled)nx.click();else chk.click();}});return x;}
+      x.addEventListener("keydown",function(e){if(e.key==="Enter"){if(!nx.disabled)nx.click();else chk.click();}});x.addEventListener("input",function(){if(done)return;x.classList.remove("bad");if(msg.textContent){msg.textContent="Answer changed. Press Check when you're ready.";msg.className="msg";}});   // stale-verdict fix 2026-12-16: editing a typed answer clears the old verdict and red mark
+      return x;}
     var bond=el("div","bond");bond.id="bond";
     var top=el("div","bcirc top",String(q.n));bond.appendChild(top);bond.appendChild(el("div",null,LEGS));
     var kids=el("div","bkids");

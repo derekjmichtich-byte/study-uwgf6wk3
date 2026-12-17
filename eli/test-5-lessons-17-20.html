@@ -1005,7 +1005,7 @@ function render(){
       if(f.ph) inp.placeholder=f.ph;
       inp.setAttribute("aria-label","answer "+(fi+1));
       inp.addEventListener("keydown",function(e){if(e.key==="Enter"){e.preventDefault();if(!state.done)doCheck();else next();}});
-      inp.addEventListener("input",function(){inp.classList.remove("bad");});
+      inp.addEventListener("input",function(){inp.classList.remove("bad");var fbE=document.getElementById("fb");if(!state.done&&fbE&&fbE.className.indexOf("wrong")>=0&&fbE.textContent.indexOf("Fill in every")<0){fbE.className="feedback";fbE.textContent="Answer changed. Press Check when you're ready.";fbE.style.display="block";}});   // stale-verdict fix 2026-12-16: editing a typed answer clears the old verdict and red mark
       w.appendChild(inp);
       inputs.push({get:function(){return inp.value;},mark:function(ok){inp.classList.remove("ok","bad");inp.classList.add(ok?"ok":"bad");if(ok)inp.readOnly=state.done;},focus:function(){inp.focus();},inp:inp});
     }
