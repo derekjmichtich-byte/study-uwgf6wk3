@@ -33,6 +33,7 @@ PAGES = [  # (source html, site path)
     ("/workspace/practice/Owen_Lesson55_Practice.html",            "owen/lesson-55-practice.html"),
     ("/workspace/practice/Owen_Lessons57_60_Test.html",           "owen/lessons-57-60-test.html"),
     ("/workspace/practice/Owen_Lessons61_62_Test.html",           "owen/lessons-61-62-test.html"),
+    ("/workspace/practice/Owen_Lessons61_64_Test.html",           "owen/lessons-61-64-test.html"),
     ("/workspace/owen-lesson27/Owen_Lesson27_Practice.html",        "owen/lesson-27.html"),
     ("/workspace/eli-eng28/Eli_English_Lessons28_31_Practice.html", "eli/english-test-review-lessons-28-31.html"),
     # weekly extra practice (built by practice/src/build.py from extra_practice.html + xp_<week>_<kid>.json)
