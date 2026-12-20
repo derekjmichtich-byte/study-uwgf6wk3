@@ -75,6 +75,26 @@ def mature_index(k, n, c, items):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{html.escape(n)} — study hub</title>
 <style>{MCSS}</style></head><body><header><a href="../">← Home</a><h1>{html.escape(n)}’s study hub</h1></header><main>{body}</main>{ping}</body></html>\n""")
+def game_testing_card(k, gt):
+    """Optional parent-controlled Game Testing card for Owen, Eli, Kathryn."""
+    if not gt or not gt.get("enabled"):
+        return ""
+    kids = [x.lower() for x in (gt.get("kids") or [])]
+    if k not in kids or not gt.get("url"):
+        return ""
+    title = html.escape(gt.get("title") or "New Game")
+    note = html.escape(gt.get("note") or "Try this new game and tell Dad what you think!")
+    url = html.escape(gt["url"])
+    hub = ""
+    if gt.get("hubUrl"):
+        hub = f'<a class="pdf" href="{html.escape(gt["hubUrl"])}" target="_blank" rel="noopener">🕹️ Open Game Hub</a>'
+    return (
+        f'<div class="card" id="game-testing" style="--c:#00bbf9">'
+        f'<span class="tag" style="background:#00bbf9">🎮 Game Testing</span>'
+        f'<h2>{title}</h2><p class="date">{note}</p>'
+        f'<a class="btn" href="{url}" target="_blank" rel="noopener">▶ Play &amp; Test</a>'
+        f'{hub}</div>'
+    )
 def fmt(d):
     return datetime.date.fromisoformat(d).strftime("%a, %b %-d, %Y")
 def main():
@@ -85,7 +105,7 @@ def main():
         if k in MATURE:
             mature_index(k, n, c, data.get(k, [])); continue
         items = sorted(data.get(k, []), key=lambda x: x["date"], reverse=True)
-        cards = ""
+        cards = game_testing_card(k, data.get("gameTesting"))
         for it in items:
             sc = SUBJ.get(it["subject"].lower(), "#888")
             pr = f'<a class="btn" href="{html.escape(it["html"])}">▶ Practice</a>' if it.get("html") else ""

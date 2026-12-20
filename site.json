@@ -101,14 +101,14 @@
       "pdf": "spelling-short-o-long-o.pdf"
     },
     {
-      "title": "Test 5 (lessons 17\u201320)",
+      "title": "Test 5 (lessons 17–20)",
       "subject": "Math",
       "date": "2026-10-01",
       "html": "test-5-lessons-17-20.html",
       "pdf": "test-5-lessons-17-20.pdf"
     },
     {
-      "title": "Math review: Quiz 5 (lessons 17\u201320)",
+      "title": "Math review: Quiz 5 (lessons 17–20)",
       "subject": "Math",
       "date": "2026-10-10",
       "html": "math-quiz-5.html",
@@ -136,7 +136,7 @@
       "pdf": "spelling-vowel-sounds-oo.pdf"
     },
     {
-      "title": "English Test Review: Lessons 28\u201331",
+      "title": "English Test Review: Lessons 28–31",
       "subject": "English",
       "date": "2026-10-22",
       "html": "english-test-review-lessons-28-31.html",
@@ -150,7 +150,7 @@
       "pdf": "extra-practice-2026-10-24.pdf"
     },
     {
-      "title": "Spelling: Vowel Sounds /ou/ & /\u00f4/",
+      "title": "Spelling: Vowel Sounds /ou/ & /ô/",
       "subject": "Spelling",
       "date": "2026-10-28",
       "html": "spelling-vowel-sounds-ou-aw.html",
@@ -171,7 +171,7 @@
       "pdf": "extra-practice-2026-11-07.pdf"
     },
     {
-      "title": "Spelling: Vowel Sounds /\u00e4r/, /\u00e2r/ & /\u00eer/",
+      "title": "Spelling: Vowel Sounds /är/, /âr/ & /îr/",
       "subject": "Spelling",
       "date": "2026-11-11",
       "html": "spelling-vowel-sounds-ar-air-ear.html",
@@ -185,7 +185,7 @@
       "pdf": "extra-practice-2026-11-14.pdf"
     },
     {
-      "title": "Spelling: More Vowel + /r/ Sounds /\u00fbr/ & /\u00f4r/",
+      "title": "Spelling: More Vowel + /r/ Sounds /ûr/ & /ôr/",
       "subject": "Spelling",
       "date": "2026-11-16",
       "html": "spelling-vowel-sounds-ur-or.html",
@@ -257,7 +257,7 @@
   ],
   "kathryn": [
     {
-      "title": "Spelling: Silent e \u2014 List 3 retest",
+      "title": "Spelling: Silent e — List 3 retest",
       "subject": "Spelling",
       "date": "2026-10-11",
       "html": "silent-e-words.html",
@@ -378,32 +378,44 @@
   ],
   "aydan": [
     {
-      "title": "CHEM 110 Exam 3 \u2014 Practice & Timed Mock Exam",
+      "title": "CHEM 110 Exam 3 — Practice & Timed Mock Exam",
       "subject": "Chemistry",
       "date": "2026-11-05",
       "html": "chem110-exam3-practice.html",
       "pdf": "chem110-exam3-study-guide.pdf"
     },
     {
-      "title": "CHEM 110 Exam 3 \u2014 Study Guide",
+      "title": "CHEM 110 Exam 3 — Study Guide",
       "subject": "Chemistry",
       "date": "2026-11-05",
       "html": "chem110-exam3-study-guide.html",
       "pdf": "chem110-exam3-study-guide.pdf"
     },
     {
-      "title": "CHEM 110 Final \u2014 Practice & Timed Mock Exam",
+      "title": "CHEM 110 Final — Practice & Timed Mock Exam",
       "subject": "Chemistry",
       "date": "2026-11-04",
       "html": "chem110-practice.html",
       "pdf": "chem110-study-guide.pdf"
     },
     {
-      "title": "CHEM 110 Final \u2014 Study Guide",
+      "title": "CHEM 110 Final — Study Guide",
       "subject": "Chemistry",
       "date": "2026-11-04",
       "html": "chem110-study-guide.html",
       "pdf": "chem110-study-guide.pdf"
     }
-  ]
+  ],
+  "gameTesting": {
+    "enabled": true,
+    "title": "Sleigh Stack",
+    "note": "Try Dad's new game and tell him what you think!",
+    "url": "https://boring-hub-preview-derekjmichtich-4268.vercel.app/games/sleigh-stack/",
+    "hubUrl": "https://boring-hub-preview-derekjmichtich-4268.vercel.app/?site=math",
+    "kids": [
+      "owen",
+      "eli",
+      "kathryn"
+    ]
+  }
 }
