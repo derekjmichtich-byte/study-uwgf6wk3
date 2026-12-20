@@ -408,14 +408,19 @@
   ],
   "gameTesting": {
     "enabled": true,
-    "title": "Sleigh Stack",
-    "note": "Try Dad's new game and tell him what you think!",
-    "url": "https://boring-hub-preview-derekjmichtich-4268.vercel.app/games/sleigh-stack/",
-    "hubUrl": "https://boring-hub-preview-derekjmichtich-4268.vercel.app/?site=math",
     "kids": [
       "owen",
       "eli",
       "kathryn"
+    ],
+    "hubUrl": "https://boring-hub-preview-derekjmichtich-4268.vercel.app/?site=math",
+    "games": [
+      {
+        "slug": "sleigh-stack",
+        "title": "Sleigh Stack",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/sleigh-stack/index.html"
+      }
     ]
   }
 }

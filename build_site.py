@@ -75,26 +75,149 @@ def mature_index(k, n, c, items):
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow"><title>{html.escape(n)} — study hub</title>
 <style>{MCSS}</style></head><body><header><a href="../">← Home</a><h1>{html.escape(n)}’s study hub</h1></header><main>{body}</main>{ping}</body></html>\n""")
+GT_KIDS = ("owen", "eli", "kathryn")  # never aydan
+GT_PREFIX = "kids-gametest-"
+def gt_games(gt):
+    """Normalized list of locally hosted games from gameTesting.games (enabled games only)."""
+    import re
+    out = []
+    for g in (gt or {}).get("games") or []:
+        if not isinstance(g, dict) or g.get("enabled") is False: continue
+        slug = str(g.get("slug") or "").strip()
+        if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug): print("  (gameTesting: skipping bad slug", repr(slug), ")"); continue
+        lp = (g.get("localPath") or f"games/{slug}/index.html").lstrip("/")
+        if not lp.startswith("games/") or ".." in lp or "://" in lp: print("  (gameTesting: skipping bad localPath", repr(lp), ")"); continue
+        if not os.path.isfile(os.path.join(ROOT, lp)): print("  (gameTesting: missing local file", lp, "- skipping)"); continue
+        out.append({"slug": slug, "title": g.get("title") or slug, "note": g.get("note") or "Try this new game and tell Dad what you think!", "localPath": lp})
+    return out
+def gt_kids(gt):
+    return [x for x in GT_KIDS if x in [str(y).lower() for y in ((gt or {}).get("kids") or [])]]
+def gt_active(gt):
+    return bool(gt and gt.get("enabled") and gt_games(gt) and gt_kids(gt))
 def game_testing_card(k, gt):
-    """Optional parent-controlled Game Testing card for Owen, Eli, Kathryn."""
+    """Optional parent-controlled Game Testing card for Owen, Eli, Kathryn (never Aydan).
+    games[] -> same-origin local copies (../games/<slug>/index.html) that the service worker caches for offline play.
+    Deliberately NO download / 'Save for Offline' link: Dad's enabled toggle must stay in full control.
+    Legacy fallback: a single top-level 'url' (external link, as before) when no local games are listed."""
     if not gt or not gt.get("enabled"):
         return ""
-    kids = [x.lower() for x in (gt.get("kids") or [])]
-    if k not in kids or not gt.get("url"):
+    if k not in gt_kids(gt):
         return ""
-    title = html.escape(gt.get("title") or "New Game")
-    note = html.escape(gt.get("note") or "Try this new game and tell Dad what you think!")
-    url = html.escape(gt["url"])
     hub = ""
     if gt.get("hubUrl"):
         hub = f'<a class="pdf" href="{html.escape(gt["hubUrl"])}" target="_blank" rel="noopener">🕹️ Open Game Hub</a>'
-    return (
-        f'<div class="card" id="game-testing" style="--c:#00bbf9">'
-        f'<span class="tag" style="background:#00bbf9">🎮 Game Testing</span>'
-        f'<h2>{title}</h2><p class="date">{note}</p>'
-        f'<a class="btn" href="{url}" target="_blank" rel="noopener">▶ Play &amp; Test</a>'
-        f'{hub}</div>'
-    )
+    games = gt_games(gt)
+    if games:
+        blocks = []
+        for i, g in enumerate(games):
+            sep = ' style="margin-top:18px;padding-top:14px;border-top:2px dashed #cdeeff"' if i else ""
+            blocks.append(
+                f'<div class="gt-game"{sep}><h2>{html.escape(g["title"])}</h2><p class="date">{html.escape(g["note"])}</p>'
+                f'<a class="btn" href="../{html.escape(g["localPath"])}">▶ Play &amp; Test</a>'
+                f'<div class="gt-offline" data-gt-path="{html.escape(g["localPath"])}" hidden style="margin-top:8px;font-size:.9rem;color:#2a9d8f;font-weight:700">✓ Offline Ready</div></div>')
+        return (f'<div class="card" id="game-testing" style="--c:#00bbf9">'
+                f'<span class="tag" style="background:#00bbf9">🎮 Game Testing</span>' + "".join(blocks) + hub + '</div>')
+    if gt.get("url"):  # legacy single external link
+        title = html.escape(gt.get("title") or "New Game")
+        note = html.escape(gt.get("note") or "Try this new game and tell Dad what you think!")
+        return (f'<div class="card" id="game-testing" style="--c:#00bbf9">'
+                f'<span class="tag" style="background:#00bbf9">🎮 Game Testing</span>'
+                f'<h2>{title}</h2><p class="date">{note}</p>'
+                f'<a class="btn" href="{html.escape(gt["url"])}" target="_blank" rel="noopener">▶ Play &amp; Test</a>'
+                f'{hub}</div>')
+    return ""
+def gt_sw_register_js():
+    """Register ../sw.js at the site-root scope from <kid>/index.html (relative, works under the GitHub Pages subpath).
+    Registered even when game testing is off, so the next online visit lets the updated sw.js purge the game caches."""
+    return ('<script>(function(){if(!("serviceWorker" in navigator))return;'
+            'function show(){var els=document.querySelectorAll(".gt-offline");if(!els.length||!window.caches)return;'
+            'caches.keys().then(function(ks){var mine=ks.filter(function(n){return n.indexOf("' + GT_PREFIX + '")===0;});'
+            'return Promise.all(mine.map(function(n){return caches.open(n);}));}).then(function(cs){'
+            'Array.prototype.forEach.call(els,function(el){var u=new URL("../"+el.getAttribute("data-gt-path"),location.href).href;'
+            'Promise.all(cs.map(function(c){return c.match(u,{ignoreSearch:true});})).then(function(r){if(r.some(Boolean))el.hidden=false;});});}).catch(function(){});}'
+            'window.addEventListener("load",function(){navigator.serviceWorker.register("../sw.js",{scope:"../"}).then(function(reg){'
+            'show();if(reg.installing)reg.installing.addEventListener("statechange",show);if(reg.waiting)reg.waiting.addEventListener("statechange",show);'
+            'return navigator.serviceWorker.ready;}).then(function(){show();setTimeout(show,1500);}).catch(function(){});'
+            'navigator.serviceWorker.addEventListener("controllerchange",show);});})();</script>')
+SW_TEMPLATE = r'''/* Generated by build_site.py from site.json (gameTesting). Do not edit by hand.
+   Offline caching for the kids' Game Testing demos only. Never handles practice pages, PDFs, reporting, or aydan/. */
+const ENABLED = __ENABLED__;
+const CACHE = __CACHE__;
+const PREFIX = __PREFIX__;
+const HUBS = __HUBS__;
+const GAMES = __GAMES__;
+const PRECACHE = __PRECACHE__;
+// All paths are relative to the registration scope (works at / and at /study-uwgf6wk3/).
+const abs = (p) => new URL(p, self.registration.scope).href;
+self.addEventListener("install", (event) => {
+  self.skipWaiting();
+  if (!ENABLED) return;
+  event.waitUntil(caches.open(CACHE).then((c) => Promise.all(PRECACHE.map((p) =>
+    fetch(new Request(abs(p), { cache: "reload" })).then((r) => { if (r && r.ok) return c.put(abs(p), r); }).catch(() => {})
+  ))));
+});
+self.addEventListener("activate", (event) => {
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys
+    .filter((k) => k.startsWith(PREFIX) && (!ENABLED || k !== CACHE))
+    .map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+async function networkFirst(request, keyPath) {
+  const cache = await caches.open(CACHE);
+  const key = abs(keyPath);
+  try {
+    const res = await fetch(request);
+    if (res && res.ok && res.type === "basic") { try { await cache.put(key, res.clone()); } catch (e) {} }
+    return res;
+  } catch (e) {
+    let hit = await cache.match(key);
+    if (!hit && keyPath.endsWith("/")) hit = await cache.match(abs(keyPath + "index.html"));
+    if (!hit && keyPath.endsWith("/index.html")) hit = await cache.match(abs(keyPath.slice(0, -"index.html".length)));
+    if (hit) return hit;
+    return new Response("Offline and not saved on this device yet.", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
+}
+self.addEventListener("fetch", (event) => {
+  if (!ENABLED) return;                       // testing off: browser handles everything normally
+  const req = event.request;
+  if (req.method !== "GET") return;
+  const url = new URL(req.url);
+  const scope = new URL(self.registration.scope);
+  if (url.origin !== scope.origin || !url.pathname.startsWith(scope.pathname)) return;
+  let rel = url.pathname.slice(scope.pathname.length);
+  if (HUBS.indexOf(rel) < 0 && HUBS.indexOf(rel + "/") >= 0 && req.mode === "navigate") rel = rel + "/";
+  if (GAMES.indexOf(rel) < 0 && GAMES.indexOf(rel + "/") >= 0 && req.mode === "navigate") rel = rel + "/";
+  if (HUBS.indexOf(rel) >= 0 || GAMES.indexOf(rel) >= 0) {
+    // network-first: online visits always get the latest page/game/toggle; the cache is only the offline fallback
+    event.respondWith(networkFirst(req, rel));
+  }
+  // anything else (practice pages, PDFs, audio, aydan/, other hosts) is left to the browser
+});
+'''
+def write_sw(gt):
+    """Generate sw.js: caches enabled kid hubs + local game demos for offline play; purges everything when game testing is off."""
+    import hashlib
+    active = gt_active(gt)
+    games = gt_games(gt) if active else []
+    kids = gt_kids(gt) if active else []
+    h = hashlib.sha256()
+    h.update(json.dumps({"enabled": active, "kids": kids, "games": games}, sort_keys=True).encode())
+    for g in games:
+        h.update(open(os.path.join(ROOT, g["localPath"]), "rb").read())
+    for k in kids:
+        p = os.path.join(ROOT, k, "index.html")
+        if os.path.isfile(p): h.update(open(p, "rb").read())
+    cache = GT_PREFIX + (h.hexdigest()[:12] if active else "off")
+    hubs = [p for k in kids for p in (f"{k}/", f"{k}/index.html")]
+    game_paths = []
+    for g in games:
+        lp = g["localPath"]; d = lp.rsplit("/", 1)[0] + "/"
+        for p in (lp, d):
+            if p not in game_paths: game_paths.append(p)
+    precache = hubs + [g["localPath"] for g in games]
+    js = SW_TEMPLATE
+    for key, val in (("__ENABLED__", active), ("__CACHE__", cache), ("__PREFIX__", GT_PREFIX), ("__HUBS__", hubs), ("__GAMES__", game_paths), ("__PRECACHE__", precache)):
+        js = js.replace(key, json.dumps(val))
+    open(os.path.join(ROOT, "sw.js"), "w").write(js)
 def fmt(d):
     return datetime.date.fromisoformat(d).strftime("%a, %b %-d, %Y")
 def main():
@@ -114,6 +237,7 @@ def main():
                       f'<h2>{html.escape(it["title"])}</h2><p class="date">{fmt(it["date"])}</p>{pr}{pdf}</div>')
         if not items: cards = "<p>Nothing here yet!</p>"
         os.makedirs(os.path.join(ROOT, k), exist_ok=True)
-        open(os.path.join(ROOT, k, "index.html"), "w").write(page(f"{n}'s practice", f'<a class="home" href="../">← Home</a><h1>{e} {n}\'s practice</h1>{stars_widget(k, n)}{cards}{learn_js(n)}'))
+        open(os.path.join(ROOT, k, "index.html"), "w").write(page(f"{n}'s practice", f'<a class="home" href="../">← Home</a><h1>{e} {n}\'s practice</h1>{stars_widget(k, n)}{cards}{learn_js(n)}{gt_sw_register_js()}'))
+    write_sw(data.get("gameTesting"))
     print("built")
 main()
