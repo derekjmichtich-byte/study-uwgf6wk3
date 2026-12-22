@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Voxel Drive Chaos v1.0 — 3D Blocky Monster Truck Stunts</title>
+<meta name="description" content="Drive Mad-inspired chunky 3D voxel monster truck obstacle course: jumps, seesaw balance, speed control, backflips, 360° loops, and 3D corkscrew spirals.">
+<meta name="theme-color" content="#59b8ff">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚚</text></svg>">
+<style>
+  :root{
+    --bg:#59b8ff; --panel:rgba(13,25,48,.90); --panel-light:rgba(255,255,255,.92);
+    --ink:#f8fbff; --muted:#a9c2e0; --line:rgba(255,255,255,.18);
+    --pink:#ff5fa2; --gold:#ffd23f; --good:#34d399; --bad:#fb7185; --cyan:#38bdf8;
+    --font:ui-rounded,"SF Pro Rounded","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--font);user-select:none;-webkit-user-select:none}
+  #gameWrap{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:linear-gradient(180deg,#4eb0ff 0%,#9ae0ff 70%,#cbeeff 100%)}
+  #glCanvas{display:block;width:100%;height:100%}
+  .hidden{display:none !important}
+
+  button,.btn{font:inherit;min-height:44px;min-width:44px;border-radius:14px;border:1px solid var(--line);background:rgba(13,25,48,.78);color:#fff;padding:8px 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:750;transition:transform .08s ease,filter .12s ease;text-decoration:none}
+  button:active,.btn:active{transform:scale(.96)}
+  .btn.primary{background:linear-gradient(135deg,#ff5fa2,#f97316);border-color:transparent;color:#fff;box-shadow:0 6px 20px rgba(255,95,162,.38)}
+  .btn.good{background:linear-gradient(135deg,#22c55e,#10b981);border-color:transparent;color:#052e16}
+  .btn.ghost{background:rgba(255,255,255,.10)}
+
+  /* Minimal Clean Arcade HUD */
+  #hud{position:fixed;inset:0;z-index:10;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .hud-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%}
+  .hud-left,.hud-right{display:flex;align-items:center;gap:6px;pointer-events:auto;flex-wrap:wrap}
+  .hud-center{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;max-width:48%;pointer-events:none}
+  .icon-btn{min-width:44px;min-height:44px;padding:0 10px;border-radius:13px;background:rgba(13,25,48,.76);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);font-size:16px}
+  .hud-title{background:rgba(13,25,48,.82);border:1px solid var(--line);border-radius:999px;padding:5px 14px;font-size:14px;font-weight:850;letter-spacing:.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;backdrop-filter:blur(8px)}
+  .obj-pill{background:rgba(255,255,255,.92);color:#0f172a;border:2px solid #ff5fa2;border-radius:999px;padding:4px 12px;font-size:12px;font-weight:850;box-shadow:0 4px 14px rgba(15,23,42,.22);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;transition:background .2s,border-color .2s}
+  .obj-pill.done{background:#dcfce7;border-color:#22c55e;color:#14532d}
+  .obj-pill.warn{background:#ffe4e6;border-color:#f43f5e;color:#881337}
+  .stat-pill{background:rgba(13,25,48,.78);border:1px solid var(--line);border-radius:13px;padding:6px 10px;font-family:var(--mono);font-size:13px;font-weight:800;display:flex;align-items:center;gap:8px;backdrop-filter:blur(8px)}
+  .stat-pill .stars{color:var(--gold);letter-spacing:1px}
+  .stat-pill .spd{color:#38bdf8}
+  .stat-pill .flp{color:#ff8cc6}
+
+  .hud-bottom{display:flex;align-items:flex-end;justify-content:center;width:100%}
+  .hint-bar{background:rgba(13,25,48,.72);border:1px solid var(--line);border-radius:999px;padding:6px 14px;font-size:12px;color:var(--muted);backdrop-filter:blur(6px)}
+  .hint-bar kbd{background:rgba(255,255,255,.15);color:#fff;padding:2px 6px;border-radius:6px;font-family:var(--mono);font-size:11px;margin:0 2px}
+
+  /* Center Stunt / Level Banner */
+  #centerBanner{position:fixed;left:50%;top:26%;transform:translate(-50%,-50%) scale(.88);z-index:16;pointer-events:none;opacity:0;transition:opacity .22s ease,transform .22s ease;text-align:center;background:rgba(13,25,48,.88);border:2px solid var(--pink);border-radius:20px;padding:12px 22px;box-shadow:0 14px 36px rgba(0,0,0,.35);max-width:90vw}
+  #centerBanner.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  .cb-title{font-size:clamp(18px,4.5vw,26px);font-weight:950;color:#fff;letter-spacing:.02em}
+  .cb-sub{font-size:13px;color:var(--gold);font-weight:750;margin-top:3px}
+
+  /* Metallic Touch Pedals (Stadium Sprint style: Brake bottom-left, Gas bottom-right) */
+  #touchControls{position:fixed;left:0;right:0;bottom:max(14px,env(safe-area-inset-bottom));z-index:14;display:none;justify-content:space-between;align-items:flex-end;padding:0 max(16px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left));pointer-events:none}
+  .tbtn.pedal{position:relative;pointer-events:auto;padding:0;border:0;border-radius:0;background:transparent;overflow:visible;display:block;touch-action:none;filter:drop-shadow(0 4px 8px rgba(0,0,0,.48))}
+  .tbtn.pedal:active{transform:none}
+  .tbtn.pedal.brake{width:88px;height:68px;min-width:88px;min-height:68px}
+  .tbtn.pedal.gas{width:64px;height:102px;min-width:64px;min-height:102px}
+  .tbtn.pedal svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+  .tbtn.pedal .pedal-body{transform-box:fill-box;transform-origin:50% 100%;transition:transform .09s cubic-bezier(.2,.8,.3,1)}
+  .tbtn.pedal .pedal-glow{opacity:0;transition:opacity .1s ease}
+  .tbtn.pedal.pressed .pedal-body{transform:perspective(260px) rotateX(20deg) translateY(4px) scaleY(.95)}
+  .tbtn.pedal.pressed .pedal-glow{opacity:1}
+
+  @media (hover:none) and (pointer:coarse), (max-width: 820px){
+    #touchControls{display:flex}
+    .hint-bar{display:none}
+  }
+  @media (max-width: 520px){
+    .hud-center{max-width:52%}
+    .hud-title{font-size:12px;padding:4px 10px}
+    .obj-pill{font-size:11px;padding:3px 9px}
+    .stat-pill{font-size:11px;padding:5px 8px;gap:6px}
+    #hudTimeWrap{display:none}
+  }
+
+  /* Overlays & Modals */
+  .overlay{position:fixed;inset:0;z-index:25;background:rgba(9,19,38,.62);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;padding:12px;overflow-y:auto}
+  .card{width:100%;max-width:920px;max-height:94vh;overflow-y:auto;background:var(--panel);border:1px solid rgba(255,255,255,.22);border-radius:24px;padding:18px;box-shadow:0 24px 64px rgba(0,0,0,.55)}
+  .card.narrow{max-width:460px;text-align:center}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+  .brand{display:flex;align-items:center;gap:12px}
+  .brand-icon{width:50px;height:50px;border-radius:16px;background:linear-gradient(135deg,#ff5fa2,#f97316);display:grid;place-items:center;font-size:28px;box-shadow:0 6px 18px rgba(255,95,162,.35);flex:0 0 auto}
+  h1,h2{margin:0;line-height:1.15}
+  h1{font-size:clamp(22px,4.5vw,30px)}
+  .sub{margin:3px 0 0;color:var(--muted);font-size:13px}
+  .badges{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .badge{font-size:12px;font-weight:800;padding:5px 11px;border-radius:999px;background:rgba(255,255,255,.08);border:1px solid var(--line)}
+  .badge.gold{color:var(--gold);border-color:rgba(255,210,63,.45);background:rgba(255,210,63,.12)}
+  .badge.active{color:var(--good);border-color:rgba(52,211,153,.45);background:rgba(52,211,153,.14)}
+
+  .sec-label{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:850;margin:12px 0 8px}
+
+  .truck-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+  .truck-card{flex-direction:column;align-items:stretch;text-align:left;padding:12px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid var(--line)}
+  .truck-card.selected{border:2px solid var(--pink);background:rgba(255,95,162,.16);box-shadow:0 0 0 3px rgba(255,95,162,.16)}
+  .tc-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+  .tc-badge{font-size:10px;font-family:var(--mono);padding:2px 7px;border-radius:999px;background:rgba(255,255,255,.12);color:var(--gold)}
+  .tc-desc{font-size:12px;color:var(--muted);font-weight:500;line-height:1.35}
+
+  .level-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:9px;margin-bottom:14px}
+  .level-card{flex-direction:column;align-items:stretch;text-align:left;padding:11px;border-radius:15px;background:rgba(255,255,255,.05);border:1px solid var(--line);gap:4px}
+  .level-card:hover{border-color:rgba(255,255,255,.45)}
+  .level-card.selected{border:2px solid #38bdf8;background:rgba(56,189,248,.14)}
+  .lc-top{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%;font-size:11px}
+  .lc-num{font-family:var(--mono);font-weight:900;color:#38bdf8;background:rgba(56,189,248,.18);padding:2px 7px;border-radius:999px}
+  .lc-tag{color:var(--muted);font-weight:700}
+  .lc-stars{color:var(--gold);font-size:13px;letter-spacing:1px}
+  .lc-name{font-size:15px;font-weight:850;color:#fff}
+  .lc-obj{font-size:12px;color:#fbcfe8;font-weight:650}
+  .lc-meta{font-size:11px;color:var(--muted);font-family:var(--mono)}
+
+  .menu-actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-top:10px;border-top:1px solid var(--line)}
+  .row{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .big-stars{font-size:44px;color:var(--gold);letter-spacing:6px;margin:6px 0}
+  .res-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0;text-align:left}
+  .res-box{background:rgba(255,255,255,.06);border:1px solid var(--line);border-radius:12px;padding:10px}
+  .res-box span{display:block;font-size:11px;color:var(--muted)}
+  .res-box strong{font-size:16px}
+  pre#sharePreview{text-align:left;background:rgba(0,0,0,.35);border:1px solid var(--line);border-radius:14px;padding:12px;white-space:pre-wrap;font-family:var(--mono);font-size:13px;color:#e2e8f0}
+  textarea,select{width:100%;font:inherit;padding:10px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.08);color:#fff;margin:6px 0 10px}
+  textarea{min-height:90px;resize:vertical}
+  label{display:block;text-align:left;font-size:13px;font-weight:750;color:var(--muted)}
+</style>
+</head>
+<body>
+<div id="gameWrap">
+  <canvas id="glCanvas" aria-label="Voxel Drive Chaos 3D Monster Truck Canvas"></canvas>
+</div>
+
+<!-- Minimal Arcade HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="hud-left">
+      <button type="button" class="icon-btn" id="btnPause" title="Pause (Esc)" aria-label="Pause">⏸</button>
+      <button type="button" class="icon-btn" id="btnRestartHud" title="Instant Restart (R)" aria-label="Restart">↺</button>
+    </div>
+    <div class="hud-center">
+      <div class="hud-title" id="hudLevelTitle">01 · Voxel Warmup</div>
+      <div class="obj-pill" id="hudObjective">🎯 Reach the finish intact</div>
+    </div>
+    <div class="hud-right">
+      <div class="stat-pill">
+        <span class="spd"><span id="hudSpeed">0</span> km/h</span>
+        <span class="flp">↻ <span id="hudFlips">0</span></span>
+        <span id="hudTimeWrap"><span id="hudTime">0.0s</span></span>
+        <span class="stars" id="hudStars">☆☆☆</span>
+      </div>
+      <button type="button" class="icon-btn" id="btnMute" title="Mute (M)" aria-label="Toggle Mute">🔊</button>
+      <button type="button" class="icon-btn" id="btnBugHud" title="Report Bug" aria-label="Report Bug">🐞</button>
+    </div>
+  </div>
+  <div class="hud-bottom">
+    <div class="hint-bar">
+      <kbd>→</kbd>/<kbd>D</kbd> Gas &amp; Backflip · <kbd>←</kbd>/<kbd>A</kbd> Brake &amp; Frontflip · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute
+    </div>
+  </div>
+</div>
+
+<div id="centerBanner" aria-live="polite"></div>
+
+<!-- Metallic Brake & Gas Pedals (Mobile / Touch) -->
+<div id="touchControls" aria-label="Driving pedals">
+  <button type="button" class="tbtn pedal brake" id="tBrake" aria-label="Brake and Reverse pedal" title="Brake / Reverse">
+    <svg viewBox="0 0 80 62" aria-hidden="true">
+      <defs>
+        <linearGradient id="brkMetal" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#4a5260"/><stop offset=".18" stop-color="#c9d2de"/><stop offset=".38" stop-color="#7d8796"/>
+          <stop offset=".55" stop-color="#eef3f9"/><stop offset=".74" stop-color="#8a94a3"/><stop offset="1" stop-color="#3d4450"/>
+        </linearGradient>
+        <linearGradient id="brkRubber" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#3a3f48"/><stop offset="1" stop-color="#15181e"/>
+        </linearGradient>
+        <radialGradient id="brkGlow" cx=".5" cy=".85" r=".7">
+          <stop offset="0" stop-color="#ff3b4e" stop-opacity=".95"/><stop offset="1" stop-color="#ff3b4e" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <ellipse class="pedal-glow" cx="40" cy="58" rx="40" ry="10" fill="url(#brkGlow)"/>
+      <path d="M34 0h12v12H34z" fill="#2b313b" stroke="#0d1015" stroke-width="1"/>
+      <g class="pedal-body">
+        <path d="M6 14h68l3 38c0 4-3 6-7 6H10c-4 0-7-2-7-6z" fill="#23282f" stroke="#0b0d11" stroke-width="1.2"/>
+        <path d="M9 16h62l2.4 33c0 2.6-2 4-4.4 4H11c-2.4 0-4.4-1.4-4.4-4z" fill="url(#brkMetal)" stroke="#1a1e25" stroke-width="1"/>
+        <path d="M14 21h52l1.6 24c0 1.8-1.4 3-3.2 3H15.6c-1.8 0-3.2-1.2-3.2-3z" fill="url(#brkRubber)"/>
+        <g fill="#5a626e" opacity=".9">
+          <rect x="17" y="25" width="46" height="2.4" rx="1.2"/><rect x="16.6" y="31" width="47" height="2.4" rx="1.2"/>
+          <rect x="16.3" y="37" width="47.4" height="2.4" rx="1.2"/>
+        </g>
+        <text x="40" y="51.6" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="6.2" font-weight="800" letter-spacing=".8" fill="#d7dee8">BRAKE</text>
+        <path d="M9 16h62l2.4 33c0 2.6-2 4-4.4 4H11c-2.4 0-4.4-1.4-4.4-4z" fill="none" stroke="#ff5b6b" stroke-width=".9" opacity=".6"/>
+      </g>
+    </svg>
+  </button>
+
+  <button type="button" class="tbtn pedal gas" id="tGas" aria-label="Gas pedal" title="Gas">
+    <svg viewBox="0 0 58 92" aria-hidden="true">
+      <defs>
+        <linearGradient id="gasMetal" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#4a5260"/><stop offset=".2" stop-color="#d3dbe6"/><stop offset=".42" stop-color="#848e9d"/>
+          <stop offset=".58" stop-color="#f1f5fa"/><stop offset=".8" stop-color="#8d97a6"/><stop offset="1" stop-color="#3d4450"/>
+        </linearGradient>
+        <linearGradient id="gasRubber" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#14171c"/><stop offset=".5" stop-color="#363c46"/><stop offset="1" stop-color="#12151a"/>
+        </linearGradient>
+        <radialGradient id="gasGlow" cx=".5" cy=".9" r=".7">
+          <stop offset="0" stop-color="#2ee68b" stop-opacity=".95"/><stop offset="1" stop-color="#2ee68b" stop-opacity="0"/>
+        </radialGradient>
+      </defs>
+      <ellipse class="pedal-glow" cx="29" cy="88" rx="29" ry="9" fill="url(#gasGlow)"/>
+      <rect x="8" y="84" width="42" height="6" rx="2" fill="#262c35" stroke="#0b0d11" stroke-width="1"/>
+      <g class="pedal-body">
+        <rect x="7" y="4" width="44" height="80" rx="7" fill="#23282f" stroke="#0b0d11" stroke-width="1.2"/>
+        <rect x="10" y="7" width="38" height="75" rx="5.5" fill="url(#gasMetal)" stroke="#1a1e25" stroke-width="1"/>
+        <g fill="url(#gasRubber)">
+          <rect x="14" y="12" width="5" height="52" rx="2.5"/><rect x="26.5" y="12" width="5" height="52" rx="2.5"/><rect x="39" y="12" width="5" height="52" rx="2.5"/>
+        </g>
+        <text x="29" y="79" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="6.2" font-weight="800" letter-spacing=".8" fill="#1c222b">GAS</text>
+        <rect x="10" y="7" width="38" height="75" rx="5.5" fill="none" stroke="#2ee68b" stroke-width=".9" opacity=".6"/>
+      </g>
+    </svg>
+  </button>
+</div>
+
+<!-- Start / Truck & Level Select Menu -->
+<div class="overlay" id="menuOverlay" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+  <div class="card">
+    <div class="card-head">
+      <div class="brand">
+        <div class="brand-icon">🚚</div>
+        <div>
+          <h1 id="menuTitle">Voxel Drive Chaos</h1>
+          <p class="sub">Chunky 3D Voxel Monster Truck Stunts · Jumps, Seesaws, Flips, 360° Loops &amp; Spirals</p>
+        </div>
+      </div>
+      <div class="badges">
+        <span class="badge gold" id="totalStarsBadge">★ 0 / 36</span>
+        <span class="badge" id="adFreeBadge">🎮 Boring Hub</span>
+        <button type="button" class="btn ghost" id="btnBugMenu">🐞 Report Bug</button>
+      </div>
+    </div>
+
+    <div class="sec-label">1 · Choose Your Voxel Rig</div>
+    <div class="truck-grid" id="truckGrid"></div>
+
+    <div class="sec-label">2 · Choose Level (12 Handcrafted Courses · Clear Objectives &amp; 3-Star Goals)</div>
+    <div class="level-grid" id="levelGrid"></div>
+
+    <div class="menu-actions">
+      <a class="btn ghost" href="../../" id="kidsBackLink">← Back</a>
+      <button type="button" class="btn primary" id="btnPlaySelected">▶ Drive Selected Level</button>
+    </div>
+  </div>
+</div>
+
+<!-- Level Complete Overlay -->
+<div class="overlay hidden" id="resultOverlay" role="dialog" aria-modal="true">
+  <div class="card narrow">
+    <h2 id="resTitle">Level 01 Complete!</h2>
+    <div class="big-stars" id="resStars">★★★</div>
+    <p id="resObjStatus" style="margin:4px 0;font-weight:800;color:#4ade80">✅ Objective Completed!</p>
+    <p id="resObjDesc" class="sub" style="margin-bottom:8px"></p>
+    <div class="res-grid">
+      <div class="res-box"><span>Finish Time</span><strong id="resTime">0.00s</strong></div>
+      <div class="res-box"><span>Clean Flips</span><strong id="resFlips">0</strong></div>
+    </div>
+    <div class="row">
+      <button type="button" class="btn primary" id="btnNextLevel">Next Level →</button>
+      <button type="button" class="btn" id="btnResRetry">↺ Replay</button>
+      <button type="button" class="btn good" id="btnShare">📤 Share Card</button>
+      <button type="button" class="btn ghost" id="btnResMenu">Levels</button>
+    </div>
+  </div>
+</div>
+
+<!-- Crash Overlay -->
+<div class="overlay hidden" id="crashOverlay" role="dialog" aria-modal="true">
+  <div class="card narrow">
+    <div style="font-size:46px">💥</div>
+    <h2>Wrecked!</h2>
+    <p class="sub" id="crashReason">Flipped upside down!</p>
+    <div class="row">
+      <button type="button" class="btn primary" id="btnCrashRetry">↺ Try Again (R)</button>
+      <button type="button" class="btn ghost" id="btnCrashMenu">Levels</button>
+    </div>
+  </div>
+</div>
+
+<!-- Pause Overlay -->
+<div class="overlay hidden" id="pauseOverlay" role="dialog" aria-modal="true">
+  <div class="card narrow">
+    <h2>Paused</h2>
+    <p class="sub">Hold Gas in midair to Backflip · Hold Brake to Frontflip</p>
+    <div class="row">
+      <button type="button" class="btn primary" id="btnResume">▶ Resume</button>
+      <button type="button" class="btn" id="btnPauseRestart">↺ Restart</button>
+      <button type="button" class="btn ghost" id="btnPauseMenu">Levels &amp; Trucks</button>
+    </div>
+  </div>
+</div>
+
+<!-- Share Card Modal -->
+<div class="overlay hidden" id="shareOverlay" role="dialog" aria-modal="true">
+  <div class="card narrow">
+    <h2>📤 Spoiler-Free Share Card</h2>
+    <pre id="sharePreview"></pre>
+    <div class="row">
+      <button type="button" class="btn primary" id="btnCopyShare">📋 Copy Result</button>
+      <button type="button" class="btn ghost" id="btnCloseShare">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bug Report Modal -->
+<div class="overlay hidden" id="bugOverlay" role="dialog" aria-modal="true">
+  <div class="card narrow">
+    <h2>🐞 Report Bug / Suggest Fix</h2>
+    <form id="bugForm">
+      <label for="bugType">Type</label>
+      <select id="bugType">
+        <option value="bug">Bug Report</option>
+        <option value="fix">Suggest a Fix / New Level Idea</option>
+      </select>
+      <label for="bugNote">Details</label>
+      <textarea id="bugNote" maxlength="1000" placeholder="What happened or what should we tweak?"></textarea>
+      <p id="bugThanks" class="hidden" style="color:#4ade80;font-weight:750">✅ Saved to Boring Hub feedback queue!</p>
+      <div class="row">
+        <button type="submit" class="btn primary">Submit</button>
+        <button type="button" class="btn ghost" id="btnCloseBug">Close</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script type="module" src="./game.js"></script>
+<script>/* Kids study site: send the back link to the kid's own practice page when known. */(function(){try{var a=document.getElementById("kidsBackLink");if(!a)return;var k=null;try{k=sessionStorage.getItem("kidsGameBack");}catch(e){}var r=document.referrer||"";var m=r.match(/\/(owen|eli|kathryn)\/(index\.html)?([?#].*)?$/);if(m&&new URL(r).origin===location.origin){k=m[1];try{sessionStorage.setItem("kidsGameBack",k);}catch(e){}}if(k==="owen"||k==="eli"||k==="kathryn")a.setAttribute("href","../../"+k+"/");}catch(e){}})();</script>
+</body>
+</html>

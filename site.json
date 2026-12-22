@@ -444,6 +444,18 @@
         "title": "Touchdown Pro: Precision Landing",
         "note": "Try Dad's new game and tell him what you think!",
         "localPath": "games/precision-landing/index.html"
+      },
+      {
+        "slug": "chess-chaos",
+        "title": "Chess: Chaos Edition",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/chess-chaos/index.html"
+      },
+      {
+        "slug": "voxel-drive",
+        "title": "Voxel Drive Chaos",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/voxel-drive/index.html"
       }
     ]
   }

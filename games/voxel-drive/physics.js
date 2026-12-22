@@ -1,0 +1,709 @@
+// Voxel Drive Chaos — Multi-Wheel Spring-Damper Physics, Seesaws, Loops & 3D Spirals
+
+const GRAVITY = -26.5;
+const SUBSTEPS = 4;
+
+function clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function normalizeAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export class VoxelPhysics {
+  constructor(level, truck, onEvent = () => {}) {
+    this.level = level;
+    this.truck = truck;
+    this.onEvent = onEvent;
+    this.reset();
+  }
+
+  reset() {
+    const lv = this.level;
+    const tr = this.truck;
+    this.elapsed = 0;
+    this.state = "ready"; // "ready" | "playing" | "crashed" | "finished"
+    this.crashReason = "";
+
+    // Chassis state
+    this.chassis = {
+      x: lv.startX,
+      y: lv.startY,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      angle: 0, // pitch in XY plane (positive = nose up / wheelie)
+      angVel: 0,
+      yaw: 0,   // Y-axis yaw (used in 3D spiral)
+      roll: 0,  // banking roll (used in 3D spiral)
+    };
+
+    // Per-axle wheel states
+    this.wheels = tr.axles.map((ax) => ({
+      localX: ax,
+      worldX: lv.startX + ax,
+      worldY: lv.startY - tr.suspRest,
+      worldZ: 0,
+      compression: 0,
+      grounded: false,
+      spin: 0,
+      surfaceType: "grass",
+    }));
+
+    // Dynamic tiles (fragile & collapse)
+    this.tileStates = new Map();
+    for (const s of lv.segments) {
+      if (s.tileId) {
+        this.tileStates.set(s.tileId, {
+          triggered: false,
+          timer: 0,
+          delay: s.delay ?? 0.5,
+          fallen: false,
+          fallY: 0,
+          fallVy: 0,
+          shake: 0,
+        });
+      }
+    }
+
+    // Seesaws
+    this.seesaws = lv.seesaws.map((ss) => ({
+      ...ss,
+      angle: 0,
+      angVel: 0,
+      touched: false,
+    }));
+
+    // Obstacles (crates, logs, hurdles, boulders)
+    this.obstacles = lv.obstacles.map((o, idx) => ({
+      ...o,
+      id: idx,
+      ox: o.x,
+      oy: o.y,
+      vx: o.vx || 0,
+      vy: 0,
+      rot: 0,
+      vrot: 0,
+      smashed: false,
+      active: true,
+    }));
+
+    // Special spline traversal state (loop-the-loop or 3D spiral)
+    this.splineMode = null; // null | { kind: "loop", def, theta, speed } | { kind: "spiral", def, phi, speed }
+
+    // Objective & stunt metrics
+    this.flips = 0;
+    this.airTime = 0;
+    this.airAngleAccum = 0;
+    this.cratesSmashed = 0;
+    this.seesawsCrossed = new Set();
+    this.loopsCompleted = new Set();
+    this.spiralsCompleted = new Set();
+    this.speedViolation = false;
+    this.inSpeedZone = false;
+    this.maxSpeedKmh = 0;
+    this.currentSpeedKmh = 0;
+    this.starsEarned = 0;
+    this.objectiveMet = false;
+    this.prevGrounded = 0;
+  }
+
+  // Query highest terrain surface under (x, yRef, z)
+  sampleSurface(x, yRef, z) {
+    let best = null;
+
+    // 1. Static & tile segments
+    for (const s of this.level.segments) {
+      if (x < s.x1 || x > s.x2) continue;
+      const sz = s.zOffset || 0;
+      if (Math.abs(z - sz) > 2.4) continue;
+
+      let yOffset = 0;
+      if (s.tileId) {
+        const ts = this.tileStates.get(s.tileId);
+        if (ts && ts.fallen) continue;
+        if (ts) yOffset = ts.fallY;
+      }
+
+      const span = s.x2 - s.x1 || 0.001;
+      const t = (x - s.x1) / span;
+      const sy = s.y1 + (s.y2 - s.y1) * t + yOffset;
+
+      // Ignore ceilings far above the truck (e.g. upper spiral exit deck at y=10 when truck is at y=0)
+      if (sy > yRef + 2.8) continue;
+
+      const dx = s.x2 - s.x1;
+      const dy = s.y2 - s.y1;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len;
+      const ny = dx / len;
+
+      if (!best || sy > best.y) {
+        best = { y: sy, nx, ny, type: s.type, tileId: s.tileId || null, seesaw: null };
+      }
+    }
+
+    // 2. Dynamic seesaws
+    for (const ss of this.seesaws) {
+      const half = ss.length * 0.5;
+      const dx = x - ss.x;
+      if (Math.abs(dx) > half * Math.cos(ss.angle) + 0.3) continue;
+      const sy = ss.y + dx * Math.tan(ss.angle);
+      if (sy > yRef + 2.8) continue;
+      const nx = -Math.sin(ss.angle);
+      const ny = Math.cos(ss.angle);
+      if (!best || sy > best.y) {
+        best = { y: sy, nx, ny, type: "seesaw", tileId: null, seesaw: ss, seesawDx: dx };
+      }
+    }
+
+    // 3. Static logs & hurdles (act as driveable bumps!)
+    for (const o of this.obstacles) {
+      if (o.type === "log") {
+        const dx = x - o.x;
+        if (Math.abs(dx) < o.r) {
+          const sy = o.y + Math.sqrt(Math.max(0, o.r * o.r - dx * dx)) * 0.72;
+          if (sy <= yRef + 2.2 && (!best || sy > best.y)) {
+            best = { y: sy, nx: dx / o.r * 0.4, ny: 0.92, type: "log", tileId: null, seesaw: null };
+          }
+        }
+      } else if (o.type === "hurdle") {
+        const hw = o.w * 0.5;
+        if (x >= o.x - hw && x <= o.x + hw) {
+          const edge = Math.min(x - (o.x - hw), (o.x + hw) - x);
+          const rampH = Math.min(o.h, edge * 1.4);
+          const sy = o.y + rampH;
+          if (sy <= yRef + 2.2 && (!best || sy > best.y)) {
+            best = { y: sy, nx: 0, ny: 1, type: "hurdle", tileId: null, seesaw: null };
+          }
+        }
+      }
+    }
+
+    return best;
+  }
+
+  step(dt, input) {
+    if (this.state === "crashed" || this.state === "finished") return;
+
+    const clampedDt = Math.min(dt, 0.05);
+    const gas = input.gas ? 1 : 0;
+    const brake = input.brake ? 1 : 0;
+
+    if (this.state === "ready" && (gas || brake)) {
+      this.state = "playing";
+    }
+    if (this.state === "playing") {
+      this.elapsed += clampedDt;
+    }
+
+    const subDt = clampedDt / SUBSTEPS;
+    for (let s = 0; s < SUBSTEPS; s++) {
+      if (this.state === "crashed" || this.state === "finished") break;
+      if (this.splineMode) {
+        this._stepSpline(subDt, gas, brake);
+      } else {
+        this._stepRigid(subDt, gas, brake);
+      }
+      this._stepTiles(subDt);
+      this._stepObstacles(subDt);
+      this._checkSpecialEntries();
+      this._checkFinishAndCrash();
+    }
+
+    const spd = Math.hypot(this.chassis.vx, this.chassis.vy);
+    this.currentSpeedKmh = Math.round(spd * 3.6);
+    if (this.currentSpeedKmh > this.maxSpeedKmh) this.maxSpeedKmh = this.currentSpeedKmh;
+
+    // Live objective check
+    this.objectiveMet = this._evaluateObjective(false);
+  }
+
+  _stepRigid(dt, gas, brake) {
+    const ch = this.chassis;
+    const tr = this.truck;
+    const cosA = Math.cos(ch.angle);
+    const sinA = Math.sin(ch.angle);
+
+    let fx = 0;
+    let fy = GRAVITY * tr.mass;
+    let torque = 0;
+    let groundedCount = 0;
+    let onSpeedZone = false;
+
+    const seesawTorques = new Map();
+
+    for (let i = 0; i < this.wheels.length; i++) {
+      const w = this.wheels[i];
+      // Axle mount in world space
+      const mountX = ch.x + w.localX * cosA;
+      const mountY = ch.y + w.localX * sinA;
+      const maxReach = tr.suspRest + tr.wheelRadius;
+
+      const surf = this.sampleSurface(mountX, mountY + 0.5, ch.z);
+      w.grounded = false;
+      w.compression = 0;
+      w.worldZ = ch.z;
+
+      if (surf) {
+        const wheelBottomY = mountY - maxReach;
+        const pen = surf.y - wheelBottomY;
+        if (pen > 0) {
+          w.grounded = true;
+          groundedCount++;
+          w.surfaceType = surf.type;
+          const comp = clamp(pen, 0, tr.suspRest * 1.15);
+          w.compression = comp / tr.suspRest;
+
+          // Velocity of wheel mount point
+          const vxMount = ch.vx - ch.angVel * (w.localX * sinA);
+          const vyMount = ch.vy + ch.angVel * (w.localX * cosA);
+          const vn = vxMount * surf.nx + vyMount * surf.ny;
+
+          // Spring-damper normal force
+          const springF = Math.max(0, comp * tr.suspStiff - vn * tr.suspDamp);
+          const nfx = surf.nx * springF;
+          const nfy = surf.ny * springF;
+          fx += nfx;
+          fy += nfy;
+
+          // Torque on chassis from normal force
+          const rx = mountX - ch.x;
+          const ry = mountY - ch.y;
+          torque += rx * nfy - ry * nfx;
+
+          // Tangent vector (pointing forward along surface)
+          const tx = surf.ny;
+          const ty = -surf.nx;
+          const vt = vxMount * tx + vyMount * ty;
+
+          // Drive & braking force per wheel
+          const perWheelEngine = tr.engineForce / this.wheels.length;
+          let driveF = 0;
+          if (gas && vt < tr.maxSpeed) {
+            driveF += perWheelEngine * (1 - clamp(vt / (tr.maxSpeed * 1.15), 0, 0.85));
+          }
+          if (brake) {
+            if (vt > 1.2) {
+              driveF -= perWheelEngine * 1.35; // strong braking
+            } else if (vt > -11) {
+              driveF -= perWheelEngine * 0.65; // reverse
+            }
+          }
+          // Gentle rolling resistance
+          driveF -= vt * 0.35;
+
+          fx += tx * driveF;
+          fy += ty * driveF;
+
+          // Wheelie / squat reaction torque (gives iconic Drive Mad lively bounce!)
+          torque += (gas ? 0.85 : 0) * (perWheelEngine * 0.08);
+          torque -= (brake && vt > 1 ? 0.65 : 0) * (perWheelEngine * 0.07);
+
+          // Wheel visual position & spin
+          w.worldX = mountX;
+          w.worldY = surf.y + tr.wheelRadius;
+          w.spin -= (vt / tr.wheelRadius) * dt;
+
+          // Trigger fragile / collapsing tiles
+          if (surf.tileId) {
+            const ts = this.tileStates.get(surf.tileId);
+            if (ts && !ts.triggered) {
+              ts.triggered = true;
+              this.onEvent("tile_crack", { x: mountX, y: surf.y });
+            }
+          }
+
+          // Apply weight torque to seesaw
+          if (surf.seesaw) {
+            surf.seesaw.touched = true;
+            const prev = seesawTorques.get(surf.seesaw) || 0;
+            seesawTorques.set(surf.seesaw, prev + surf.seesawDx * springF * 0.012);
+          }
+
+          if (surf.type === "speedZone") {
+            onSpeedZone = true;
+          }
+        }
+      }
+
+      if (!w.grounded) {
+        // Hanging wheel position
+        w.worldX = mountX + sinA * tr.suspRest;
+        w.worldY = mountY - cosA * tr.suspRest;
+        if (gas) w.spin -= 14 * dt;
+        else if (brake) w.spin += 10 * dt;
+      }
+    }
+
+    // Check seesaw crossing completion
+    for (const ss of this.seesaws) {
+      const extTorque = seesawTorques.get(ss) || 0;
+      const restore = -ss.angle * ss.stiffness - ss.angVel * 2.6;
+      ss.angVel += (extTorque + restore) * dt;
+      ss.angle = clamp(ss.angle + ss.angVel * dt, -ss.maxAngle, ss.maxAngle);
+      if (Math.abs(ss.angle) >= ss.maxAngle - 0.001) ss.angVel *= 0.2;
+      if (ss.touched && ch.x > ss.x + ss.length * 0.5 + 1.0) {
+        this.seesawsCrossed.add(ss.id);
+      }
+    }
+
+    // Speed limit check (Level 5 Red Zone)
+    this.inSpeedZone = onSpeedZone;
+    if (onSpeedZone && this.level.speedLimitKmh) {
+      const kmh = Math.hypot(ch.vx, ch.vy) * 3.6;
+      if (kmh > this.level.speedLimitKmh + 1.5) {
+        if (!this.speedViolation) {
+          this.speedViolation = true;
+          this.onEvent("speed_warn", { kmh: Math.round(kmh) });
+        }
+      }
+    }
+
+    // Airborne pitch control (Backflip / Frontflip!)
+    if (groundedCount === 0) {
+      this.airTime += dt;
+      if (gas) torque += tr.airTorque;
+      if (brake) torque -= tr.airTorque;
+      this.airAngleAccum += ch.angVel * dt;
+    } else {
+      // Just landed!
+      if (this.prevGrounded === 0 && this.airTime > 0.25) {
+        const absRot = Math.abs(this.airAngleAccum);
+        if (absRot >= 4.65 && Math.abs(normalizeAngle(ch.angle)) < 1.25) {
+          const gained = Math.max(1, Math.round(absRot / (Math.PI * 2)));
+          this.flips += gained;
+          const kind = this.airAngleAccum > 0 ? "BACKFLIP" : "FRONTFLIP";
+          this.onEvent("flip", { count: gained, kind, total: this.flips });
+        } else if (this.airTime > 0.45) {
+          this.onEvent("land", { impact: Math.abs(ch.vy) });
+        }
+      }
+      this.airTime = 0;
+      this.airAngleAccum = 0;
+    }
+    this.prevGrounded = groundedCount;
+
+    // Gentle aerodynamic & angular damping
+    fx -= ch.vx * 0.08;
+    const inertia = tr.mass * 1.95;
+    ch.angVel += (torque / inertia) * dt;
+    ch.angVel *= Math.pow(groundedCount > 0 ? 0.14 : 0.42, dt);
+    ch.angVel = clamp(ch.angVel, -7.5, 7.5);
+
+    ch.vx += (fx / tr.mass) * dt;
+    ch.vy += (fy / tr.mass) * dt;
+    ch.vx = clamp(ch.vx, -16, tr.maxSpeed + 10);
+    ch.vy = clamp(ch.vy, -36, 30);
+
+    ch.x += ch.vx * dt;
+    ch.y += ch.vy * dt;
+    ch.angle += ch.angVel * dt;
+
+    // Smoothly return yaw & roll to 0 when on regular track
+    ch.yaw *= Math.pow(0.02, dt);
+    ch.roll *= Math.pow(0.02, dt);
+  }
+
+  _checkSpecialEntries() {
+    if (this.splineMode) return;
+    const ch = this.chassis;
+
+    // 1. Check 360° Vertical Loop entry
+    for (const lp of this.level.loops) {
+      if (this.loopsCompleted.has(lp.id)) continue;
+      if (
+        ch.x >= lp.entryX - 0.6 &&
+        ch.x <= lp.entryX + 2.5 &&
+        Math.abs(ch.y - (lp.entryY + 1.2)) < 3.0 &&
+        ch.vx > 6.5
+      ) {
+        const entrySpeed = Math.max(ch.vx, lp.minSpeed + 5.5);
+        this.splineMode = {
+          kind: "loop",
+          def: lp,
+          theta: -Math.PI / 2,
+          speed: entrySpeed,
+          startZ: ch.z,
+        };
+        this.onEvent("loop_enter", { id: lp.id });
+        return;
+      }
+    }
+
+    // 2. Check 3D Corkscrew Spiral entry
+    for (const sp of this.level.spirals) {
+      if (this.spiralsCompleted.has(sp.id)) continue;
+      if (
+        ch.x >= sp.entryX - 0.8 &&
+        ch.x <= sp.entryX + 2.8 &&
+        Math.abs(ch.y - (sp.entryY + 1.2)) < 3.2 &&
+        ch.vx > 3.5
+      ) {
+        this.splineMode = {
+          kind: "spiral",
+          def: sp,
+          phi: 0,
+          speed: Math.max(ch.vx, 14.5),
+        };
+        this.onEvent("spiral_enter", { id: sp.id });
+        return;
+      }
+    }
+  }
+
+  _stepSpline(dt, gas, brake) {
+    const ch = this.chassis;
+    const tr = this.truck;
+    const sm = this.splineMode;
+    const rideH = tr.wheelRadius + tr.suspRest * 0.62;
+
+    if (sm.kind === "loop") {
+      const lp = sm.def;
+      const R = lp.radius - rideH;
+      // Throttle maintains thrilling speed around the loop; gravity pulls back slightly on ascent
+      const gravDrag = -Math.cos(sm.theta) * 9.5;
+      const drive = gas ? 22 : brake ? -16 : 6.0;
+      sm.speed = clamp(sm.speed + (drive + gravDrag) * dt, 10.5, 34);
+      sm.theta += (sm.speed / R) * dt;
+
+      const prog = clamp((sm.theta + Math.PI / 2) / (Math.PI * 2), 0, 1);
+      const cx = lp.entryX;
+      const cy = lp.entryY + lp.radius;
+
+      ch.x = cx + R * Math.cos(sm.theta);
+      ch.y = cy + R * Math.sin(sm.theta);
+      ch.z = sm.startZ + lp.zShift * prog;
+      ch.angle = sm.theta + Math.PI / 2;
+      ch.vx = -Math.sin(sm.theta) * sm.speed;
+      ch.vy = Math.cos(sm.theta) * sm.speed;
+      ch.angVel = 0;
+      ch.yaw = 0;
+      ch.roll = 0;
+
+      // Update wheel visuals along chassis
+      const cosA = Math.cos(ch.angle);
+      const sinA = Math.sin(ch.angle);
+      for (const w of this.wheels) {
+        w.grounded = true;
+        w.compression = 0.55;
+        w.worldX = ch.x + w.localX * cosA + sinA * (tr.suspRest * 0.62);
+        w.worldY = ch.y + w.localX * sinA - cosA * (tr.suspRest * 0.62);
+        w.worldZ = ch.z;
+        w.spin -= (sm.speed / tr.wheelRadius) * dt;
+      }
+
+      if (sm.theta >= Math.PI * 1.5) {
+        this.loopsCompleted.add(lp.id);
+        this.splineMode = null;
+        ch.x = lp.entryX + 1.2;
+        ch.y = lp.entryY + rideH + 0.15;
+        ch.z = sm.startZ + lp.zShift;
+        ch.angle = 0;
+        ch.vx = Math.max(sm.speed, 16);
+        ch.vy = 0;
+        this.onEvent("loop_complete", { id: lp.id });
+      }
+    } else if (sm.kind === "spiral") {
+      const sp = sm.def;
+      const R = sp.radius;
+      const totalPhi = Math.PI * 2 * sp.turns;
+      const drive = gas ? 18 : brake ? -12 : 4;
+      sm.speed = clamp(sm.speed + drive * dt, 9.5, 26);
+      sm.phi += (sm.speed / R) * dt;
+
+      const prog = clamp(sm.phi / totalPhi, 0, 1);
+      const cx = sp.entryX;
+      const cz = sp.entryZ - R;
+      const slopeAngle = Math.atan2(sp.heightGain, totalPhi * R);
+
+      ch.x = cx + R * Math.sin(sm.phi);
+      ch.z = cz + R * Math.cos(sm.phi);
+      ch.y = sp.entryY + sp.heightGain * prog + rideH;
+      ch.yaw = -sm.phi;
+      ch.angle = slopeAngle;
+      ch.roll = 0.22 * Math.sin(Math.min(1, prog * 5) * Math.PI * 0.5) * Math.sin(Math.min(1, (1 - prog) * 5) * Math.PI * 0.5);
+      ch.vx = Math.cos(sm.phi) * sm.speed;
+      ch.vy = Math.sin(slopeAngle) * sm.speed;
+      ch.angVel = 0;
+
+      // Update wheel visuals in 3D space
+      const cosY = Math.cos(ch.yaw);
+      const sinY = Math.sin(ch.yaw);
+      for (const w of this.wheels) {
+        w.grounded = true;
+        w.compression = 0.42;
+        w.worldX = ch.x + w.localX * cosY;
+        w.worldY = ch.y - tr.suspRest * 0.62 + w.localX * Math.sin(slopeAngle);
+        w.worldZ = ch.z - w.localX * sinY;
+        w.spin -= (sm.speed / tr.wheelRadius) * dt;
+      }
+
+      if (sm.phi >= totalPhi) {
+        this.spiralsCompleted.add(sp.id);
+        this.splineMode = null;
+        ch.x = sp.entryX + 1.4;
+        ch.y = sp.entryY + sp.heightGain + rideH + 0.1;
+        ch.z = sp.entryZ;
+        ch.yaw = 0;
+        ch.roll = 0;
+        ch.angle = 0;
+        ch.vx = Math.max(sm.speed, 16);
+        ch.vy = 0;
+        this.onEvent("spiral_complete", { id: sp.id });
+      }
+    }
+  }
+
+  _stepTiles(dt) {
+    for (const [, ts] of this.tileStates) {
+      if (!ts.triggered) continue;
+      ts.timer += dt;
+      if (ts.timer < ts.delay) {
+        ts.shake = Math.sin(ts.timer * 70) * 0.08;
+      } else {
+        ts.fallen = true;
+        ts.shake = 0;
+        ts.fallVy += GRAVITY * dt;
+        ts.fallY += ts.fallVy * dt;
+      }
+    }
+  }
+
+  _stepObstacles(dt) {
+    const ch = this.chassis;
+    for (const o of this.obstacles) {
+      if (o.type === "crate") {
+        // Simple dynamic crate collision with truck
+        const dx = o.x - ch.x;
+        const dy = o.y - ch.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < 2.25) {
+          if (!o.smashed) {
+            o.smashed = true;
+            this.cratesSmashed++;
+            this.onEvent("crate_smash", { x: o.x, y: o.y, total: this.cratesSmashed });
+          }
+          o.vx = Math.max(ch.vx * 1.15, 7) + (Math.random() - 0.3) * 4;
+          o.vy = 5.5 + Math.random() * 4;
+          o.vrot = (Math.random() - 0.5) * 14;
+        }
+        if (o.smashed) {
+          o.vy += GRAVITY * 0.8 * dt;
+          o.x += o.vx * dt;
+          o.y += o.vy * dt;
+          o.rot += o.vrot * dt;
+          const surf = this.sampleSurface(o.x, o.y + 0.5, 0);
+          if (surf && o.y - o.size * 0.5 < surf.y) {
+            o.y = surf.y + o.size * 0.5;
+            o.vy *= -0.35;
+            o.vx *= 0.78;
+            o.vrot *= 0.75;
+          }
+        }
+      } else if (o.type === "boulder") {
+        // Rolling boulder hazard
+        o.x += o.vx * dt;
+        o.rot -= (o.vx / o.r) * dt;
+        const surf = this.sampleSurface(o.x, o.y + 1, 0);
+        if (surf) {
+          o.y = surf.y + o.r;
+        } else {
+          o.vy += GRAVITY * dt;
+          o.y += o.vy * dt;
+        }
+        // Bounce truck slightly if hit
+        const dx = o.x - ch.x;
+        const dy = o.y - ch.y;
+        if (Math.hypot(dx, dy) < o.r + 1.45) {
+          o.vx = Math.max(ch.vx * 1.25, 10);
+          o.vy = 6;
+          ch.vx *= 0.78;
+          this.onEvent("crate_smash", { x: o.x, y: o.y, total: this.cratesSmashed });
+        }
+      }
+    }
+  }
+
+  _checkFinishAndCrash() {
+    const ch = this.chassis;
+    const lv = this.level;
+
+    // 1. Finish gate check
+    if (!this.splineMode && ch.x >= lv.finishX) {
+      this.state = "finished";
+      this.objectiveMet = this._evaluateObjective(true);
+      let stars = 1;
+      if (this.objectiveMet) {
+        stars = 2;
+        if (this.elapsed <= lv.parTime) stars = 3;
+      }
+      this.starsEarned = stars;
+      this.onEvent("finish", {
+        time: this.elapsed,
+        stars,
+        objectiveMet: this.objectiveMet,
+        flips: this.flips,
+      });
+      return;
+    }
+
+    // 2. Fall off world
+    if (ch.y < lv.killY) {
+      this._triggerCrash("Fell off the track!");
+      return;
+    }
+
+    // 3. Upside-down roof impact check (not during loop/spiral)
+    if (!this.splineMode) {
+      const cosA = Math.cos(ch.angle);
+      const sinA = Math.sin(ch.angle);
+      if (cosA < -0.35) {
+        const roofX = ch.x - sinA * 1.25;
+        const roofY = ch.y + cosA * 1.25;
+        const surf = this.sampleSurface(roofX, roofY + 1.0, ch.z);
+        if (surf && roofY <= surf.y + 0.18) {
+          this._triggerCrash("Flipped upside down!");
+        }
+      }
+    }
+  }
+
+  _triggerCrash(reason) {
+    if (this.state === "crashed") return;
+    this.state = "crashed";
+    this.crashReason = reason;
+    this.onEvent("crash", { reason, x: this.chassis.x, y: this.chassis.y, z: this.chassis.z });
+  }
+
+  _evaluateObjective(isFinished) {
+    const lv = this.level;
+    switch (lv.objectiveType) {
+      case "finish":
+      case "smooth_climb":
+      case "collapse_run":
+        return isFinished;
+      case "smash_crates":
+        return this.cratesSmashed >= (lv.targetCrates || 3);
+      case "seesaw_balance":
+        return this.seesawsCrossed.size >= (lv.targetSeesaws || 2);
+      case "speed_limit":
+        return !this.speedViolation;
+      case "flip":
+        return this.flips >= (lv.targetFlips || 1);
+      case "flip_par":
+        return this.flips >= (lv.targetFlips || 1) && this.elapsed <= lv.parTime;
+      case "loop":
+        return this.loopsCompleted.size >= 1;
+      case "spiral":
+        return this.spiralsCompleted.size >= 1;
+      case "grand_finale":
+        return this.loopsCompleted.size >= 1 && this.flips >= (lv.targetFlips || 1);
+      default:
+        return isFinished;
+    }
+  }
+}
