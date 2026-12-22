@@ -1,0 +1,666 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Touchdown Pro — Aviation Precision Landing Sim</title>
+<meta name="description" content="Photorealistic WebGL2 PBR aviation landing simulator: 747, F/A-18, B-2 Stealth, AH-64 Apache, V-22 Osprey, NASA Space Shuttle across carriers, canyons, storms, and bush strips.">
+<meta name="theme-color" content="#070d19">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈️</text></svg>">
+<style>
+  :root {
+    --bg: #070d19;
+    --panel: rgba(10, 18, 34, 0.84);
+    --panel-strong: rgba(8, 14, 28, 0.94);
+    --border: rgba(148, 185, 255, 0.22);
+    --border-hi: rgba(56, 189, 248, 0.58);
+    --ink: #f1f6ff;
+    --muted: #93a8c8;
+    --cyan: #38bdf8;
+    --hud: #38ff8c;
+    --amber: #fbbf24;
+    --danger: #ff4d5e;
+    --good: #22c55e;
+    --font: "Inter", "SF Pro Display", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100dvh; overflow: hidden;
+    background: var(--bg); color: var(--ink); font-family: var(--font);
+    user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  #glCanvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 1;
+  }
+  #hudCanvas {
+    position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 2;
+    pointer-events: none;
+  }
+
+  /* Top HUD Bar */
+  .top-hud {
+    position: fixed; top: max(8px, env(safe-area-inset-top)); left: 8px; right: 8px;
+    z-index: 10; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    pointer-events: none;
+  }
+  .top-hud > * { pointer-events: auto; }
+  .hud-group { display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+  .hud-btn {
+    min-width: 44px; min-height: 44px; padding: 0 10px;
+    border-radius: 12px; border: 1px solid var(--border);
+    background: var(--panel); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    color: var(--ink); font: 700 13px/1 var(--font);
+    display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+    cursor: pointer; transition: transform .08s ease, border-color .15s ease, background .15s ease;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+  .hud-btn:active { transform: scale(0.95); }
+  .hud-btn:hover { border-color: var(--border-hi); }
+  .hud-btn.active { border-color: var(--cyan); background: rgba(56, 189, 248, 0.22); color: #fff; }
+  .hud-btn.qual-ultra { color: #38bdf8; border-color: rgba(56, 189, 248, 0.45); }
+  .hud-btn.qual-high { color: #34d399; border-color: rgba(52, 211, 153, 0.45); }
+  .hud-btn.qual-perf { color: #fbbf24; border-color: rgba(251, 191, 36, 0.45); }
+
+  .mission-pill {
+    min-height: 44px; padding: 4px 12px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--panel);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    display: flex; flex-direction: column; justify-content: center;
+    max-width: min(44vw, 280px); overflow: hidden;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+  .mission-pill .m-title {
+    font-size: 12px; font-weight: 800; letter-spacing: .03em; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis; color: #fff;
+  }
+  .mission-pill .m-sub {
+    font: 600 11px/1.2 var(--mono); color: var(--cyan); white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+
+  .wind-pill {
+    min-height: 44px; padding: 4px 10px; border-radius: 12px;
+    border: 1px solid var(--border); background: var(--panel);
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    display: flex; align-items: center; gap: 6px;
+    font: 700 12px/1 var(--mono); color: var(--amber);
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  }
+  .wind-arrow {
+    display: inline-block; font-size: 16px; transition: transform .2s ease;
+  }
+
+  .adfree-badge {
+    min-height: 32px; padding: 0 9px; border-radius: 999px;
+    border: 1px solid rgba(34, 197, 94, 0.45); background: rgba(16, 48, 32, 0.85);
+    color: #86efac; font: 700 11px/1 var(--mono); display: none; align-items: center; gap: 4px;
+  }
+  .adfree-badge.show { display: inline-flex; }
+
+  /* Center Callout Banner */
+  .callout-banner {
+    position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 56px); left: 50%;
+    transform: translateX(-50%); z-index: 9; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    max-width: 92vw;
+  }
+  .callout-text {
+    padding: 6px 16px; border-radius: 999px;
+    background: rgba(8, 16, 30, 0.78); border: 1px solid rgba(56, 255, 140, 0.45);
+    color: var(--hud); font: 800 15px/1.1 var(--mono); letter-spacing: .08em;
+    text-transform: uppercase; text-shadow: 0 0 12px rgba(56, 255, 140, 0.55);
+    opacity: 0; transform: translateY(-6px); transition: opacity .15s ease, transform .15s ease;
+    white-space: nowrap;
+  }
+  .callout-text.show { opacity: 1; transform: translateY(0); }
+  .callout-text.warn {
+    color: var(--amber); border-color: rgba(251, 191, 36, 0.65);
+    text-shadow: 0 0 14px rgba(251, 191, 36, 0.6);
+  }
+  .callout-text.danger {
+    color: #fff; background: rgba(185, 28, 42, 0.9); border-color: #ff6b7a;
+    text-shadow: 0 0 14px rgba(255, 77, 94, 0.8);
+  }
+
+  /* Compact Chase Telemetry Strip (bottom-top or top-secondary) */
+  .telemetry-strip {
+    position: fixed; bottom: max(12px, env(safe-area-inset-bottom)); left: 50%;
+    transform: translateX(-50%); z-index: 8; pointer-events: none;
+    display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+    padding: 6px 12px; border-radius: 14px;
+    background: rgba(8, 15, 28, 0.78); border: 1px solid var(--border);
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.4);
+  }
+  .telem-item { display: flex; flex-direction: column; align-items: center; min-width: 54px; }
+  .telem-lbl { font: 700 9px/1 var(--mono); color: var(--muted); letter-spacing: .08em; }
+  .telem-val { font: 800 15px/1.2 var(--mono); color: #fff; }
+  .telem-val.good { color: var(--hud); }
+  .telem-val.warn { color: var(--amber); }
+  .telem-val.danger { color: var(--danger); }
+  .telem-div { width: 1px; height: 24px; background: rgba(148, 185, 255, 0.2); }
+
+  /* Desktop Keys Hint */
+  .keys-hint {
+    position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%);
+    z-index: 7; pointer-events: none;
+    font: 600 11px/1.3 var(--mono); color: rgba(210, 228, 255, 0.78);
+    background: rgba(7, 13, 25, 0.6); padding: 4px 10px; border-radius: 999px;
+    border: 1px solid rgba(148, 185, 255, 0.16); white-space: nowrap;
+  }
+
+  /* Tactile Mobile / Touch Controls */
+  .touch-layer {
+    position: fixed; inset: 0; z-index: 9; pointer-events: none;
+    display: none;
+  }
+  body.touch-ui .touch-layer { display: block; }
+  body.touch-ui .keys-hint { display: none; }
+  body.touch-ui .telemetry-strip {
+    top: calc(max(8px, env(safe-area-inset-top)) + 52px);
+    bottom: auto; padding: 4px 10px; gap: 6px;
+  }
+  body.touch-ui .telem-item { min-width: 44px; }
+  body.touch-ui .telem-val { font-size: 13px; }
+  body.touch-ui .callout-banner {
+    top: calc(max(8px, env(safe-area-inset-top)) + 96px);
+  }
+
+  /* Left Virtual Flight Yoke */
+  .yoke-pad {
+    position: fixed; left: max(10px, env(safe-area-inset-left));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: 126px; height: 126px; border-radius: 50%; pointer-events: auto;
+    background:
+      radial-gradient(circle at 50% 50%, rgba(16, 28, 50, 0.85) 0%, rgba(8, 14, 26, 0.92) 72%, rgba(45, 62, 92, 0.95) 100%);
+    border: 2px solid rgba(125, 175, 245, 0.42);
+    box-shadow: inset 0 0 22px rgba(0, 0, 0, 0.8), 0 8px 24px rgba(0, 0, 0, 0.55);
+    display: grid; place-items: center; touch-action: none;
+  }
+  .yoke-pad::before, .yoke-pad::after {
+    content: ""; position: absolute; background: rgba(56, 189, 248, 0.28); pointer-events: none;
+  }
+  .yoke-pad::before { width: 76%; height: 1px; }
+  .yoke-pad::after { height: 76%; width: 1px; }
+  .yoke-ring {
+    position: absolute; width: 64px; height: 64px; border-radius: 50%;
+    border: 1px dashed rgba(56, 189, 248, 0.35); pointer-events: none;
+  }
+  .yoke-puck {
+    width: 46px; height: 46px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 35% 30%, #7dd3fc 0%, #0284c7 48%, #0f172a 100%);
+    border: 2px solid rgba(224, 242, 254, 0.85);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.65), 0 0 14px rgba(56, 189, 248, 0.45);
+    transform: translate(0px, 0px); transition: box-shadow .1s ease;
+  }
+  .yoke-lbl {
+    position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%);
+    font: 700 9px/1 var(--mono); color: rgba(186, 214, 255, 0.75); letter-spacing: .1em;
+    pointer-events: none; white-space: nowrap;
+  }
+
+  /* Right Metallic Throttle Quadrant */
+  .throttle-wrap {
+    position: fixed; right: max(10px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+    width: 58px; height: 160px; pointer-events: auto; touch-action: none;
+    border-radius: 16px; padding: 8px 6px;
+    background: linear-gradient(180deg, #273247 0%, #141c2c 50%, #1d2638 100%);
+    border: 2px solid rgba(178, 200, 232, 0.42);
+    box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.85), 0 8px 24px rgba(0, 0, 0, 0.55);
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  }
+  .thr-track {
+    position: relative; width: 14px; flex: 1; margin: 4px 0;
+    border-radius: 999px; background: #070b14;
+    box-shadow: inset 0 0 6px rgba(0, 0, 0, 0.95);
+    border: 1px solid rgba(148, 185, 255, 0.22);
+  }
+  .thr-fill {
+    position: absolute; left: 1px; right: 1px; bottom: 1px; height: 50%;
+    border-radius: 999px;
+    background: linear-gradient(0deg, #0ea5e9 0%, #22c55e 65%, #f59e0b 88%, #ef4444 100%);
+    pointer-events: none;
+  }
+  .thr-knob {
+    position: absolute; left: 50%; bottom: 50%; transform: translate(-50%, 50%);
+    width: 46px; height: 24px; border-radius: 7px; pointer-events: none;
+    background: repeating-linear-gradient(0deg, #dbe6f7 0px, #dbe6f7 2px, #8fa3bf 2px, #8fa3bf 4px);
+    border: 1.5px solid #fff;
+    box-shadow: 0 3px 10px rgba(0, 0, 0, 0.75), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  }
+  .thr-tag {
+    font: 800 9px/1 var(--mono); color: var(--cyan); letter-spacing: .06em; pointer-events: none;
+  }
+  .thr-pct {
+    font: 800 10px/1 var(--mono); color: #fff; pointer-events: none;
+  }
+
+  /* Center-Bottom Cockpit Switches (Mobile) */
+  .switch-bank {
+    position: fixed; bottom: max(14px, env(safe-area-inset-bottom)); left: 50%;
+    transform: translateX(-50%); pointer-events: auto;
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px;
+    width: min(142px, calc(100vw - 210px));
+  }
+  .sw-btn {
+    min-width: 44px; min-height: 44px; padding: 4px 4px; border-radius: 11px;
+    border: 1px solid rgba(148, 185, 255, 0.35);
+    background: linear-gradient(180deg, rgba(24, 38, 64, 0.92), rgba(10, 18, 34, 0.94));
+    color: var(--ink); font: 800 10px/1.1 var(--mono); letter-spacing: .03em;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    cursor: pointer; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  }
+  .sw-btn:active { transform: scale(0.94); }
+  .sw-led {
+    width: 18px; height: 4px; border-radius: 999px; background: #334155;
+    transition: background .15s ease, box-shadow .15s ease;
+  }
+  .sw-btn.on .sw-led { background: var(--hud); box-shadow: 0 0 8px var(--hud); }
+  .sw-btn.amber .sw-led { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .sw-btn.danger .sw-led { background: var(--danger); box-shadow: 0 0 8px var(--danger); }
+  .sw-btn.hidden { display: none; }
+
+  /* Fullscreen Modal / Hangar Overlay */
+  .overlay {
+    position: fixed; inset: 0; z-index: 30;
+    background: radial-gradient(circle at 50% 20%, rgba(12, 26, 54, 0.72), rgba(4, 9, 18, 0.88));
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    display: flex; align-items: center; justify-content: center;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
+  }
+  .overlay.hidden { display: none; }
+
+  .card-panel {
+    width: 100%; max-width: 820px; max-height: 92dvh; overflow-y: auto; overflow-x: hidden;
+    background: var(--panel-strong); border: 1px solid var(--border);
+    border-radius: 22px; padding: 18px;
+    box-shadow: 0 24px 70px rgba(0, 0, 0, 0.7);
+  }
+  .card-panel::-webkit-scrollbar { width: 6px; }
+  .card-panel::-webkit-scrollbar-thumb { background: rgba(148, 185, 255, 0.25); border-radius: 999px; }
+
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    flex-wrap: wrap; margin-bottom: 14px; padding-bottom: 12px;
+    border-bottom: 1px solid rgba(148, 185, 255, 0.16);
+  }
+  .brand-row { display: flex; align-items: center; gap: 10px; }
+  .brand-ico {
+    width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center;
+    font-size: 24px; background: linear-gradient(135deg, #0284c7, #1d4ed8);
+    box-shadow: 0 4px 16px rgba(2, 132, 199, 0.45);
+  }
+  .panel-head h1 { margin: 0; font-size: 21px; font-weight: 850; letter-spacing: -.01em; }
+  .panel-head .sub { font-size: 12px; color: var(--muted); }
+
+  .sec-title {
+    margin: 14px 0 8px; font: 800 11px/1 var(--mono); letter-spacing: .1em;
+    text-transform: uppercase; color: var(--cyan); display: flex; align-items: center; justify-content: space-between;
+  }
+
+  /* Aircraft Grid */
+  .craft-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px;
+  }
+  @media (max-width: 460px) {
+    .craft-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .craft-card {
+    text-align: left; padding: 10px; border-radius: 14px; min-height: 76px;
+    border: 1px solid var(--border); background: rgba(16, 28, 52, 0.65);
+    color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+    transition: border-color .15s ease, background .15s ease, transform .08s ease;
+  }
+  .craft-card:active { transform: scale(0.98); }
+  .craft-card.selected {
+    border-color: var(--cyan); background: rgba(14, 116, 190, 0.28);
+    box-shadow: 0 0 0 1px var(--cyan), 0 6px 20px rgba(56, 189, 248, 0.2);
+  }
+  .craft-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .craft-name { font-size: 13px; font-weight: 800; }
+  .craft-ico { font-size: 18px; }
+  .craft-role { font-size: 11px; color: var(--muted); line-height: 1.25; }
+  .craft-tag {
+    align-self: flex-start; margin-top: auto; padding: 2px 6px; border-radius: 999px;
+    font: 700 9px/1.2 var(--mono); background: rgba(56, 189, 248, 0.16); color: #7dd3fc;
+  }
+
+  /* Mission Grid */
+  .mission-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px;
+  }
+  @media (max-width: 460px) {
+    .mission-grid { grid-template-columns: 1fr; }
+  }
+  .mission-card {
+    text-align: left; padding: 10px 11px; border-radius: 14px; min-height: 68px;
+    border: 1px solid var(--border); background: rgba(16, 28, 52, 0.65);
+    color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+    transition: border-color .15s ease, background .15s ease;
+  }
+  .mission-card.selected {
+    border-color: var(--amber); background: rgba(180, 110, 10, 0.22);
+    box-shadow: 0 0 0 1px var(--amber);
+  }
+  .mission-card.daily {
+    border-color: rgba(168, 85, 247, 0.5); background: rgba(88, 28, 135, 0.22);
+  }
+  .mission-card.daily.selected {
+    border-color: #c084fc; box-shadow: 0 0 0 1px #c084fc;
+  }
+  .m-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .m-name { font-size: 13px; font-weight: 800; }
+  .m-medal { font-size: 12px; font-weight: 800; font-family: var(--mono); }
+  .m-desc { font-size: 11px; color: var(--muted); line-height: 1.25; }
+
+  /* Options Grid */
+  .opts-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px;
+  }
+  @media (max-width: 460px) {
+    .opts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .opt-box {
+    display: flex; flex-direction: column; gap: 4px;
+    background: rgba(14, 24, 44, 0.6); border: 1px solid rgba(148, 185, 255, 0.16);
+    border-radius: 12px; padding: 8px 9px;
+  }
+  .opt-box label {
+    font: 700 10px/1 var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .06em;
+  }
+  .opt-box select, .opt-box button.toggle-btn {
+    min-height: 38px; width: 100%; border-radius: 9px;
+    border: 1px solid var(--border); background: #0b1426; color: var(--ink);
+    font: 700 12px/1 var(--font); padding: 6px 8px; cursor: pointer;
+  }
+  .opt-box button.toggle-btn.on {
+    border-color: var(--hud); color: var(--hud); background: rgba(34, 197, 94, 0.14);
+  }
+
+  /* Action Row */
+  .action-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    flex-wrap: wrap; margin-top: 16px; padding-top: 14px;
+    border-top: 1px solid rgba(148, 185, 255, 0.16);
+  }
+  .btn-primary {
+    flex: 1 1 200px; min-height: 48px; padding: 10px 20px; border-radius: 14px;
+    border: 0; background: linear-gradient(135deg, #0284c7, #2563eb);
+    color: #fff; font: 850 15px/1 var(--font); letter-spacing: .02em;
+    cursor: pointer; box-shadow: 0 8px 24px rgba(37, 99, 235, 0.45);
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  .btn-primary:active { transform: scale(0.98); }
+  .btn-sec {
+    min-height: 44px; padding: 8px 14px; border-radius: 12px;
+    border: 1px solid var(--border); background: rgba(16, 28, 52, 0.8);
+    color: var(--ink); font: 700 13px/1 var(--font); text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer;
+  }
+
+  /* Debrief / Score Modal */
+  .debrief-panel { max-width: 460px; text-align: center; }
+  .medal-hero {
+    font-size: 52px; line-height: 1; margin: 4px 0 6px;
+    filter: drop-shadow(0 0 18px rgba(251, 191, 36, 0.45));
+  }
+  .score-big {
+    font: 900 40px/1 var(--mono); color: #fff; margin: 2px 0 4px;
+  }
+  .grade-tag {
+    display: inline-block; padding: 4px 12px; border-radius: 999px;
+    font: 800 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+    margin-bottom: 14px;
+  }
+  .grade-ace { background: rgba(56, 189, 248, 0.25); color: #7dd3fc; border: 1px solid #38bdf8; }
+  .grade-gold { background: rgba(251, 191, 36, 0.22); color: #fde68a; border: 1px solid #fbbf24; }
+  .grade-silver { background: rgba(203, 213, 225, 0.2); color: #e2e8f0; border: 1px solid #94a3b8; }
+  .grade-bronze { background: rgba(217, 119, 6, 0.22); color: #fdba74; border: 1px solid #f97316; }
+  .grade-fail { background: rgba(239, 68, 68, 0.22); color: #fca5a5; border: 1px solid #ef4444; }
+
+  .score-rows {
+    display: grid; gap: 6px; text-align: left; margin-bottom: 14px;
+  }
+  .s-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 8px 11px; border-radius: 10px; background: rgba(14, 24, 44, 0.72);
+    border: 1px solid rgba(148, 185, 255, 0.14); font-size: 13px;
+  }
+  .s-row span:first-child { color: var(--muted); }
+  .s-row strong { font-family: var(--mono); color: #fff; }
+
+  /* Bug Modal */
+  .bug-panel { max-width: 440px; }
+  .bug-panel textarea, .bug-panel select {
+    width: 100%; border-radius: 11px; border: 1px solid var(--border);
+    background: #091224; color: var(--ink); font: 500 14px/1.4 var(--font);
+    padding: 10px 12px; margin-top: 6px;
+  }
+  .bug-panel textarea { min-height: 96px; resize: vertical; }
+  .toast {
+    position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
+    z-index: 50; padding: 10px 16px; border-radius: 999px;
+    background: rgba(16, 185, 129, 0.94); color: #032016; font: 800 13px/1 var(--font);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); opacity: 0; pointer-events: none;
+    transition: opacity .2s ease;
+  }
+  .toast.show { opacity: 1; }
+
+  @media (max-width: 560px) {
+    .top-hud { left: 6px; right: 6px; gap: 4px; }
+    .hud-group { gap: 4px; }
+    .mission-pill { max-width: 28vw; padding: 4px 7px; }
+    .wind-pill { padding: 4px 6px; font-size: 11px; gap: 3px; }
+    .hud-btn { padding: 0 6px; font-size: 11px; min-width: 44px; }
+    #btnCam { display: none; }
+    .yoke-pad { width: 108px; height: 108px; left: 8px; }
+    .yoke-ring { width: 54px; height: 54px; }
+    .yoke-puck { width: 42px; height: 42px; }
+    .switch-bank { left: calc(50% + 22px); width: 132px; gap: 5px; }
+    .throttle-wrap { right: 8px; width: 54px; height: 152px; }
+    .telemetry-strip { max-width: calc(100vw - 16px); gap: 5px; padding: 4px 8px; }
+    .telem-item { min-width: 40px; }
+  }
+</style>
+</head>
+<body>
+
+<canvas id="glCanvas" aria-label="3D Aviation Precision Landing Simulator"></canvas>
+<canvas id="hudCanvas" aria-hidden="true"></canvas>
+
+<!-- Top HUD -->
+<div class="top-hud">
+  <div class="hud-group">
+    <button type="button" class="hud-btn" id="btnMenu" aria-label="Open Hangar Menu">☰</button>
+    <div class="mission-pill" id="missionPill">
+      <div class="m-title" id="hudMissionName">03 · USS Horizon Carrier</div>
+      <div class="m-sub" id="hudCraftName">F/A-18 Hornet · ASSIST</div>
+    </div>
+    <div class="wind-pill" id="windPill" title="Crosswind vector">
+      <span class="wind-arrow" id="windArrow">→</span>
+      <span id="windText">10 kt</span>
+    </div>
+  </div>
+  <div class="hud-group">
+    <span class="adfree-badge" id="adFreeBadge">★ AD-FREE</span>
+    <button type="button" class="hud-btn" id="btnCam" title="Toggle Camera (C)">CAM</button>
+    <button type="button" class="hud-btn qual-ultra" id="btnQual" title="Graphics Quality">ULTRA</button>
+    <button type="button" class="hud-btn" id="btnMute" aria-label="Toggle Sound">🔊</button>
+    <button type="button" class="hud-btn" id="btnRestart" title="Instant Restart (R)">↻</button>
+  </div>
+</div>
+
+<!-- GPWS & Event Callout Banner -->
+<div class="callout-banner">
+  <div class="callout-text" id="calloutText">APPROACH</div>
+</div>
+
+<!-- Compact Telemetry Bar -->
+<div class="telemetry-strip" id="telemetryStrip">
+  <div class="telem-item"><span class="telem-lbl">IAS</span><span class="telem-val" id="tSpd">145</span></div>
+  <div class="telem-div"></div>
+  <div class="telem-item"><span class="telem-lbl">ALT FT</span><span class="telem-val" id="tAlt">420</span></div>
+  <div class="telem-div"></div>
+  <div class="telem-item"><span class="telem-lbl">V/S FPM</span><span class="telem-val" id="tVs">-520</span></div>
+  <div class="telem-div"></div>
+  <div class="telem-item"><span class="telem-lbl">DIST</span><span class="telem-val" id="tDist">0.6nm</span></div>
+  <div class="telem-div"></div>
+  <div class="telem-item"><span class="telem-lbl">CFG</span><span class="telem-val good" id="tCfg">G↓ F15</span></div>
+</div>
+
+<!-- Desktop Key Hint -->
+<div class="keys-hint" id="keysHint">
+  W/S Pitch · A/D Roll · Shift/Ctrl Throttle · F Flaps · G Gear · B Brake · T Osprey Tilt · C Cam · R Restart
+</div>
+
+<!-- Mobile / Touch Flight Controls -->
+<div class="touch-layer" id="touchLayer">
+  <div class="yoke-pad" id="yokePad" aria-label="Flight Yoke">
+    <div class="yoke-ring"></div>
+    <div class="yoke-puck" id="yokePuck"></div>
+    <span class="yoke-lbl">YOKE</span>
+  </div>
+
+  <div class="switch-bank">
+    <button type="button" class="sw-btn on" id="swGear"><span>GEAR</span><span class="sw-led"></span></button>
+    <button type="button" class="sw-btn amber" id="swFlaps"><span>FLAP 15</span><span class="sw-led"></span></button>
+    <button type="button" class="sw-btn" id="swBrake"><span>BRAKE</span><span class="sw-led"></span></button>
+    <button type="button" class="sw-btn hidden" id="swTilt"><span>TILT 0°</span><span class="sw-led"></span></button>
+    <button type="button" class="sw-btn" id="swCamMob"><span>COCKPIT</span><span class="sw-led"></span></button>
+  </div>
+
+  <div class="throttle-wrap" id="throttleWrap" aria-label="Throttle Quadrant">
+    <span class="thr-tag" id="thrTag">THR</span>
+    <div class="thr-track" id="thrTrack">
+      <div class="thr-fill" id="thrFill"></div>
+      <div class="thr-knob" id="thrKnob"></div>
+    </div>
+    <span class="thr-pct" id="thrPct">65%</span>
+  </div>
+</div>
+
+<!-- Hangar / Main Menu Overlay -->
+<div class="overlay" id="menuOverlay" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+  <div class="card-panel">
+    <div class="panel-head">
+      <div class="brand-row">
+        <div class="brand-ico">✈️</div>
+        <div>
+          <h1 id="menuTitle">Touchdown Pro <span style="font-size:12px;color:var(--cyan);font-family:var(--mono)">v1.0.0</span></h1>
+          <div class="sub">WebGL2 PBR Aviation Precision Landing Sim · 6 Iconic Aircraft</div>
+        </div>
+      </div>
+      <button type="button" class="hud-btn qual-ultra" id="btnMenuQual">ULTRA PBR</button>
+    </div>
+
+    <div class="sec-title"><span>1. Select Aircraft (Fly Any Craft on Any Mission)</span><span id="craftSpecHint" style="color:var(--muted)">Carrier Fighter</span></div>
+    <div class="craft-grid" id="craftGrid"></div>
+
+    <div class="sec-title"><span>2. Select Mission or Daily Challenge</span><span id="dailyDateLbl" style="color:#c084fc"></span></div>
+    <div class="mission-grid" id="missionGrid"></div>
+
+    <div class="sec-title"><span>3. Flight Options</span><span style="color:var(--muted)">Auto-saved</span></div>
+    <div class="opts-grid">
+      <div class="opt-box">
+        <label for="optCamera">Camera View (C)</label>
+        <select id="optCamera">
+          <option value="chase">Chase Cam</option>
+          <option value="cockpit">Cockpit HUD</option>
+        </select>
+      </div>
+      <div class="opt-box">
+        <label for="optWeather">Time / Weather</label>
+        <select id="optWeather">
+          <option value="default">Mission Default</option>
+          <option value="daylight">Clear Daylight</option>
+          <option value="sunset">Golden Sunset</option>
+          <option value="storm">Stormy Night</option>
+        </select>
+      </div>
+      <div class="opt-box">
+        <label for="optWind">Crosswind</label>
+        <select id="optWind">
+          <option value="default">Mission Default</option>
+          <option value="0">Calm (0 kt)</option>
+          <option value="10">Moderate (10 kt)</option>
+          <option value="18">Gusty (18 kt)</option>
+          <option value="28">Extreme (28 kt)</option>
+        </select>
+      </div>
+      <div class="opt-box">
+        <label for="optAssist">Flight Mode</label>
+        <select id="optAssist">
+          <option value="assisted">Assisted Glide</option>
+          <option value="pro">Pro Manual (+15%)</option>
+        </select>
+      </div>
+      <div class="opt-box">
+        <label for="optInvert">Invert Pitch (Y)</label>
+        <button type="button" class="toggle-btn" id="optInvert">OFF (Standard)</button>
+      </div>
+      <div class="opt-box">
+        <label for="optQuality">Graphics Quality</label>
+        <select id="optQuality">
+          <option value="ultra">Ultra (2x + Soft Shadows)</option>
+          <option value="high">High (Mobile PBR)</option>
+          <option value="perf">Performance (60 FPS)</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="action-row">
+      <button type="button" class="btn-primary" id="btnLaunch">▶ LAUNCH APPROACH</button>
+      <button type="button" class="btn-sec" id="btnOpenBug">🐞 Report Bug</button>
+      <a class="btn-sec" href="../../" id="kidsBackLink">← Back</a>
+    </div>
+  </div>
+</div>
+
+<!-- Touchdown Debrief Overlay -->
+<div class="overlay hidden" id="debriefOverlay" role="dialog" aria-modal="true" aria-labelledby="debriefTitle">
+  <div class="card-panel debrief-panel">
+    <div class="medal-hero" id="dMedal">🏆</div>
+    <h2 id="debriefTitle" style="margin:0 0 2px;font-size:20px;">TOUCHDOWN!</h2>
+    <div class="score-big" id="dScore">942</div>
+    <div class="grade-tag grade-ace" id="dGrade">ACE LANDING</div>
+    <div class="score-rows" id="dRows"></div>
+    <div class="action-row" style="margin-top:8px;padding-top:10px;">
+      <button type="button" class="btn-primary" id="btnRetry">↻ Fly Again (R)</button>
+      <button type="button" class="btn-sec" id="btnNextMission">Next →</button>
+      <button type="button" class="btn-sec" id="btnShare">📤 Share</button>
+      <button type="button" class="btn-sec" id="btnDebriefMenu">Hangar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bug Report Overlay -->
+<div class="overlay hidden" id="bugOverlay" role="dialog" aria-modal="true" aria-labelledby="bugTitle">
+  <div class="card-panel bug-panel">
+    <div class="panel-head" style="margin-bottom:8px;padding-bottom:8px;">
+      <h2 id="bugTitle" style="margin:0;font-size:18px;">🐞 Report Bug / Suggest Fix</h2>
+      <button type="button" class="hud-btn" id="btnCloseBug" aria-label="Close">×</button>
+    </div>
+    <label for="bugType" style="font-size:12px;color:var(--muted);">Type</label>
+    <select id="bugType">
+      <option value="bug">Bug report</option>
+      <option value="fix">Suggest a fix / feature</option>
+    </select>
+    <label for="bugText" style="display:block;margin-top:10px;font-size:12px;color:var(--muted);">Details</label>
+    <textarea id="bugText" maxlength="800" placeholder="What happened, or what aircraft/mission tweak would you like?"></textarea>
+    <div class="action-row">
+      <button type="button" class="btn-primary" id="btnSubmitBug">Save Report</button>
+      <button type="button" class="btn-sec" id="btnCancelBug">Cancel</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast">Copied to clipboard!</div>
+
+<script type="module" src="./game.js"></script>
+<script>/* Kids study site: send the back link to the kid's own practice page when known. */(function(){try{var a=document.getElementById("kidsBackLink");if(!a)return;var k=null;try{k=sessionStorage.getItem("kidsGameBack");}catch(e){}var r=document.referrer||"";var m=r.match(/\/(owen|eli|kathryn)\/(index\.html)?([?#].*)?$/);if(m&&new URL(r).origin===location.origin){k=m[1];try{sessionStorage.setItem("kidsGameBack",k);}catch(e){}}if(k==="owen"||k==="eli"||k==="kathryn")a.setAttribute("href","../../"+k+"/");}catch(e){}})();</script>
+</body>
+</html>

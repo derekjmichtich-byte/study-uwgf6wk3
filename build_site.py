@@ -193,6 +193,16 @@ self.addEventListener("fetch", (event) => {
   // anything else (practice pages, PDFs, audio, aydan/, other hosts) is left to the browser
 });
 '''
+def game_asset_files(g):
+    """Every file inside a local game's folder (index.html plus game.js, vendor modules, ...), relative to ROOT.
+    Multi-file games (Stadium Sprint, Touchdown Pro) need these cached too so offline play works."""
+    d = g["localPath"].rsplit("/", 1)[0]
+    out = []
+    for base, dirs, files in os.walk(os.path.join(ROOT, d)):
+        dirs.sort()
+        for fn in sorted(files):
+            out.append(os.path.relpath(os.path.join(base, fn), ROOT).replace(os.sep, "/"))
+    return out
 def write_sw(gt):
     """Generate sw.js: caches enabled kid hubs + local game demos for offline play; purges everything when game testing is off."""
     import hashlib
@@ -202,7 +212,8 @@ def write_sw(gt):
     h = hashlib.sha256()
     h.update(json.dumps({"enabled": active, "kids": kids, "games": games}, sort_keys=True).encode())
     for g in games:
-        h.update(open(os.path.join(ROOT, g["localPath"]), "rb").read())
+        for rel in game_asset_files(g):
+            h.update(rel.encode()); h.update(open(os.path.join(ROOT, rel), "rb").read())
     for k in kids:
         p = os.path.join(ROOT, k, "index.html")
         if os.path.isfile(p): h.update(open(p, "rb").read())
@@ -211,9 +222,9 @@ def write_sw(gt):
     game_paths = []
     for g in games:
         lp = g["localPath"]; d = lp.rsplit("/", 1)[0] + "/"
-        for p in (lp, d):
+        for p in [lp, d] + game_asset_files(g):
             if p not in game_paths: game_paths.append(p)
-    precache = hubs + [g["localPath"] for g in games]
+    precache = hubs + [p for p in game_paths if not p.endswith("/")]
     js = SW_TEMPLATE
     for key, val in (("__ENABLED__", active), ("__CACHE__", cache), ("__PREFIX__", GT_PREFIX), ("__HUBS__", hubs), ("__GAMES__", game_paths), ("__PRECACHE__", precache)):
         js = js.replace(key, json.dumps(val))

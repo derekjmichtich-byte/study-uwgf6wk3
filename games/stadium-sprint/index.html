@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Stadium Sprint v2.0 — 3D PBR Time-Trial Stunt Racer</title>
+<meta name="description" content="Photorealistic WebGL2 PBR Trackmania-style 3D stadium time-trial & stunt racer with HDR reflections, boost pads, jumps, checkpoints, medals, and live holographic ghost racing.">
+<meta name="theme-color" content="#081224">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏎️</text></svg>">
+<style>
+  :root{
+    --bg:#081224; --panel:rgba(9,18,36,.86); --panel-solid:#0f1d36; --ink:#f3f7ff; --muted:#9db5d6;
+    --line:rgba(148,185,235,.25); --accent:#00d8ff; --accent2:#ff5c38; --gold:#ffd147;
+    --silver:#d9e4f5; --bronze:#e08c50; --author:#42f59b; --good:#2ee68b; --bad:#ff5b6b;
+    --font:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--font);user-select:none;-webkit-user-select:none}
+  #gameWrap{position:fixed;inset:0;width:100%;height:100%;overflow:hidden;background:linear-gradient(180deg,#1a4d94 0%,#5aa5e8 55%,#f2d4b0 100%)}
+  canvas#glCanvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+  canvas#speedLines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5;opacity:0;transition:opacity .15s ease}
+  .hidden{display:none!important}
+  button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:12px;min-width:44px;min-height:44px;padding:8px 14px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:transform .08s ease,background .15s ease,border-color .15s ease}
+  button:active{transform:scale(.96)}
+  button.primary{background:linear-gradient(135deg,#00d4ff,#0074ff);color:#021325;border-color:transparent;box-shadow:0 6px 22px rgba(0,185,255,.35)}
+  button.accent2{background:linear-gradient(135deg,#ff7744,#ff4242);color:#fff;border-color:transparent}
+  button.ghost{background:rgba(14,27,50,.68)}
+  button:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+  /* HUD */
+  #hud{position:fixed;inset:0;pointer-events:none;z-index:10;display:flex;flex-direction:column;justify-content:space-between;padding:max(10px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left))}
+  .hud-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;width:100%}
+  .hud-left{display:flex;align-items:center;gap:6px;flex-wrap:wrap;pointer-events:auto;max-width:40%}
+  .hud-center{display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none;flex:0 0 auto}
+  .hud-right{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto}
+  .pill-hud{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 11px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:13px;font-weight:700;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .icon-btn{min-width:44px;min-height:44px;padding:0 10px;border-radius:12px;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font-size:15px}
+  #timerBox{background:rgba(6,13,28,.86);border:1px solid rgba(0,216,255,.42);border-radius:14px;padding:6px 18px;font-family:var(--mono);font-size:clamp(22px,4.5vw,32px);font-weight:900;letter-spacing:.03em;color:#fff;box-shadow:0 8px 28px rgba(0,0,0,.42);text-shadow:0 2px 12px rgba(0,216,255,.4)}
+  #splitPill{font-family:var(--mono);font-size:15px;font-weight:900;padding:4px 12px;border-radius:999px;background:rgba(6,13,28,.92);border:1px solid var(--line);opacity:0;transform:translateY(-6px);transition:opacity .2s ease,transform .2s ease}
+  #splitPill.show{opacity:1;transform:translateY(0)}
+  #splitPill.ahead{color:var(--good);border-color:rgba(46,230,139,.6)}
+  #splitPill.behind{color:var(--bad);border-color:rgba(255,91,107,.6)}
+  #splitPill.neutral{color:var(--accent);border-color:rgba(0,216,255,.6)}
+
+  #centerBanner{position:fixed;top:36%;left:50%;transform:translate(-50%,-50%);z-index:12;pointer-events:none;text-align:center;font-weight:950;font-size:clamp(38px,9vw,72px);letter-spacing:.06em;color:#fff;text-shadow:0 6px 28px rgba(0,0,0,.6),0 0 28px rgba(0,216,255,.7);opacity:0;transition:opacity .15s ease,transform .15s ease}
+  #centerBanner.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+
+  #toast{position:fixed;top:86px;left:50%;transform:translateX(-50%);z-index:30;background:rgba(7,15,32,.95);border:1px solid var(--accent);color:#fff;padding:8px 16px;border-radius:999px;font-size:13px;font-weight:750;pointer-events:none;opacity:0;transition:opacity .2s ease}
+  #toast.show{opacity:1}
+
+  .hud-bottom{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;width:100%}
+  .hint-bar{background:rgba(6,13,28,.76);border:1px solid var(--line);border-radius:10px;padding:6px 10px;font-size:12px;color:var(--muted);backdrop-filter:blur(8px)}
+  .hint-bar kbd{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.22);border-radius:5px;padding:1px 5px;font-family:var(--mono);font-size:11px;color:#fff}
+  #speedo{background:rgba(6,13,28,.88);border:1px solid rgba(0,216,255,.36);border-radius:16px;padding:10px 14px;min-width:152px;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 28px rgba(0,0,0,.4)}
+  .spd-row{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+  #spdNum{font-family:var(--mono);font-size:32px;font-weight:950;line-height:1;color:#fff}
+  .spd-unit{font-size:11px;font-weight:800;color:var(--accent);letter-spacing:.08em}
+  .spd-bar-bg{height:6px;border-radius:999px;background:rgba(255,255,255,.12);overflow:hidden;margin-top:6px}
+  #spdBar{height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,#00d8ff,#42f59b,#ffd147,#ff5c38);transition:width .05s linear}
+  .spd-sub{display:flex;align-items:center;justify-content:space-between;margin-top:5px;font-size:11px;color:var(--muted);font-family:var(--mono)}
+  #boostTag{color:#ff9b42;font-weight:900;opacity:0;transition:opacity .12s}
+  #boostTag.on{opacity:1}
+
+  /* Touch Controls */
+  #touchControls{position:fixed;left:0;right:0;bottom:max(12px,env(safe-area-inset-bottom));z-index:14;display:none;justify-content:space-between;align-items:flex-end;padding:0 max(12px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));pointer-events:none}
+  #touchControls.active{display:flex}
+  .touch-group{display:flex;gap:10px;pointer-events:auto}
+  .tbtn{width:64px;height:64px;border-radius:18px;background:rgba(8,18,36,.78);border:2px solid rgba(180,215,255,.38);color:#fff;font-size:22px;font-weight:900;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);touch-action:none;user-select:none}
+  .tbtn.gas{width:76px;background:rgba(0,190,130,.34);border-color:rgba(66,245,155,.78);font-size:14px;letter-spacing:.04em}
+  .tbtn.brake{width:58px;background:rgba(255,75,95,.30);border-color:rgba(255,95,115,.68);font-size:12px}
+  /* Racing pedals (replace BRK / GAS text boxes) */
+  .touch-group.pedals{align-items:flex-end;gap:12px;perspective:420px}
+  .tbtn.pedal{position:relative;padding:0;border:0;border-radius:0;background:transparent;backdrop-filter:none;-webkit-backdrop-filter:none;overflow:visible;display:block;filter:drop-shadow(0 3px 5px rgba(0,0,0,.55))}
+  .tbtn.pedal:active{transform:none}
+  .tbtn.pedal.brake{width:80px;height:62px;min-width:80px}
+  .tbtn.pedal.gas{width:58px;height:92px;min-width:58px}
+  .tbtn.pedal svg{display:block;width:100%;height:100%;overflow:visible;pointer-events:none}
+  .tbtn.pedal .pedal-body{transform-box:fill-box;transform-origin:50% 100%;transition:transform .09s cubic-bezier(.2,.8,.3,1),filter .09s ease}
+  .tbtn.pedal .pedal-glow{opacity:0;transition:opacity .1s ease}
+  .tbtn.pedal .pedal-arm{transition:transform .09s ease;transform-box:fill-box;transform-origin:50% 0%}
+  .tbtn.pedal.pressed .pedal-body,.tbtn.pedal.on .pedal-body{transform:perspective(260px) rotateX(20deg) translateY(4px) scaleY(.95)}
+  .tbtn.pedal.pressed .pedal-glow,.tbtn.pedal.on .pedal-glow{opacity:1}
+  .tbtn.pedal.pressed .pedal-arm,.tbtn.pedal.on .pedal-arm{transform:translateY(2px)}
+  .tbtn.pedal.pressed{background:transparent}
+  .tbtn.pedal.pressed,.tbtn.pedal.gas.pressed,.tbtn.pedal.brake.pressed,.tbtn.pedal.on{background:transparent;border-color:transparent;transform:none}
+  .tbtn.pressed{transform:scale(.93);background:rgba(0,216,255,.48);border-color:#00d8ff}
+  .tbtn.gas.pressed{background:rgba(46,230,139,.66)}
+  .tbtn.brake.pressed{background:rgba(255,91,107,.66)}
+
+  @media (max-width: 820px){
+    .hint-bar{display:none}
+    .hud-left{max-width:46%}
+    #speedo{padding:7px 11px;min-width:118px;margin:0 auto 74px}
+    #spdNum{font-size:24px}
+    .hud-bottom{justify-content:center}
+  }
+  @media (max-width: 440px){
+    .pill-hud{padding:5px 8px;font-size:12px}
+    .icon-btn{padding:0 8px;font-size:14px}
+    #timerBox{padding:5px 12px;font-size:22px}
+    #hudGhost{display:none}
+  }
+
+  /* Overlays */
+  .overlay{position:fixed;inset:0;z-index:20;background:rgba(5,11,24,.68);backdrop-filter:blur(9px);-webkit-backdrop-filter:blur(9px);display:flex;align-items:center;justify-content:center;padding:14px;overflow-y:auto}
+  .card{width:100%;max-width:880px;max-height:94vh;overflow-y:auto;background:rgba(10,20,40,.94);border:1px solid rgba(0,216,255,.34);border-radius:22px;padding:20px;box-shadow:0 24px 68px rgba(0,0,0,.65)}
+  .card.narrow{max-width:480px}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+  .title-brand{display:flex;align-items:center;gap:12px}
+  .title-badge{width:48px;height:48px;border-radius:14px;background:linear-gradient(135deg,#00d4ff,#0066ff);display:grid;place-items:center;font-size:26px;flex:0 0 auto}
+  h1{margin:0;font-size:clamp(22px,4.5vw,30px);line-height:1.1;letter-spacing:-.01em}
+  .sub{margin:3px 0 0;color:var(--muted);font-size:13px}
+  .top-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .ad-badge{font-size:12px;font-weight:750;padding:5px 10px;border-radius:999px;border:1px solid var(--line);color:var(--muted);background:rgba(255,255,255,.04)}
+  .ad-badge.active{color:var(--good);border-color:rgba(46,230,139,.45);background:rgba(46,230,139,.12)}
+
+  .qual-bar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:4px}
+  .qual-bar span{font-size:12px;color:var(--muted);padding:0 6px;font-weight:700}
+  .qbtn{min-height:36px;min-width:44px;padding:5px 11px;border-radius:9px;font-size:12px;background:transparent;border:1px solid transparent;color:var(--muted)}
+  .qbtn.active{background:rgba(0,216,255,.22);border-color:var(--accent);color:#fff}
+
+  .track-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:10px;margin:14px 0}
+  .tcard{text-align:left;display:flex;flex-direction:column;align-items:stretch;justify-content:space-between;gap:8px;padding:13px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid var(--line);cursor:pointer;transition:border-color .15s,background .15s,transform .1s}
+  .tcard:hover{border-color:rgba(0,216,255,.55);background:rgba(0,216,255,.08)}
+  .tcard.selected{border:2px solid var(--accent);background:rgba(0,216,255,.14);box-shadow:0 0 0 3px rgba(0,216,255,.14)}
+  .tcard-top{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%}
+  .tnum{font-family:var(--mono);font-size:12px;font-weight:900;color:var(--accent);background:rgba(0,216,255,.14);padding:2px 8px;border-radius:999px}
+  .tmedal{font-size:16px}
+  .tname{font-size:16px;font-weight:800;color:#fff}
+  .tdesc{font-size:12px;color:var(--muted);line-height:1.35}
+  .tstats{display:flex;align-items:center;justify-content:space-between;gap:6px;font-family:var(--mono);font-size:12px;padding-top:6px;border-top:1px solid rgba(255,255,255,.08)}
+  .tbest{color:var(--gold);font-weight:800}
+
+  .action-row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-top:14px}
+  .action-row .right-btns{display:flex;gap:8px;flex-wrap:wrap}
+
+  /* Finish Card */
+  .medal-hero{text-align:center;padding:12px 0 8px}
+  .medal-icon{font-size:56px;line-height:1}
+  .medal-label{font-size:20px;font-weight:900;margin-top:4px;letter-spacing:.04em}
+  .fin-time{font-family:var(--mono);font-size:40px;font-weight:950;margin:6px 0 2px}
+  .fin-delta{font-family:var(--mono);font-size:14px;font-weight:800}
+  .fin-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0}
+  .fin-box{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:12px;padding:8px 6px;text-align:center;font-family:var(--mono);font-size:12px}
+  .fin-box.earned{border-color:var(--good);background:rgba(46,230,139,.12)}
+  .fin-box strong{display:block;font-size:11px;color:var(--muted);margin-bottom:3px;font-family:var(--font)}
+
+  label{display:block;font-size:13px;font-weight:700;margin:10px 0 4px;color:var(--muted)}
+  select,textarea{width:100%;font:inherit;color:var(--ink);background:#091428;border:1px solid var(--line);border-radius:12px;padding:10px;min-height:44px}
+  textarea{min-height:88px;resize:vertical}
+</style>
+</head>
+<body>
+<div id="gameWrap">
+  <canvas id="glCanvas" aria-label="Stadium Sprint 3D PBR Race Canvas"></canvas>
+  <canvas id="speedLines" aria-hidden="true"></canvas>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div class="hud-top">
+    <div class="hud-left">
+      <button type="button" class="icon-btn" id="btnTracks" aria-label="Track Select">🏁 <span id="hudTrackName">01 · Stadium Warmup</span></button>
+      <div class="pill-hud" id="hudCp">CP 0/3</div>
+      <div class="pill-hud" id="hudGhost">👻 Gold Ghost</div>
+    </div>
+    <div class="hud-center">
+      <div id="timerBox">00:00.00</div>
+      <div id="splitPill" aria-live="polite">+0.00s</div>
+    </div>
+    <div class="hud-right">
+      <button type="button" class="icon-btn" id="btnQualityHud" title="Cycle Graphics Quality" aria-label="Graphics Quality">✨ Ultra</button>
+      <button type="button" class="icon-btn" id="btnRestart" title="Instant Restart (R)" aria-label="Instant Restart">↺</button>
+      <button type="button" class="icon-btn" id="btnRespawn" title="Checkpoint Respawn (Backspace)" aria-label="Checkpoint Respawn">↩</button>
+      <button type="button" class="icon-btn" id="btnMute" title="Mute Audio (M)" aria-label="Toggle Mute">🔊</button>
+      <button type="button" class="icon-btn" id="btnBug" title="Report Bug / Suggest Fix" aria-label="Report Bug">🐞</button>
+      <button type="button" class="icon-btn" id="btnPause" title="Pause (Esc)" aria-label="Pause">⏸</button>
+    </div>
+  </div>
+
+  <div class="hud-bottom">
+    <div class="hint-bar">
+      <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>Arrows</kbd> Drive · <kbd>R</kbd> Instant Restart · <kbd>Bksp</kbd> CP · <kbd>M</kbd> Mute
+    </div>
+    <div id="speedo">
+      <div class="spd-row">
+        <span id="spdNum">0</span>
+        <span class="spd-unit">KM/H</span>
+      </div>
+      <div class="spd-bar-bg"><div id="spdBar"></div></div>
+      <div class="spd-sub">
+        <span id="gearTxt">GEAR 1</span>
+        <span id="boostTag">⚡ TURBO</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="centerBanner">GO!</div>
+<div id="toast" role="status"></div>
+
+<!-- Mobile Touch Controls -->
+<div id="touchControls" aria-label="Touch driving controls">
+  <div class="touch-group">
+    <button type="button" class="tbtn" id="tLeft" aria-label="Steer Left">◀</button>
+    <button type="button" class="tbtn" id="tRight" aria-label="Steer Right">▶</button>
+  </div>
+  <div class="touch-group pedals">
+    <button type="button" class="tbtn pedal brake" id="tBrake" aria-label="Brake pedal" title="Brake">
+      <svg viewBox="0 0 80 62" aria-hidden="true">
+        <defs>
+          <linearGradient id="brkMetal" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#4a5260"/><stop offset=".18" stop-color="#c9d2de"/><stop offset=".38" stop-color="#7d8796"/>
+            <stop offset=".55" stop-color="#eef3f9"/><stop offset=".74" stop-color="#8a94a3"/><stop offset="1" stop-color="#3d4450"/>
+          </linearGradient>
+          <linearGradient id="brkRubber" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0" stop-color="#3a3f48"/><stop offset="1" stop-color="#15181e"/>
+          </linearGradient>
+          <radialGradient id="brkGlow" cx=".5" cy=".85" r=".7">
+            <stop offset="0" stop-color="#ff3b4e" stop-opacity=".95"/><stop offset="1" stop-color="#ff3b4e" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <ellipse class="pedal-glow" cx="40" cy="58" rx="40" ry="10" fill="url(#brkGlow)"/>
+        <path class="pedal-arm" d="M34 0h12v12H34z" fill="#2b313b" stroke="#0d1015" stroke-width="1"/>
+        <g class="pedal-body">
+          <!-- dark alloy base / side wall -->
+          <path d="M6 14h68l3 38c0 4-3 6-7 6H10c-4 0-7-2-7-6z" fill="#23282f" stroke="#0b0d11" stroke-width="1.2"/>
+          <!-- brushed aluminum face -->
+          <path d="M9 16h62l2.4 33c0 2.6-2 4-4.4 4H11c-2.4 0-4.4-1.4-4.4-4z" fill="url(#brkMetal)" stroke="#1a1e25" stroke-width="1"/>
+          <!-- rubber grip pad -->
+          <path d="M14 21h52l1.6 24c0 1.8-1.4 3-3.2 3H15.6c-1.8 0-3.2-1.2-3.2-3z" fill="url(#brkRubber)"/>
+          <!-- horizontal grip ribs -->
+          <g fill="#5a626e" opacity=".9">
+            <rect x="17" y="25" width="46" height="2.4" rx="1.2"/><rect x="16.6" y="31" width="47" height="2.4" rx="1.2"/>
+            <rect x="16.3" y="37" width="47.4" height="2.4" rx="1.2"/>
+          </g>
+          <g fill="#0b0d11" opacity=".8">
+            <rect x="17" y="27.4" width="46" height="1" rx=".5"/><rect x="16.6" y="33.4" width="47" height="1" rx=".5"/>
+            <rect x="16.3" y="39.4" width="47.4" height="1" rx=".5"/>
+          </g>
+          <!-- machined lightening holes -->
+          <g fill="#0a0c10" stroke="#aab4c2" stroke-width=".8">
+            <circle cx="14" cy="50.5" r="2.1"/><circle cx="66" cy="50.5" r="2.1"/>
+          </g>
+          <text x="40" y="51.6" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="6.2" font-weight="800" letter-spacing=".8" fill="#d7dee8" opacity=".92">BRAKE</text>
+          <!-- red rim accent -->
+          <path d="M9 16h62l2.4 33c0 2.6-2 4-4.4 4H11c-2.4 0-4.4-1.4-4.4-4z" fill="none" stroke="#ff5b6b" stroke-width=".9" opacity=".55"/>
+        </g>
+      </svg>
+    </button>
+    <button type="button" class="tbtn pedal gas" id="tGas" aria-label="Gas pedal" title="Accelerate">
+      <svg viewBox="0 0 58 92" aria-hidden="true">
+        <defs>
+          <linearGradient id="gasMetal" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#4a5260"/><stop offset=".2" stop-color="#d3dbe6"/><stop offset=".42" stop-color="#848e9d"/>
+            <stop offset=".58" stop-color="#f1f5fa"/><stop offset=".8" stop-color="#8d97a6"/><stop offset="1" stop-color="#3d4450"/>
+          </linearGradient>
+          <linearGradient id="gasRubber" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#14171c"/><stop offset=".5" stop-color="#363c46"/><stop offset="1" stop-color="#12151a"/>
+          </linearGradient>
+          <radialGradient id="gasGlow" cx=".5" cy=".9" r=".7">
+            <stop offset="0" stop-color="#2ee68b" stop-opacity=".95"/><stop offset="1" stop-color="#2ee68b" stop-opacity="0"/>
+          </radialGradient>
+        </defs>
+        <ellipse class="pedal-glow" cx="29" cy="88" rx="29" ry="9" fill="url(#gasGlow)"/>
+        <!-- floor hinge -->
+        <rect x="8" y="84" width="42" height="6" rx="2" fill="#262c35" stroke="#0b0d11" stroke-width="1"/>
+        <circle cx="14" cy="87" r="1.5" fill="#9aa4b2"/><circle cx="44" cy="87" r="1.5" fill="#9aa4b2"/>
+        <g class="pedal-body">
+          <!-- dark alloy base -->
+          <rect x="7" y="4" width="44" height="80" rx="7" fill="#23282f" stroke="#0b0d11" stroke-width="1.2"/>
+          <!-- brushed racing plate -->
+          <rect x="10" y="7" width="38" height="75" rx="5.5" fill="url(#gasMetal)" stroke="#1a1e25" stroke-width="1"/>
+          <!-- vertical tread slots -->
+          <g fill="url(#gasRubber)">
+            <rect x="14" y="12" width="5" height="52" rx="2.5"/><rect x="26.5" y="12" width="5" height="52" rx="2.5"/><rect x="39" y="12" width="5" height="52" rx="2.5"/>
+          </g>
+          <g fill="#6a7382" opacity=".85">
+            <rect x="15.3" y="14" width="1" height="48" rx=".5"/><rect x="27.8" y="14" width="1" height="48" rx=".5"/><rect x="40.3" y="14" width="1" height="48" rx=".5"/>
+          </g>
+          <!-- drilled grip holes -->
+          <g fill="#0a0c10" stroke="#b3bdca" stroke-width=".8">
+            <circle cx="14" cy="69" r="2"/><circle cx="22" cy="69" r="2"/><circle cx="29" cy="69" r="2"/><circle cx="36" cy="69" r="2"/><circle cx="44" cy="69" r="2"/>
+          </g>
+          <text x="29" y="79" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="6.2" font-weight="800" letter-spacing=".8" fill="#1c222b" opacity=".9">GAS</text>
+          <rect x="10" y="7" width="38" height="75" rx="5.5" fill="none" stroke="#2ee68b" stroke-width=".9" opacity=".5"/>
+        </g>
+      </svg>
+    </button>
+  </div>
+</div>
+
+<!-- Title / Track Select Overlay -->
+<div class="overlay" id="menuOverlay" role="dialog" aria-modal="true" aria-labelledby="menuTitle">
+  <div class="card">
+    <div class="card-head">
+      <div class="title-brand">
+        <div class="title-badge">🏎️</div>
+        <div>
+          <h1 id="menuTitle">Stadium Sprint <span style="font-size:13px;font-weight:800;color:var(--accent);vertical-align:middle">v2.0.0 · PBR WebGL2</span></h1>
+          <p class="sub">Photorealistic 3D Stadium Time-Trial · HDR Reflections · Soft Shadows · Holographic Ghost · Medals</p>
+        </div>
+      </div>
+      <div class="top-meta">
+        <span class="ad-badge" id="menuAdBadge">Ad-Free: Off</span>
+        <button type="button" class="ghost" id="menuMuteBtn">🔊 Sound On</button>
+        <button type="button" class="ghost" id="menuBugBtn">🐞 Bug / Fix</button>
+        <a href="../../" id="kidsBackLink" style="text-decoration:none"><button type="button" class="ghost">← Hub</button></a>
+      </div>
+    </div>
+
+    <div class="qual-bar" role="group" aria-label="Graphics Quality">
+      <span>✨ Graphics:</span>
+      <button type="button" class="qbtn" data-qual="ultra">Ultra (2K Shadows)</button>
+      <button type="button" class="qbtn" data-qual="high">High (Mobile 60fps)</button>
+      <button type="button" class="qbtn" data-qual="performance">Performance</button>
+    </div>
+
+    <div class="track-grid" id="trackGrid"></div>
+
+    <div class="action-row">
+      <div style="font-size:12px;color:var(--muted)">
+        Press <strong style="color:#fff">R</strong> anytime for instant zero-latency restart · Race the holographic <strong style="color:var(--accent)">Ghost Car</strong>!
+      </div>
+      <div class="right-btns">
+        <button type="button" class="primary" id="btnStartRace" style="padding:10px 26px;font-size:16px">▶ RACE TRACK</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Pause Overlay -->
+<div class="overlay hidden" id="pauseOverlay" role="dialog" aria-modal="true" aria-labelledby="pauseTitle">
+  <div class="card narrow">
+    <div class="card-head">
+      <h1 id="pauseTitle" style="font-size:22px">Paused</h1>
+      <button type="button" class="ghost" id="btnResumeX" aria-label="Resume">×</button>
+    </div>
+    <p class="sub" id="pauseTrackInfo" style="margin-bottom:14px">01 · Stadium Warmup</p>
+    <div style="display:grid;gap:8px">
+      <button type="button" class="primary" id="btnResume">▶ Resume Race</button>
+      <button type="button" class="ghost" id="btnPauseRestart">↺ Instant Restart (R)</button>
+      <button type="button" class="ghost" id="btnPauseTracks">🏁 Change Track</button>
+      <button type="button" class="ghost" id="btnPauseQuality">✨ Graphics: Ultra</button>
+      <button type="button" class="ghost" id="btnToggleTouch">📱 Toggle Touch Controls</button>
+      <button type="button" class="ghost" id="btnPauseBug">🐞 Report Bug / Suggest Fix</button>
+    </div>
+  </div>
+</div>
+
+<!-- Finish Overlay -->
+<div class="overlay hidden" id="finishOverlay" role="dialog" aria-modal="true" aria-labelledby="finishTitle">
+  <div class="card narrow">
+    <div class="medal-hero">
+      <div class="medal-icon" id="finMedalIcon">🥇</div>
+      <div class="medal-label" id="finMedalLabel">GOLD MEDAL!</div>
+      <div class="fin-time" id="finTime">00:10.00</div>
+      <div class="fin-delta" id="finDelta">NEW PERSONAL BEST · Ghost Updated!</div>
+    </div>
+    <div class="fin-grid" id="finTargets"></div>
+    <div style="display:grid;gap:8px;margin-top:12px">
+      <div style="display:flex;gap:8px">
+        <button type="button" class="primary" id="btnFinAgain" style="flex:1">↺ Race Again (R)</button>
+        <button type="button" class="accent2" id="btnFinNext" style="flex:1">Next Track →</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button type="button" class="ghost" id="btnShare" style="flex:1">📋 Copy Share Card</button>
+        <button type="button" class="ghost" id="btnFinTracks" style="flex:1">🏁 Track Select</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Bug Report Modal -->
+<div class="overlay hidden" id="bugOverlay" role="dialog" aria-modal="true" aria-labelledby="bugTitle">
+  <div class="card narrow">
+    <div class="card-head">
+      <h1 id="bugTitle" style="font-size:20px">🐞 Report Bug / Suggest Fix</h1>
+      <button type="button" class="ghost" id="btnBugClose" aria-label="Close">×</button>
+    </div>
+    <form id="bugForm">
+      <label for="bugType">Category</label>
+      <select id="bugType">
+        <option value="bug">Bug / Physics / Rendering</option>
+        <option value="track">Track Design / Jump Balance</option>
+        <option value="controls">Controls / Mobile Layout</option>
+        <option value="idea">Feature Idea</option>
+      </select>
+      <label for="bugNote">What happened or what would make it better?</label>
+      <textarea id="bugNote" placeholder="Describe the track, issue, or suggestion..."></textarea>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:12px">
+        <button type="button" class="ghost" id="btnBugCancel">Cancel</button>
+        <button type="submit" class="primary">Save Report</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script type="module" src="./game.js"></script>
+<script>/* Kids study site: send the back link to the kid's own practice page when known. */(function(){try{var a=document.getElementById("kidsBackLink");if(!a)return;var k=null;try{k=sessionStorage.getItem("kidsGameBack");}catch(e){}var r=document.referrer||"";var m=r.match(/\/(owen|eli|kathryn)\/(index\.html)?([?#].*)?$/);if(m&&new URL(r).origin===location.origin){k=m[1];try{sessionStorage.setItem("kidsGameBack",k);}catch(e){}}if(k==="owen"||k==="eli"||k==="kathryn")a.setAttribute("href","../../"+k+"/");}catch(e){}})();</script>
+</body>
+</html>

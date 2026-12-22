@@ -420,6 +420,30 @@
         "title": "Sleigh Stack",
         "note": "Try Dad's new game and tell him what you think!",
         "localPath": "games/sleigh-stack/index.html"
+      },
+      {
+        "slug": "patch-day",
+        "title": "Patch Day",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/patch-day/index.html"
+      },
+      {
+        "slug": "checkers-chaos",
+        "title": "Checkers: Chaos Edition",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/checkers-chaos/index.html"
+      },
+      {
+        "slug": "stadium-sprint",
+        "title": "Stadium Sprint",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/stadium-sprint/index.html"
+      },
+      {
+        "slug": "precision-landing",
+        "title": "Touchdown Pro: Precision Landing",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/precision-landing/index.html"
       }
     ]
   }

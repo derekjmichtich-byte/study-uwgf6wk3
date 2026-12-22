@@ -1,0 +1,2729 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#111827">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>♟️</text></svg>">
+<title>Checkers: Chaos Edition · Boring Hub</title>
+<style>
+  :root {
+    --bg: #0f1520; --bg2: #161e2e; --panel: #1b2436; --line: #2b3850;
+    --text: #eef2f8; --muted: #9aa7bd; --accent: #f5b942; --accent2: #fb923c;
+    --red: #d63a3a; --ivory: #f1e2bf;
+    --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font-family: var(--font); }
+  body {
+    min-height: 100vh; min-height: 100dvh; overflow-x: hidden; touch-action: manipulation;
+    background: radial-gradient(1200px 600px at 50% -10%, #1e2a44 0%, #0f1520 60%);
+  }
+  button { font-family: inherit; color: inherit; cursor: pointer; }
+  .hidden { display: none !important; }
+  .start-foot .btn.ad { min-height: 44px; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  #app { width: min(100%, 560px); margin: 0 auto; padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 8px; }
+
+  /* HUD */
+  .hud { display: flex; align-items: center; gap: 6px; min-height: 46px; }
+  .brand { display: flex; align-items: center; gap: 7px; flex: 1 1 auto; min-width: 0; }
+  .brand .logo { font-size: 24px; line-height: 1; }
+  .brand .tt { display: flex; flex-direction: column; min-width: 0; line-height: 1.05; }
+  .brand b { font-size: 16px; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand small { font-size: 11px; color: var(--accent); font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
+  .ad-badge {
+    flex: 0 0 auto; font-size: 11px; font-weight: 700; padding: 4px 7px; border-radius: 999px; white-space: nowrap;
+    background: rgba(52, 211, 153, .14); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, .4);
+  }
+  .hud-btns { display: flex; gap: 6px; flex: 0 0 auto; }
+  .icon-btn {
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 12px; border: 1px solid var(--line);
+    background: linear-gradient(180deg, #243049, #1b2436); display: inline-flex; align-items: center; justify-content: center;
+    font-size: 19px; padding: 0; box-shadow: 0 2px 0 #0b101a; transition: transform .08s;
+  }
+  .icon-btn:active { transform: translateY(1px); }
+  .icon-btn:disabled { opacity: .38; cursor: default; }
+  .icon-btn:focus-visible, .btn:focus-visible, .cell:focus-visible, .pill-btn:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 2px; }
+
+  /* Status bar */
+  .status {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 12px; background: var(--panel);
+    border: 1px solid var(--line); min-height: 42px; font-size: 14px;
+  }
+  .status .turn-dot { width: 18px; height: 18px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 2px 3px rgba(0,0,0,.5), inset 0 2px 3px rgba(255,255,255,.35); }
+  .turn-dot.red { background: radial-gradient(circle at 35% 30%, #ff8a7a, #d63a3a 55%, #8e1f1f); }
+  .turn-dot.ivory { background: radial-gradient(circle at 35% 30%, #fffaf0, #f1e2bf 55%, #b89a62); }
+  .status .msg { flex: 1 1 auto; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .status .counts { flex: 0 0 auto; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; display: flex; gap: 8px; }
+  .status .counts b { color: var(--text); }
+  .pill { flex: 0 0 auto; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; letter-spacing: .3px; }
+  .pill.forced { background: #f97316; color: #1a0d02; animation: pillPulse 1.1s ease-in-out infinite; }
+  .pill.bonus { background: #facc15; color: #231a00; }
+  .pill.ai { background: #334155; color: #cbd5e1; }
+  .pill.ai::after { content: ''; display: inline-block; width: 6px; height: 6px; margin-left: 6px; border-radius: 50%; background: #7dd3fc; animation: blink .6s infinite alternate; vertical-align: middle; }
+  @keyframes pillPulse { 50% { filter: brightness(1.2); } }
+  @keyframes blink { to { opacity: .2; } }
+
+  /* Board */
+  .board-wrap { position: relative; width: min(92vw, 480px, calc(100dvh - 300px)); margin: 2px auto 0; }
+  @media (max-width: 520px) { .board-wrap { width: 100%; } }
+  .frame {
+    position: relative; padding: 3.2%; border-radius: 14px;
+    background: linear-gradient(145deg, #8a5a33 0%, #5e3a1e 45%, #3f2613 100%);
+    box-shadow: 0 14px 34px rgba(0,0,0,.55), inset 0 2px 2px rgba(255,220,170,.35), inset 0 -3px 4px rgba(0,0,0,.5);
+    border: 1px solid #2a190c;
+  }
+  .board {
+    position: relative; width: 100%; aspect-ratio: 1 / 1; display: grid; grid-template-columns: repeat(8, 1fr); grid-template-rows: repeat(8, 1fr);
+    border-radius: 4px; overflow: visible; box-shadow: 0 0 0 2px #2a190c, inset 0 0 18px rgba(0,0,0,.35);
+    background: #efe2c6;
+  }
+  .cell { position: relative; border: 0; padding: 0; margin: 0; background: transparent; }
+  .cell.light { background: linear-gradient(135deg, #f6ecd6, #eadcbe); }
+  .cell.dark { background: linear-gradient(135deg, #4a3120, #3a2517 60%, #4a3120); box-shadow: inset 0 0 10px rgba(0,0,0,.35); }
+  .cell .coord { position: absolute; font-size: 8px; color: rgba(255,255,255,.35); pointer-events: none; font-weight: 700; }
+  .cell .coord.f { left: 2px; bottom: 1px; }
+  .cell .coord.r { right: 2px; top: 1px; }
+  .cell.light .coord { color: rgba(60,40,20,.35); }
+
+  /* Chaos tiles */
+  .chaos { position: absolute; inset: 6%; border-radius: 18%; display: flex; align-items: center; justify-content: center; font-size: clamp(16px, 4.6vw, 26px); pointer-events: none; animation: chaosPulse 1.6s ease-in-out infinite; }
+  .chaos.crown { --g: #fbbf24; } .chaos.double { --g: #38bdf8; } .chaos.shield { --g: #34d399; } .chaos.shock { --g: #c084fc; }
+  .chaos { box-shadow: 0 0 0 2px var(--g), 0 0 14px 3px var(--g), inset 0 0 16px var(--g); background: radial-gradient(circle, rgba(255,255,255,.12), transparent 70%); }
+  .chaos span { filter: drop-shadow(0 0 4px var(--g)) drop-shadow(0 1px 1px #000); line-height: 1; }
+  @keyframes chaosPulse { 50% { filter: brightness(1.35); transform: scale(1.03); } }
+
+  /* Pieces */
+  #pieces { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+  .piece { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; transition: transform .18s ease-out; will-change: transform; }
+  .piece .disc {
+    position: absolute; inset: 11%; border-radius: 50%;
+    box-shadow: 0 4px 6px rgba(0,0,0,.55), inset 0 -4px 5px rgba(0,0,0,.35), inset 0 3px 4px rgba(255,255,255,.35);
+  }
+  .piece .disc::before { content: ''; position: absolute; inset: 14%; border-radius: 50%; border: 2px solid rgba(0,0,0,.18); box-shadow: inset 0 1px 2px rgba(255,255,255,.25); }
+  .piece.red .disc { background: radial-gradient(circle at 35% 28%, #ff9a88 0%, #e2443f 38%, #b8262a 72%, #7c1719 100%); border: 2px solid #ffb3a4; }
+  .piece.ivory .disc { background: radial-gradient(circle at 35% 28%, #fffdf6 0%, #f3e4c2 40%, #dcc391 75%, #a98a55 100%); border: 2px solid #fff6e0; }
+  .piece .crown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: clamp(14px, 4.3vw, 24px); line-height: 1; filter: drop-shadow(0 1px 1px rgba(0,0,0,.6)); z-index: 2; }
+  .piece .shield { position: absolute; inset: 3%; border-radius: 50%; border: 3px solid #67e8f9; box-shadow: 0 0 10px 3px rgba(103,232,249,.85), inset 0 0 8px rgba(250,204,21,.7), 0 0 0 1px rgba(250,204,21,.8); animation: shieldGlow 1.4s ease-in-out infinite; z-index: 1; }
+  @keyframes shieldGlow { 50% { box-shadow: 0 0 16px 5px rgba(103,232,249,.95), inset 0 0 10px rgba(250,204,21,.8), 0 0 0 1px rgba(250,204,21,.9); } }
+  .piece.selected .disc { outline: 3px solid #fde68a; outline-offset: 1px; }
+  .piece.mustjump .disc::after { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 3px solid #fb923c; animation: ringPulse .9s ease-in-out infinite; }
+  @keyframes ringPulse { 50% { transform: scale(1.1); opacity: .45; } }
+  .piece.frozen { filter: saturate(.4) brightness(1.1) hue-rotate(150deg); }
+  .piece.pop { animation: pop .32s ease-out forwards; }
+  @keyframes pop { 40% { transform: translate(var(--x), var(--y)) scale(1.25); opacity: 1; } 100% { transform: translate(var(--x), var(--y)) scale(.2); opacity: 0; } }
+  .piece.push { transition: transform .26s cubic-bezier(.2,.9,.3,1.3); }
+  .piece.spawn-crown .crown { animation: crownIn .5s ease-out; }
+  @keyframes crownIn { 0% { transform: scale(0) rotate(-40deg); } 70% { transform: scale(1.4) rotate(8deg); } 100% { transform: scale(1); } }
+
+  /* Move dots */
+  #marks { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+  .dot { position: absolute; width: 12.5%; height: 12.5%; left: 0; top: 0; display: flex; align-items: center; justify-content: center; }
+  .dot i { width: 34%; height: 34%; border-radius: 50%; background: rgba(125, 211, 252, .95); box-shadow: 0 0 10px 3px rgba(56,189,248,.8); animation: dotPulse 1s ease-in-out infinite; }
+  .dot.jump i { background: rgba(251, 146, 60, .95); box-shadow: 0 0 10px 3px rgba(249,115,22,.85); }
+  @keyframes dotPulse { 50% { transform: scale(1.3); } }
+  .last { position: absolute; width: 12.5%; height: 12.5%; box-shadow: inset 0 0 0 3px rgba(250, 204, 21, .45); }
+
+  /* FX layer */
+  #fx { position: absolute; inset: 0; z-index: 6; pointer-events: none; overflow: visible; }
+  .burst { position: absolute; width: 12.5%; height: 12.5%; }
+  .burst .ring { position: absolute; inset: 8%; border-radius: 50%; border: 3px solid var(--c, #fbbf24); animation: burstRing .6s ease-out forwards; }
+  .burst .ring.r2 { animation-delay: .1s; border-width: 2px; }
+  @keyframes burstRing { from { transform: scale(.3); opacity: 1; } to { transform: scale(2.4); opacity: 0; } }
+  .spark { position: absolute; left: 50%; top: 50%; width: 7px; height: 7px; margin: -3px; border-radius: 50%; background: var(--c, #fde68a); animation: spark .65s ease-out forwards; }
+  @keyframes spark { to { transform: translate(var(--dx), var(--dy)) scale(.2); opacity: 0; } }
+  .shock-ring { position: absolute; width: 12.5%; height: 12.5%; }
+  .shock-ring i { position: absolute; inset: 0; border-radius: 50%; border: 4px solid #c084fc; box-shadow: 0 0 18px #c084fc; animation: shockRing .55s ease-out forwards; }
+  @keyframes shockRing { from { transform: scale(.4); opacity: 1; } to { transform: scale(3.2); opacity: 0; } }
+  .float-toast {
+    position: absolute; left: 50%; top: 38%; transform: translate(-50%, 0); z-index: 7; pointer-events: none;
+    background: rgba(15, 21, 32, .92); border: 1px solid var(--accent); color: #fff; padding: 8px 14px; border-radius: 999px;
+    font-weight: 800; font-size: clamp(13px, 3.6vw, 16px); white-space: nowrap; box-shadow: 0 8px 24px rgba(0,0,0,.5);
+    animation: floatUp 1.5s ease-out forwards;
+  }
+  @keyframes floatUp { 0% { opacity: 0; transform: translate(-50%, 10px) scale(.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -34px); } }
+  .tip { position: absolute; z-index: 8; background: #0b1019; color: #fff; border: 1px solid var(--line); font-size: 12px; padding: 5px 8px; border-radius: 8px; white-space: nowrap; pointer-events: none; transform: translate(-50%, -120%); box-shadow: 0 4px 12px rgba(0,0,0,.5); }
+  .milestone { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 5; }
+
+  /* Legend */
+  .legend { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: min(92vw, 480px, calc(100dvh - 300px)); margin: 0 auto; }
+  @media (max-width: 520px) { .legend { width: 100%; } }
+  .legend .lg { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 11.5px; font-weight: 700; padding: 5px 2px; border-radius: 9px; background: var(--panel); border: 1px solid var(--line); white-space: nowrap; min-height: 30px; }
+  .legend .lg i { font-style: normal; font-size: 14px; }
+  .legend.classic { display: none; }
+  @media (max-width: 380px) { .legend .lg { font-size: 10.5px; gap: 2px; } }
+
+  .controls { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; align-items: center; }
+  .btn {
+    min-height: 44px; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: linear-gradient(180deg, #26324b, #1c2538);
+    font-weight: 700; font-size: 14px; box-shadow: 0 2px 0 #0b101a; display: inline-flex; align-items: center; justify-content: center; gap: 6px; white-space: nowrap;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: .4; cursor: default; }
+  .btn.primary { background: linear-gradient(180deg, #fbbf24, #f59e0b); color: #241500; border-color: #fcd34d; box-shadow: 0 3px 0 #92580a; font-size: 16px; }
+  .btn.ad { font-size: 12.5px; color: #cbd5e1; background: #182033; }
+  .btn.small { font-size: 13px; padding: 0 10px; }
+  .linkish { background: none; border: 0; color: var(--muted); text-decoration: underline; font-size: 13px; min-height: 44px; padding: 0 8px; }
+  .hints { text-align: center; color: var(--muted); font-size: 12px; }
+  @media (hover: none) and (pointer: coarse) { .hints { display: none; } }
+
+  /* Cards / screens */
+  .card { background: linear-gradient(180deg, #1c2639, #161e2e); border: 1px solid var(--line); border-radius: 18px; padding: 16px; box-shadow: 0 16px 40px rgba(0,0,0,.45); }
+  .card h1 { margin: 0; font-size: 28px; letter-spacing: -.3px; text-align: center; }
+  .card h1 span { color: var(--accent); }
+  .card .sub { text-align: center; color: var(--muted); margin: 4px 0 12px; font-size: 14px; }
+  .picker-label { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); font-weight: 800; margin: 10px 0 5px; }
+  .seg { display: flex; gap: 6px; background: #0f1520; padding: 4px; border-radius: 12px; border: 1px solid var(--line); }
+  .seg button { flex: 1 1 0; min-height: 44px; border-radius: 9px; border: 0; background: transparent; font-weight: 700; font-size: 14px; color: #c3cde0; padding: 0 6px; white-space: nowrap; }
+  .seg button[aria-pressed="true"] { background: linear-gradient(180deg, #fbbf24, #f59e0b); color: #241500; box-shadow: 0 2px 0 #92580a; }
+  .onboard { margin-top: 12px; padding: 10px; border-radius: 14px; background: rgba(15,21,32,.7); border: 1px dashed #3a4a68; }
+  .onboard .ob-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--accent); font-weight: 800; text-align: center; margin-bottom: 7px; }
+  .ob-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .ob { text-align: center; padding: 6px 2px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); }
+  .ob .tile { width: 38px; height: 38px; margin: 0 auto 4px; border-radius: 9px; background: linear-gradient(135deg, #4a3120, #3a2517); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+  .ob .tile.crown { box-shadow: 0 0 0 2px #fbbf24, 0 0 10px #fbbf24; } .ob .tile.double { box-shadow: 0 0 0 2px #38bdf8, 0 0 10px #38bdf8; }
+  .ob .tile.shield { box-shadow: 0 0 0 2px #34d399, 0 0 10px #34d399; } .ob .tile.shock { box-shadow: 0 0 0 2px #c084fc, 0 0 10px #c084fc; }
+  .ob b { display: block; font-size: 11.5px; line-height: 1.15; }
+  .ob small { display: block; font-size: 10px; color: var(--muted); line-height: 1.2; margin-top: 2px; }
+  @media (max-width: 380px) { .ob small { font-size: 9px; } }
+  .hint-line { text-align: center; font-size: 13px; margin: 8px 0 0; color: #dbe3f1; font-weight: 600; }
+  .start-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .start-actions .btn.primary { min-height: 52px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 12px; }
+  .stat { text-align: center; background: #0f1520; border: 1px solid var(--line); border-radius: 10px; padding: 6px 2px; }
+  .stat b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .stat small { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .6px; }
+  .start-foot { display: flex; justify-content: center; gap: 4px; margin-top: 6px; flex-wrap: wrap; }
+
+  /* Summary */
+  .summary { text-align: center; }
+  .summary .big { font-size: 54px; line-height: 1; margin: 2px 0 4px; }
+  .summary h2 { margin: 0 0 4px; font-size: 30px; }
+  .summary h2.win { color: #fbbf24; } .summary h2.loss { color: #f87171; } .summary h2.draw { color: #cbd5e1; }
+  .summary .reason { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+  .sum-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+  .share-box { text-align: left; background: #0b1019; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13px; color: #dbe3f1; word-break: break-word; margin-bottom: 8px; user-select: all; }
+  .sum-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .sum-actions .wide { grid-column: 1 / -1; }
+  .sum-foot { display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+  .new-best { display: inline-block; background: #fbbf24; color: #241500; font-weight: 800; font-size: 12px; padding: 3px 9px; border-radius: 999px; margin-bottom: 6px; }
+
+  /* Modals */
+  .modal-backdrop { position: fixed; inset: 0; background: rgba(5, 8, 14, .72); display: flex; align-items: center; justify-content: center; padding: 14px; z-index: 50; }
+  .modal { position: relative; width: min(100%, 440px); background: #1b2436; border: 1px solid var(--line); border-radius: 18px; padding: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.6); max-height: calc(100dvh - 28px); overflow: auto; }
+  .modal h2 { margin: 0 36px 10px 0; font-size: 20px; }
+  .close-x { position: absolute; top: 8px; right: 8px; font-size: 26px; }
+  .lbl { display: block; font-size: 13px; color: #cbd5e1; margin-bottom: 6px; font-weight: 600; }
+  textarea { width: 100%; min-height: 110px; resize: vertical; border-radius: 10px; border: 1px solid var(--line); background: #0f1520; color: var(--text); padding: 10px; font: inherit; font-size: 15px; }
+  textarea.invalid { border-color: #f87171; }
+  .error { color: #fca5a5; font-size: 13px; margin: 6px 0 0; font-weight: 600; }
+  .meta { color: var(--muted); font-size: 11.5px; margin: 8px 0; word-break: break-word; }
+  .modal .btn { width: 100%; }
+  .thanks { text-align: center; padding: 10px 0; } .thanks .ic { font-size: 40px; }
+  .ad-stage { height: 110px; border-radius: 12px; background: repeating-linear-gradient(45deg, #243049, #243049 12px, #1d2739 12px, #1d2739 24px); display: flex; align-items: center; justify-content: center; color: #cbd5e1; font-weight: 700; }
+  .ad-count { text-align: center; font-size: 34px; font-weight: 800; margin: 6px 0; color: var(--accent); }
+  .ad-progress { height: 6px; background: #0f1520; border-radius: 999px; overflow: hidden; margin-top: 8px; }
+  .ad-progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #34d399, #6ee7b7); animation: adFill 2s linear forwards; }
+  @keyframes adFill { to { width: 100%; } }
+
+  .toast { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); background: #0b1019; border: 1px solid var(--line); color: #fff; padding: 9px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; z-index: 80; box-shadow: 0 8px 20px rgba(0,0,0,.5); max-width: 92vw; }
+  footer.site { text-align: center; color: #5f6c84; font-size: 11px; padding: 2px 0 0; }
+  @media (prefers-reduced-motion: reduce) { .piece { transition-duration: .01ms; } .chaos, .dot i, .piece.mustjump .disc::after, .piece .shield { animation: none; } }
+  @media (min-width: 900px) and (min-height: 700px) { #app { padding-top: 14px; } }
+  @media (max-height: 860px) {
+    .card { padding: 12px 14px; }
+    .card h1 { font-size: 24px; }
+    .card .sub { margin: 2px 0 6px; }
+    .picker-label { margin: 6px 0 3px; }
+    .onboard { margin-top: 8px; padding: 8px; }
+    .start-actions { margin-top: 10px; }
+    .start-actions .btn.primary { min-height: 48px; }
+    .stats { margin-top: 8px; }
+  }
+  @media (max-width: 520px) {
+    #app { padding: 6px 8px 6px; gap: 6px; }
+    .card { padding: 10px 12px; }
+    .card h1 { font-size: 23px; }
+    .card .sub { margin: 1px 0 4px; font-size: 13px; }
+    .picker-label { margin: 5px 0 3px; }
+    .seg button { min-height: 44px; }
+    .onboard { margin-top: 8px; padding: 7px; }
+    .ob { padding: 4px 2px; }
+    .ob .tile { width: 32px; height: 32px; font-size: 17px; margin-bottom: 3px; }
+    .hint-line { margin-top: 6px; }
+    .start-actions { margin-top: 8px; }
+    .start-actions .btn.primary { min-height: 46px; }
+    .stats { margin-top: 8px; }
+    .stat { padding: 4px 2px; }
+    .stat b { font-size: 16px; }
+    .start-foot { margin-top: 4px; flex-wrap: nowrap; }
+    .start-foot .btn.ad { font-size: 12px; padding: 0 10px; }
+    .start-foot .linkish { font-size: 12px; padding: 0 4px; }
+  }
+  @media (max-height: 860px) and (min-width: 521px) {
+    #app { padding-top: 6px; gap: 6px; }
+    .stats { margin-top: 6px; }
+    .stat { padding: 4px 2px; }
+  }
+  .ad-badge { max-width: 92px; overflow: hidden; text-overflow: ellipsis; }
+  @media (max-width: 340px) { #app { padding-left: 4px; padding-right: 4px; } }
+  @media (max-width: 400px) {
+    .hud:has(.ad-badge:not(.hidden)) .brand .tt { display: none; }
+    .hud:has(.ad-badge:not(.hidden)) .brand { flex: 0 0 auto; }
+    .hud:has(.ad-badge:not(.hidden)) .brand .logo { font-size: 26px; }
+    .hud { gap: 4px; } .hud-btns { gap: 4px; margin-left: auto; }
+    .ad-badge { font-size: 10.5px; padding: 4px 6px; }
+  }
+
+  /* Online Multiplayer UI */
+  .seg.three button { font-size: 13px; padding: 0 6px; }
+  .mp-panel {
+    margin-top: 10px; padding: 10px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .mp-row { display: flex; gap: 8px; align-items: stretch; }
+  .mp-row > * { min-width: 0; }
+  .mp-btn-quick {
+    width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap;
+    background: linear-gradient(180deg, #f7c552, #e69d22); color: #191205; border: none; border-radius: 12px;
+    font-weight: 800; font-size: 15px; box-shadow: 0 3px 0 #9e650a; padding: 8px 12px;
+  }
+  .mp-btn-quick:active { transform: translateY(1px); }
+  .mp-badge {
+    font-size: 11px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+    background: rgba(15, 21, 32, .2); color: #191205;
+  }
+  .mp-divider {
+    display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 1px; margin: 2px 0;
+  }
+  .mp-divider::before, .mp-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+  .mp-input {
+    flex: 1 1 auto; min-height: 44px; border-radius: 12px; border: 1px solid var(--line); background: #101726;
+    color: var(--text); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; font-weight: 800;
+    letter-spacing: 2.5px; text-transform: uppercase; text-align: center; padding: 0 10px;
+  }
+  .mp-input::placeholder { letter-spacing: 1px; font-weight: 600; font-size: 13px; color: #64748b; }
+  .mp-input:focus { outline: 2px solid #7dd3fc; border-color: #7dd3fc; }
+  .mp-searching {
+    display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 10px;
+    border-radius: 12px; background: rgba(56, 189, 248, .08); border: 1px solid rgba(56, 189, 248, .35);
+    text-align: center;
+  }
+  .mp-pulse {
+    display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #38bdf8;
+    box-shadow: 0 0 0 0 rgba(56, 189, 248, .7); animation: mpPulse 1.4s infinite;
+  }
+  @keyframes mpPulse { 0% { box-shadow: 0 0 0 0 rgba(56, 189, 248, .7); } 70% { box-shadow: 0 0 0 10px rgba(56, 189, 248, 0); } 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0); } }
+  .mp-err { color: #fca5a5; font-size: 12.5px; font-weight: 600; text-align: center; min-height: 0; }
+
+  /* Online Play Bar & Waiting Banner */
+  .mp-bar {
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 6px 9px; border-radius: 12px;
+    background: var(--bg2); border: 1px solid var(--line); font-size: 12px;
+  }
+  .mp-code-chip {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 800; letter-spacing: 1.5px;
+    background: #101726; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px; color: var(--accent);
+  }
+  .mp-side { color: var(--muted); font-weight: 700; white-space: nowrap; }
+  .mp-pill {
+    margin-left: auto; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+  }
+  .mp-pill.ok { background: rgba(52, 211, 153, .16); color: #6ee7b7; border: 1px solid rgba(52, 211, 153, .4); }
+  .mp-pill.warn { background: rgba(251, 191, 36, .16); color: #fde68a; border: 1px solid rgba(251, 191, 36, .4); }
+  .mp-pill.bad { background: rgba(248, 113, 113, .16); color: #fca5a5; border: 1px solid rgba(248, 113, 113, .4); }
+  .mp-wait {
+    margin-top: 8px; padding: 12px; border-radius: 14px; background: var(--panel);
+    border: 1px solid rgba(245, 185, 66, .45); text-align: center; display: flex; flex-direction: column; gap: 8px;
+  }
+  .mp-wait-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 900;
+    letter-spacing: 5px; color: var(--accent); background: #0f1520; border: 1px solid var(--line);
+    border-radius: 12px; padding: 8px 12px; user-select: all;
+  }
+  .mp-wait-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+  .mp-wait-btns .btn { flex: 1 1 130px; min-height: 44px; font-size: 13.5px; }
+  .btn.danger {
+    background: linear-gradient(180deg, #5a2228, #3d161b); border-color: #7f2f38; color: #fecaca;
+  }
+
+
+  /* Practice / Tutorial (v1.2.0) */
+  .practice-entry {
+    width: 100%; min-height: 52px; margin-top: 10px; padding: 6px 12px; border-radius: 12px; display: flex; align-items: center; gap: 10px;
+    border: 1px solid rgba(125, 211, 252, .45); background: linear-gradient(180deg, #1d3350, #17263d); color: var(--text); text-align: left;
+    box-shadow: 0 2px 0 #0b101a;
+  }
+  .practice-entry > span:first-child { font-size: 24px; line-height: 1; }
+  .practice-entry .pe-txt { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.15; }
+  .practice-entry .pe-txt b { font-size: 15px; }
+  .practice-entry .pe-txt small { font-size: 11.5px; color: #9fd3f5; font-weight: 600; }
+  .practice-entry .pe-prog { font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 999px; background: rgba(245,185,66,.16); color: var(--accent); border: 1px solid rgba(245,185,66,.4); }
+  .practice-entry:active { transform: translateY(1px); }
+  .practice-entry:focus-visible { outline: 3px solid #7dd3fc; outline-offset: 2px; }
+  .ph-head { display: flex; align-items: center; gap: 8px; }
+  .ph-head h1 { flex: 1 1 auto; font-size: 24px; text-align: left; }
+  .ph-prog { font-size: 12px; font-weight: 800; padding: 4px 9px; border-radius: 999px; background: rgba(245,185,66,.16); color: var(--accent); border: 1px solid rgba(245,185,66,.4); white-space: nowrap; }
+  .lesson-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .lesson-item {
+    display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 6px 10px; border-radius: 12px; text-align: left;
+    border: 1px solid var(--line); background: linear-gradient(180deg, #222d44, #1a2336); color: var(--text);
+  }
+  .lesson-item .ln { flex: 0 0 auto; width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; background: #0f1520; border: 1px solid var(--line); color: var(--accent); }
+  .lesson-item.done .ln { background: rgba(52,211,153,.18); border-color: rgba(52,211,153,.5); color: #6ee7b7; }
+  .lesson-item .lt { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; line-height: 1.2; }
+  .lesson-item .lt b { font-size: 14px; }
+  .lesson-item .lt small { font-size: 11.5px; color: var(--muted); }
+  .lesson-item .go { color: var(--muted); font-size: 18px; }
+  .coach-match-btn { width: 100%; min-height: 50px; margin-top: 10px; }
+  .coach {
+    margin-top: 6px; padding: 8px 10px; border-radius: 12px; background: var(--panel); border: 1px solid rgba(125, 211, 252, .4);
+    display: flex; flex-direction: column; gap: 6px; font-size: 13px;
+  }
+  .coach .c-top { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .coach .c-lesson { font-size: 11px; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: #9fd3f5; }
+  .coach .c-title { font-weight: 800; font-size: 14px; }
+  .coach .c-goal { line-height: 1.3; }
+  .coach .c-msg { line-height: 1.3; padding: 6px 8px; border-radius: 9px; background: rgba(15,21,32,.6); border: 1px solid var(--line); }
+  .coach .c-msg.bad { border-color: rgba(251,146,60,.55); color: #fed7aa; }
+  .coach .c-msg.good { border-color: rgba(52,211,153,.55); color: #bbf7d0; }
+  .coach .c-msg.hint { border-color: rgba(250,204,21,.55); color: #fef08a; }
+  .coach .c-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+  .coach .c-btns .btn { flex: 1 1 90px; min-height: 44px; font-size: 13px; padding: 0 8px; }
+  .btn.coach-ask { border-color: rgba(125,211,252,.5); }
+  .piece.hint-from .disc { outline: 3px solid #facc15; outline-offset: 2px; box-shadow: 0 0 14px 4px rgba(250,204,21,.75); animation: hintPulse .9s ease-in-out infinite; }
+  @keyframes hintPulse { 0%,100% { box-shadow: 0 0 8px 2px rgba(250,204,21,.55); } 50% { box-shadow: 0 0 18px 7px rgba(250,204,21,.95); } }
+  .hint-ring { position: absolute; left: 0; top: 0; width: 12.5%; height: 12.5%; display: flex; align-items: center; justify-content: center; }
+  .hint-ring i { width: 78%; height: 78%; border-radius: 50%; border: 4px solid #facc15; box-shadow: 0 0 14px 3px rgba(250,204,21,.8), inset 0 0 10px rgba(250,204,21,.5); animation: hintPulse .9s ease-in-out infinite; }
+  .hint-ring.from i { border-style: dashed; }
+  @media (prefers-reduced-motion: reduce) { .piece.hint-from .disc, .hint-ring i { animation: none; } }
+  @media (max-width: 380px) { .practice-entry .pe-txt small { font-size: 11px; } .coach { font-size: 12.5px; } }
+
+
+  /* Voice Coach (v1.2.1) */
+  .voice-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 2px; border-top: 1px dashed rgba(125, 211, 252, .25); margin-top: 2px; }
+  .voice-row .btn { min-height: 44px; min-width: 44px; font-size: 12.5px; padding: 0 10px; }
+  .voice-row .voice-toggle { border-color: rgba(125, 211, 252, .45); }
+  .voice-row .voice-toggle[aria-pressed="false"] { color: var(--muted); }
+  .voice-note { font-size: 11px; color: var(--muted); }
+
+  /* VIP Live Coach (v1.3.0) */
+  .live-coach-btn { border-color: rgba(192, 132, 252, .5); }
+  .live-coach-btn.on { background: linear-gradient(180deg, #7c3aed, #5b21b6); border-color: #a78bfa; color: #fff; }
+  .coach.live-mp { border-color: rgba(192, 132, 252, .5); margin-top: 8px; }
+  .coach.live-mp .c-lesson { color: #d8b4fe; }
+  .vip-perk { font-weight: 700; margin: 4px 0 8px; }
+  .vip-list { margin: 0 0 10px 18px; padding: 0; color: var(--muted); font-size: 13px; line-height: 1.45; }
+  .vip-input {
+    width: 100%; min-height: 46px; border-radius: 12px; border: 1px solid var(--line); background: #101726; color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 16px; font-weight: 800; letter-spacing: 1.5px; text-transform: uppercase; text-align: center; padding: 0 10px; margin-bottom: 8px;
+  }
+  .vip-input:focus { outline: 2px solid #7dd3fc; }
+  #vipForm .btn.primary { width: 100%; min-height: 46px; }
+  #vipWaitlist { min-height: 44px; }
+  .vip-divider { display: flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; margin: 10px 0; }
+  .vip-divider::before, .vip-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="hud">
+    <div class="brand"><span class="logo" aria-hidden="true">♟️</span><span class="tt"><b>Checkers</b><small id="brandSub">Chaos Edition</small></span></div>
+    <span class="ad-badge hidden" id="adBadge" aria-live="polite"></span>
+    <div class="hud-btns">
+      <button class="icon-btn" id="undoBtn" type="button" aria-label="Undo move" title="Undo (Z)" disabled>↶</button>
+      <button class="icon-btn" id="restartBtn" type="button" aria-label="Restart match" title="Restart (R)">⟳</button>
+      <button class="icon-btn" id="muteBtn" type="button" aria-label="Mute sound" aria-pressed="false" title="Mute (M)">🔊</button>
+      <button class="icon-btn" id="bugBtn" type="button" aria-label="Report Bug / Suggest Fix" title="Report Bug / Suggest Fix">🐞</button>
+    </div>
+  </header>
+
+  <main id="main"></main>
+  <footer class="site">Boring Hub · Checkers: Chaos Edition v1.3.0</footer>
+</div>
+
+<!-- Bug modal -->
+<div class="modal-backdrop hidden" id="bugModal" role="dialog" aria-modal="true" aria-labelledby="bugTitle">
+  <div class="modal" id="bugDialog">
+    <button class="icon-btn close-x" id="bugClose" type="button" aria-label="Close">×</button>
+    <h2 id="bugTitle">Report Bug / Suggest Fix</h2>
+    <div id="bugFormWrap">
+      <label class="lbl" for="bugNote">What went wrong, or what should we fix?</label>
+      <textarea id="bugNote" maxlength="1000" placeholder="e.g. The Undo button didn't restore my Chaos tile."></textarea>
+      <p class="error hidden" id="bugError" role="alert">Please enter a quick note before submitting.</p>
+      <p class="meta" id="bugMeta"></p>
+      <button class="btn primary" id="bugSubmit" type="button">Send Report</button>
+    </div>
+    <div class="thanks hidden" id="bugThanks">
+      <div class="ic" aria-hidden="true">✅</div>
+      <p>Thanks! Saved for review.</p>
+      <button class="btn" id="bugThanksClose" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Hub Pass Pro · Live Strategy Coach modal -->
+<div class="modal-backdrop hidden" id="vipModal" role="dialog" aria-modal="true" aria-labelledby="vipTitle">
+  <div class="modal" id="vipDialog">
+    <button class="icon-btn close-x" id="vipClose" type="button" aria-label="Close">×</button>
+    <h2 id="vipTitle">👑 Hub Pass Pro · Live Strategy Coach</h2>
+    <p class="vip-perk">Real-time adaptive move coaching during online matches—100% private to you.</p>
+    <ul class="vip-list">
+      <li>Adapts every time your opponent moves, including multi-jumps and Double Moves</li>
+      <li>Toggle ON or OFF anytime mid-match</li>
+      <li>Your opponent never sees your coach or that it is on</li>
+    </ul>
+    <form id="vipForm" autocomplete="off">
+      <label class="lbl" for="vipCode">VIP Access Code</label>
+      <input type="text" id="vipCode" class="vip-input" maxlength="40" autocomplete="off" spellcheck="false" placeholder="ENTER CODE" aria-describedby="vipError">
+      <p class="error hidden" id="vipError" role="alert">Invalid access code</p>
+      <button class="btn primary" id="vipUnlock" type="submit">🔓 Unlock Live Coach</button>
+    </form>
+    <div class="vip-divider">or</div>
+    <button class="btn" id="vipWaitlist" type="button" style="width:100%">⭐ Join Hub Pass Pro Waitlist</button>
+    <p class="meta hidden" id="vipWaitlistThanks">You're on the Hub Pass Pro waitlist! We'll let you know when it launches.</p>
+  </div>
+</div>
+
+<!-- Rewarded ad demo modal -->
+<div class="modal-backdrop hidden" id="adModal" role="dialog" aria-modal="true" aria-labelledby="adTitle">
+  <div class="modal ad-modal">
+    <h2 id="adTitle" style="margin-right:0">Demo Rewarded Ad · 30-Min Ad-Free</h2>
+    <div class="ad-stage"><span>▶ Simulated ad (demo stub)</span></div>
+    <div class="ad-count" id="adCount" aria-live="polite">2</div>
+    <p class="meta" style="text-align:center">Reward unlocks when the timer ends. No real ad is shown yet.</p>
+    <div class="ad-progress"><i id="adFill"></i></div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function () {
+  'use strict';
+  var GAME_ID = 'checkers-chaos', VERSION = '1.3.0';
+  var MP_HTTP = 'https://checkers-mp.boring-hub.workers.dev';
+  var MP_WS = 'wss://checkers-mp.boring-hub.workers.dev';
+  var STORE_KEY = 'boringHub_checkersChaos_v1', BUG_KEY = 'boringHub_bugReports';
+  var $ = function (id) { return document.getElementById(id); };
+  var main = $('main');
+
+  // ---------------- Storage ----------------
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  };
+  var S = Object.assign({ wins: 0, played: 0, streak: 0, bestStreak: 0, chaosTriggered: 0, captures: 0, muted: false, adFreeUntil: 0,
+    rules: 'chaos', opp: 'ai', diff: 'normal' }, store.get(STORE_KEY, {}) || {});
+  function persist() { store.set(STORE_KEY, S); }
+
+  // ---------------- Audio ----------------
+  var actx = null;
+  function unlockAudio() {
+    try {
+      if (!actx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) actx = new AC(); }
+      if (actx && actx.state === 'suspended') { var p = actx.resume(); if (p && p.catch) p.catch(function () {}); }
+    } catch (e) {}
+  }
+  function tone(freq, dur, type, vol, delay, slideTo) {
+    if (S.muted || !actx) return;
+    try {
+      var t = actx.currentTime + (delay || 0);
+      var o = actx.createOscillator(), g = actx.createGain();
+      o.type = type || 'sine'; o.frequency.setValueAtTime(freq, t);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(vol || 0.2, t + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g); g.connect(actx.destination); o.start(t); o.stop(t + dur + 0.02);
+    } catch (e) {}
+  }
+  function noise(dur, vol, freq, delay) {
+    if (S.muted || !actx) return;
+    try {
+      var t = actx.currentTime + (delay || 0);
+      var n = Math.floor(actx.sampleRate * dur), buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
+      for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+      var src = actx.createBufferSource(); src.buffer = buf;
+      var f = actx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq || 900;
+      var g = actx.createGain(); g.gain.value = vol || 0.3;
+      src.connect(f); f.connect(g); g.connect(actx.destination); src.start(t);
+    } catch (e) {}
+  }
+  var sfx = {
+    tap: function () { tone(180, 0.07, 'triangle', 0.25); noise(0.04, 0.18, 1400); },
+    select: function () { tone(520, 0.05, 'sine', 0.1); },
+    jump: function () { tone(120, 0.16, 'sine', 0.4, 0, 55); noise(0.08, 0.3, 500); },
+    clang: function () { tone(1850, 0.35, 'square', 0.08); tone(2730, 0.3, 'sine', 0.1); tone(3900, 0.2, 'sine', 0.05); noise(0.06, 0.2, 4000); },
+    shock: function () { noise(0.35, 0.35, 700); tone(300, 0.3, 'sawtooth', 0.1, 0, 70); },
+    crown: function () { [523, 659, 784, 1046].forEach(function (f, i) { tone(f, 0.22, 'triangle', 0.2, i * 0.09); }); tone(1318, 0.4, 'sine', 0.12, 0.36); },
+    chaos: function () { [880, 1175, 1568, 2093].forEach(function (f, i) { tone(f, 0.18, 'sine', 0.13, i * 0.05); }); },
+    spawn: function () { tone(660, 0.12, 'sine', 0.08); tone(990, 0.16, 'sine', 0.07, 0.08); },
+    win: function () { [523, 659, 784, 1046].forEach(function (f) { tone(f, 0.7, 'triangle', 0.16, 0.02); }); tone(1318, 0.8, 'sine', 0.1, 0.3); },
+    lose: function () { [392, 330, 262].forEach(function (f, i) { tone(f, 0.5, 'triangle', 0.16, i * 0.22); }); },
+    draw: function () { tone(440, 0.4, 'triangle', 0.15); tone(440, 0.4, 'triangle', 0.12, 0.3); },
+    click: function () { tone(700, 0.05, 'sine', 0.08); },
+    deny: function () { tone(200, 0.1, 'square', 0.06); }
+  };
+  function renderMute() {
+    var b = $('muteBtn'); b.textContent = S.muted ? '🔇' : '🔊';
+    b.setAttribute('aria-pressed', S.muted ? 'true' : 'false');
+    b.setAttribute('aria-label', S.muted ? 'Unmute sound' : 'Mute sound');
+  }
+  function toggleMute() { S.muted = !S.muted; persist(); renderMute(); if (S.muted) voiceCancel(); else sfx.click(); renderVoiceControls(); }
+
+  // ---------------- Rules engine ----------------
+  var RED = 1, IVORY = 2;
+  var DIRS = { 1: [[-1, -1], [-1, 1]], 2: [[1, -1], [1, 1]], k: [[-1, -1], [-1, 1], [1, -1], [1, 1]] };
+  var CHAOS_TYPES = ['crown', 'double', 'shield', 'shock'];
+  var CHAOS_INFO = {
+    crown: { icon: '👑', name: 'Instant Crown', desc: 'Promotes on landing' },
+    double: { icon: '⚡', name: 'Double Move', desc: 'Go again!' },
+    shield: { icon: '🛡️', name: 'Shield', desc: 'Blocks one capture' },
+    shock: { icon: '💥', name: 'Shockwave', desc: 'Pushes enemies back' }
+  };
+  var other = function (p) { return p === RED ? IVORY : RED; };
+  var inside = function (r, c) { return r >= 0 && r < 8 && c >= 0 && c < 8; };
+  var key = function (r, c) { return r * 8 + c; };
+  var rowOf = function (i) { return i >> 3; }, colOf = function (i) { return i & 7; };
+
+  function newGame(rules, opp, diff) {
+    var b = new Array(64).fill(null), id = 1;
+    for (var r = 0; r < 8; r++) for (var c = 0; c < 8; c++) {
+      if ((r + c) % 2 !== 1) continue;
+      if (r <= 2) b[key(r, c)] = { id: id++, p: IVORY, k: false, s: false };
+      else if (r >= 5) b[key(r, c)] = { id: id++, p: RED, k: false, s: false };
+    }
+    return { board: b, tiles: {}, turn: RED, rules: rules, opp: opp, diff: diff, turnCount: 0, quiet: 0,
+      captures: { 1: 0, 2: 0 }, chaos: 0, chaosBy: { 1: 0, 2: 0 }, nextId: id, lastMove: null };
+  }
+  function cloneState(g) {
+    var b = new Array(64);
+    for (var i = 0; i < 64; i++) { var x = g.board[i]; b[i] = x ? { id: x.id, p: x.p, k: x.k, s: x.s } : null; }
+    return { board: b, tiles: Object.assign({}, g.tiles), turn: g.turn, rules: g.rules, opp: g.opp, diff: g.diff, turnCount: g.turnCount,
+      quiet: g.quiet, captures: { 1: g.captures[1], 2: g.captures[2] }, chaos: g.chaos, chaosBy: { 1: g.chaosBy[1], 2: g.chaosBy[2] },
+      nextId: g.nextId, lastMove: g.lastMove ? g.lastMove.slice() : null };
+  }
+  function dirsFor(pc) { return pc.k ? DIRS.k : DIRS[pc.p]; }
+
+  // Returns list of atoms for a player: {from,to,cap(square or -1),shielded}
+  function atomsFor(g, p, onlyFrom, used) {
+    var jumps = [], steps = [], b = g.board;
+    for (var i = 0; i < 64; i++) {
+      var pc = b[i]; if (!pc || pc.p !== p) continue;
+      if (onlyFrom != null && i !== onlyFrom) continue;
+      var r = rowOf(i), c = colOf(i), ds = dirsFor(pc);
+      for (var d = 0; d < ds.length; d++) {
+        var r1 = r + ds[d][0], c1 = c + ds[d][1];
+        if (!inside(r1, c1)) continue;
+        var m = key(r1, c1), t = b[m];
+        if (!t) {
+          if (onlyFrom == null) steps.push({ from: i, to: m, cap: -1, shielded: false });
+        } else if (t.p !== p) {
+          var r2 = r + 2 * ds[d][0], c2 = c + 2 * ds[d][1];
+          if (!inside(r2, c2)) continue;
+          var l = key(r2, c2);
+          if (b[l]) continue;
+          if (t.s && used && used.indexOf(m) >= 0) continue; // no re-jumping same shielded piece in one chain
+          jumps.push({ from: i, to: l, cap: m, shielded: !!t.s });
+        }
+      }
+    }
+    return jumps.length ? { list: jumps, forced: true } : { list: onlyFrom == null ? steps : [], forced: false };
+  }
+  function legalAtoms(g, p) { return atomsFor(g, p, null, null); }
+  function countPieces(g, p) { var n = 0, k = 0; for (var i = 0; i < 64; i++) { var x = g.board[i]; if (x && x.p === p) { n++; if (x.k) k++; } } return { n: n, k: k }; }
+
+  // Apply one atom. Returns info about what happened.
+  function applyAtom(g, a) {
+    var b = g.board, pc = b[a.from];
+    b[a.from] = null; b[a.to] = pc;
+    var info = { captured: false, shieldBroken: false, promoted: false, chaos: null, piece: pc, capturedPiece: null };
+    if (a.cap >= 0) {
+      var victim = b[a.cap];
+      if (victim && victim.s) { victim.s = false; info.shieldBroken = true; }
+      else if (victim) { b[a.cap] = null; info.captured = true; info.capturedPiece = victim; g.captures[pc.p]++; }
+    }
+    var tr = rowOf(a.to);
+    if (!pc.k && ((pc.p === RED && tr === 0) || (pc.p === IVORY && tr === 7))) { pc.k = true; info.promoted = true; }
+    if (g.tiles[a.to]) {
+      var type = g.tiles[a.to]; delete g.tiles[a.to];
+      g.chaos++; g.chaosBy[pc.p]++;
+      info.chaos = resolveChaos(g, a.to, pc, type);
+    }
+    info.progress = info.captured || info.promoted || !!info.chaos;
+    g.lastMove = [a.from, a.to];
+    return info;
+  }
+  function resolveChaos(g, at, pc, type) {
+    var res = { type: type, effective: type, pushed: [], promotedByPush: false, crowned: false, shielded: false };
+    var giveShield = function () { res.effective = 'shield'; if (!pc.s) { pc.s = true; } res.shielded = true; };
+    if (type === 'crown') {
+      if (pc.k) giveShield(); else { pc.k = true; res.crowned = true; }
+    } else if (type === 'shield') {
+      pc.s = true; res.shielded = true;
+    } else if (type === 'shock') {
+      var r = rowOf(at), c = colOf(at), enemy = other(pc.p), moves = [];
+      for (var d = 0; d < 4; d++) {
+        var dr = DIRS.k[d][0], dc = DIRS.k[d][1];
+        var er = r + dr, ec = c + dc;
+        if (!inside(er, ec)) continue;
+        var e = g.board[key(er, ec)];
+        if (!e || e.p !== enemy) continue;
+        var pr = r + 2 * dr, pcl = c + 2 * dc;
+        if (!inside(pr, pcl) || g.board[key(pr, pcl)]) continue;
+        moves.push({ from: key(er, ec), to: key(pr, pcl) });
+      }
+      moves.forEach(function (m) {
+        var e = g.board[m.from]; g.board[m.from] = null; g.board[m.to] = e;
+        var trr = rowOf(m.to);
+        if (!e.k && ((e.p === RED && trr === 0) || (e.p === IVORY && trr === 7))) { e.k = true; res.promotedByPush = true; }
+        res.pushed.push(m);
+      });
+      if (!moves.length) giveShield();
+    }
+    return res;
+  }
+  function spawnTile(g, rnd) {
+    rnd = rnd || Math.random;
+    var active = Object.keys(g.tiles).length;
+    if (active >= 2) return -1;
+    var mid = [], any = [];
+    for (var r = 0; r < 8; r++) for (var c = 0; c < 8; c++) {
+      if ((r + c) % 2 !== 1) continue;
+      var i = key(r, c);
+      if (g.board[i] || g.tiles[i]) continue;
+      any.push(i); if (r >= 2 && r <= 5) mid.push(i);
+    }
+    var pool = mid.length ? mid : any;
+    if (!pool.length) return -1;
+    var sq = pool[Math.floor(rnd() * pool.length)];
+    g.tiles[sq] = CHAOS_TYPES[Math.floor(rnd() * 4)];
+    return sq;
+  }
+  // End a completed turn (after chain + bonus). Returns {winner, draw, spawned, next}
+  function endTurn(g, turnProgress, rnd) {
+    g.turnCount++;
+    g.quiet = turnProgress ? 0 : g.quiet + 1;
+    var spawned = -1;
+    if (g.rules === 'chaos' && g.turnCount % 3 === 0) spawned = spawnTile(g, rnd);
+    g.turn = other(g.turn);
+    var res = { winner: 0, draw: false, spawned: spawned, reason: '' };
+    if (!countPieces(g, g.turn).n) { res.winner = other(g.turn); res.reason = 'All pieces captured'; return res; }
+    if (!legalAtoms(g, g.turn).list.length) { res.winner = other(g.turn); res.reason = 'No legal moves left'; return res; }
+    if (g.quiet >= 40) { res.draw = true; res.reason = '40 moves without progress'; }
+    return res;
+  }
+
+  // Enumerate complete turns for AI: returns [{atoms:[...], bonus:[atoms]|null}]
+  function enumerateTurns(g, p) {
+    var out = [];
+    var first = legalAtoms(g, p);
+    first.list.forEach(function (a) {
+      if (!first.forced) { out.push({ atoms: [a] }); return; }
+      // chain DFS
+      var stack = [{ atoms: [a], g: null, used: a.shielded ? [a.cap] : [], pos: a.to, promoted: false }];
+      while (stack.length) {
+        var node = stack.pop();
+        var gg = cloneState(g); var used = [];
+        var promoted = false;
+        for (var j = 0; j < node.atoms.length; j++) {
+          var inf = applyAtom(gg, node.atoms[j]);
+          if (node.atoms[j].shielded) used.push(node.atoms[j].cap);
+          if (inf.promoted) promoted = true;
+          if (inf.chaos && inf.chaos.crowned) promoted = true;
+        }
+        var more = promoted ? { list: [] } : atomsFor(gg, p, node.atoms[node.atoms.length - 1].to, used);
+        if (more.forced && more.list.length) {
+          more.list.forEach(function (nx) { stack.push({ atoms: node.atoms.concat([nx]) }); });
+        } else out.push({ atoms: node.atoms });
+      }
+    });
+    return out;
+  }
+
+  // ---------------- AI ----------------
+  function evaluate(g, me) {
+    var score = 0, opp = other(me);
+    for (var i = 0; i < 64; i++) {
+      var x = g.board[i]; if (!x) continue;
+      var r = rowOf(i), c = colOf(i);
+      var v = x.k ? 175 : 100;
+      if (!x.k) v += (x.p === RED ? (7 - r) : r) * 4;
+      if (c >= 2 && c <= 5 && r >= 2 && r <= 5) v += 5;
+      if ((x.p === RED && r === 7) || (x.p === IVORY && r === 0)) v += 6; // back-rank guard
+      if (c === 0 || c === 7) v += 3;
+      if (x.s) v += 30;
+      if (g.rules === 'chaos' && !x.k) {
+        // nothing
+      }
+      score += x.p === me ? v : -v;
+    }
+    // Chaos tile proximity: reward own pieces near tiles
+    if (g.rules === 'chaos') {
+      for (var t in g.tiles) {
+        var tr = rowOf(+t), tc = colOf(+t);
+        for (var j = 0; j < 64; j++) {
+          var y = g.board[j]; if (!y) continue;
+          var dist = Math.abs(rowOf(j) - tr) + Math.abs(colOf(j) - tc);
+          if (dist <= 2) score += (y.p === me ? 4 : -4);
+        }
+      }
+    }
+    var lm = legalAtoms(g, me).list.length, lo = legalAtoms(g, opp).list.length;
+    score += (lm - lo) * 2;
+    return score;
+  }
+  function applyTurnSeq(g, seq) {
+    var gg = cloneState(g), prog = false, bonus = false;
+    seq.atoms.forEach(function (a) { var inf = applyAtom(gg, a); if (inf.progress) prog = true; if (inf.chaos && inf.chaos.type === 'double') bonus = true; });
+    return { g: gg, prog: prog, bonus: bonus };
+  }
+  var searchDeadline = 0, nodes = 0;
+  function search(g, depth, alpha, beta, me, ply) {
+    nodes++;
+    if ((nodes & 63) === 0 && performance.now() > searchDeadline) throw TIMEOUT;
+    var p = g.turn;
+    var turns = enumerateTurns(g, p);
+    if (!turns.length) return p === me ? -100000 + ply : 100000 - ply;
+    if (g.quiet >= 40) return 0;
+    if (depth <= 0) return evaluate(g, me);
+    var maximizing = p === me;
+    var best = maximizing ? -Infinity : Infinity;
+    var scored = turns.map(function (t) {
+      var r = applyTurnSeq(g, t), s = 0;
+      t.atoms.forEach(function (a) { if (a.cap >= 0) s += 10; });
+      s += evaluate(r.g, me) * (maximizing ? 0.01 : -0.01);
+      return { t: t, r: r, s: s };
+    });
+    scored.sort(function (a, b) { return b.s - a.s; });
+    for (var i = 0; i < scored.length; i++) {
+      var it = scored[i], gg = cloneState(it.r.g), val;
+      var prog = it.r.prog;
+      if (it.r.bonus) {
+        // same player moves again: search bonus continuations without switching turn
+        gg.turn = p;
+        val = bonusSearch(gg, depth - 1, alpha, beta, me, ply + 1, it.r.prog);
+      } else {
+        endTurnNoSpawn(gg, prog);
+        val = search(gg, depth - 1, alpha, beta, me, ply + 1);
+      }
+      if (maximizing) { if (val > best) best = val; if (best > alpha) alpha = best; }
+      else { if (val < best) best = val; if (best < beta) beta = best; }
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+  function bonusSearch(g, depth, alpha, beta, me, ply, prog) {
+    var p = g.turn;
+    var turns = enumerateTurns(g, p);
+    if (!turns.length) { // no bonus move possible: pass
+      var g2 = cloneState(g); endTurnNoSpawn(g2, prog); return search(g2, depth, alpha, beta, me, ply);
+    }
+    if (depth <= 0) { var g3 = cloneState(g); endTurnNoSpawn(g3, prog); return evaluate(g3, me); }
+    var maximizing = p === me, best = maximizing ? -Infinity : Infinity;
+    for (var i = 0; i < turns.length; i++) {
+      var r = applyTurnSeq(g, turns[i]);
+      // cap: bonus move cannot grant another bonus
+      endTurnNoSpawn(r.g, prog || r.prog);
+      var val = search(r.g, depth - 1, alpha, beta, me, ply + 1);
+      if (maximizing) { if (val > best) best = val; if (best > alpha) alpha = best; }
+      else { if (val < best) best = val; if (best < beta) beta = best; }
+      if (beta <= alpha) break;
+    }
+    return best;
+  }
+  function endTurnNoSpawn(g, prog) {
+    g.turnCount++; g.quiet = prog ? 0 : g.quiet + 1; g.turn = other(g.turn);
+  }
+  var TIMEOUT = { timeout: true };
+  function chooseAI(g) {
+    var p = g.turn, diff = g.diff;
+    var turns = enumerateTurns(g, p);
+    if (!turns.length) return null;
+    if (diff === 'easy') {
+      var weighted = [];
+      turns.forEach(function (t) {
+        var w = 1;
+        t.atoms.forEach(function (a) { if (a.cap >= 0 && !a.shielded) w += 3; if (g.tiles[a.to]) w += 3; });
+        for (var i = 0; i < w; i++) weighted.push(t);
+      });
+      if (Math.random() < 0.25) return turns[Math.floor(Math.random() * turns.length)];
+      return weighted[Math.floor(Math.random() * weighted.length)];
+    }
+    var maxDepth = diff === 'hard' ? 5 : 3;
+    var budget = diff === 'hard' ? 70 : 60;
+    searchDeadline = performance.now() + budget; nodes = 0;
+    var best = turns[0], startDepth = diff === 'hard' ? 2 : 1;
+    // root ordering
+    var rootScored = turns.map(function (t) { var r = applyTurnSeq(g, t); return { t: t, r: r, s: evaluate(r.g, p) }; });
+    rootScored.sort(function (a, b) { return b.s - a.s; });
+    try {
+      for (var d = startDepth; d <= maxDepth; d++) {
+        var localBest = null, localVal = -Infinity, alpha = -Infinity;
+        for (var i = 0; i < rootScored.length; i++) {
+          var it = rootScored[i], gg = cloneState(it.r.g), val;
+          if (it.r.bonus) { gg.turn = p; val = bonusSearch(gg, d - 1, alpha, Infinity, p, 1, it.r.prog); }
+          else { endTurnNoSpawn(gg, it.r.prog); val = search(gg, d - 1, alpha, Infinity, p, 1); }
+          // tiny noise for variety among equals
+          val += (Math.random() - 0.5) * 0.5;
+          if (val > localVal) { localVal = val; localBest = it.t; }
+          if (localVal > alpha) alpha = localVal;
+        }
+        if (localBest) best = localBest;
+        rootScored.sort(function (a, b) { return (a.t === best ? -1 : 0) - (b.t === best ? -1 : 0); });
+      }
+    } catch (e) { if (e !== TIMEOUT) throw e; }
+    return best;
+  }
+
+  // ---------------- Game controller / UI ----------------
+  var state = 'START'; // START | PLAYING | SUMMARY
+  var G = null, cfg = { rules: S.rules === 'classic' ? 'classic' : 'chaos', opp: S.opp === '2p' ? '2p' : 'ai', diff: ['easy', 'normal', 'hard'].indexOf(S.diff) >= 0 ? S.diff : 'normal' };
+  var busy = false, aiThinking = false, selected = -1, chain = null, bonus = null, undoStack = [], token = 0;
+  var turnProgress = false, pendingDouble = false, result = null, summaryMountedAt = 0, lastSummary = null;
+  var aiTimers = [];
+  var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var SLIDE = reduceMotion ? 10 : 180;
+
+  function later(fn, ms) { var id = setTimeout(fn, ms); aiTimers.push(id); return id; }
+  function clearTimers() { aiTimers.forEach(clearTimeout); aiTimers = []; }
+  // ---------------- Online Multiplayer State ----------------
+  var mp = {
+    active: false, mode: null, code: null, token: null, mySide: 0, status: 'idle',
+    ws: null, lobbyWs: null, pingTimer: null, reconnectTimer: null, reconnectAttempts: 0,
+    intentionalClose: false, awaitingAck: false, queue: [],
+    players: { 1: { joined: false, connected: false }, 2: { joined: false, connected: false } },
+    rematchVotes: { 1: false, 2: false },
+    lobbyCounts: null, err: '', searching: false, isPublic: false
+  };
+  function mpSessionKey(code) { return 'boringHub_checkersMp_' + code; }
+  function mpSaveSession(code, token, mySide, rules) {
+    try { sessionStorage.setItem(mpSessionKey(code), JSON.stringify({ code: code, token: token, mySide: mySide, rules: rules })); } catch (e) {}
+  }
+  function mpLoadSession(code) {
+    try { var v = sessionStorage.getItem(mpSessionKey(code)); return v ? JSON.parse(v) : null; } catch (e) { return null; }
+  }
+  function mpInviteUrl(code) {
+    return window.location.origin + window.location.pathname + '?room=' + encodeURIComponent(code);
+  }
+  function mpSetUrlRoom(code) {
+    try {
+      var u = new URL(window.location.href);
+      if (code) u.searchParams.set('room', code); else u.searchParams.delete('room');
+      window.history.replaceState(null, '', u.pathname + u.search + u.hash);
+    } catch (e) {}
+  }
+  function isBoardFlipped() { return cfg.opp === 'online' && mp.active && mp.mySide === IVORY; }
+  function isHumanTurn() {
+    if (!G) return false;
+    if (cfg.opp === 'online') return mp.active && mp.status === 'playing' && G.turn === mp.mySide && !mp.awaitingAck;
+    return cfg.opp === '2p' || G.turn === RED;
+  }
+  function sideName(p) {
+    if (cfg.opp === 'online' && mp.active && mp.mySide) return p === mp.mySide ? 'You' : 'Opponent';
+    return p === RED ? 'Red' : (cfg.opp === 'ai' ? 'AI' : 'Ivory');
+  }
+  function colorLabel(p) { return p === RED ? 'Red (Dark)' : 'Ivory (Light)'; }
+  function mpStopPing() { if (mp.pingTimer) { clearInterval(mp.pingTimer); mp.pingTimer = null; } }
+  function mpStopReconnect() { if (mp.reconnectTimer) { clearTimeout(mp.reconnectTimer); mp.reconnectTimer = null; } }
+  function mpCloseLobby() {
+    if (mp.lobbyWs) {
+      var lw = mp.lobbyWs; mp.lobbyWs = null;
+      try { lw.onclose = null; lw.onerror = null; lw.onmessage = null; lw.close(1000, 'Cancel'); } catch (e) {}
+    }
+    mp.searching = false;
+  }
+  function mpDisconnect(clearUrl) {
+    mp.intentionalClose = true;
+    mpStopPing(); mpStopReconnect(); mpCloseLobby();
+    if (mp.ws) {
+      var w = mp.ws; mp.ws = null;
+      try { w.onclose = null; w.onerror = null; w.onmessage = null; w.close(1000, 'Leave'); } catch (e) {}
+    }
+    mp.active = false; mp.code = null; mp.token = null; mp.mySide = 0; mp.status = 'idle';
+    live.on = false; liveCoachClear(true);
+    mp.awaitingAck = false; mp.queue = []; mp.rematchVotes = { 1: false, 2: false }; mp.isPublic = false;
+    mp.players = { 1: { joined: false, connected: false }, 2: { joined: false, connected: false } };
+    if (clearUrl) mpSetUrlRoom(null);
+  }
+  function mpFetchLobbyStats() {
+    try {
+      fetch(MP_HTTP + '/api/lobby/stats').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+        if (!d) return;
+        mp.lobbyCounts = d;
+        var b = $('lobbyCountBadge');
+        if (b) {
+          var w = (d.waiting && d.waiting[cfg.rules]) || 0;
+          b.textContent = w > 0 ? (w + ' waiting now') : (d.online > 0 ? (d.online + ' online') : 'Live');
+        }
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  function mpCopyText(text, okMsg) {
+    var done = function () { toast(okMsg || 'Copied!'); sfx.click(); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () { mpCopyFallback(text, done); });
+    } else mpCopyFallback(text, done);
+  }
+  function mpCopyFallback(text, done) {
+    try {
+      var ta = document.createElement('textarea'); ta.value = text; ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0'; document.body.appendChild(ta);
+      ta.select(); document.execCommand('copy'); ta.remove(); done();
+    } catch (e) { toast('Copy failed — select code manually'); }
+  }
+  function mpApplyServerState(st) {
+    if (!st) return;
+    if (!G) G = newGame(st.rules || cfg.rules, 'online', cfg.diff);
+    G.board = st.board.map(function (x) { return x ? { id: x.id, p: x.p, k: !!x.k, s: !!x.s } : null; });
+    G.tiles = Object.assign({}, st.tiles || {});
+    G.turn = st.turn; G.rules = st.rules || cfg.rules; G.opp = 'online';
+    G.turnCount = st.turnCount || 0; G.quiet = st.quiet || 0;
+    G.captures = { 1: (st.captures && st.captures[1]) || 0, 2: (st.captures && st.captures[2]) || 0 };
+    G.chaos = st.chaos || 0;
+    G.chaosBy = { 1: (st.chaosBy && st.chaosBy[1]) || 0, 2: (st.chaosBy && st.chaosBy[2]) || 0 };
+    G.nextId = st.nextId || 25;
+    G.lastMove = st.lastMove ? st.lastMove.slice() : null;
+    chain = st.chain ? { pos: st.chain.pos, used: (st.chain.used || []).slice() } : null;
+    bonus = st.bonus ? { restrict: st.bonus.restrict } : null;
+    pendingDouble = !!st.pendingDouble;
+    turnProgress = !!st.turnProgress;
+  }
+  function mpRenderBar() {
+    var bar = $('mpBar');
+    if (!bar) return;
+    if (cfg.opp !== 'online' || !mp.active) { bar.classList.add('hidden'); return; }
+    bar.classList.remove('hidden');
+    var oppSide = mp.mySide === RED ? IVORY : RED;
+    var opp = mp.players[oppSide] || { joined: false, connected: false };
+    var pillCls = 'warn', pillTxt = '🟡 Waiting for friend…';
+    if (mp.status === 'reconnecting') { pillCls = 'warn'; pillTxt = '🟠 Reconnecting…'; }
+    else if (mp.status === 'waiting' && !opp.joined) { pillCls = 'warn'; pillTxt = '🟡 Waiting for friend…'; }
+    else if (opp.connected) { pillCls = 'ok'; pillTxt = '🟢 Connected'; }
+    else if (opp.joined && !opp.connected) { pillCls = 'bad'; pillTxt = '🔴 Opponent left'; }
+    bar.innerHTML =
+      '<span class="mp-code-chip" id="mpCodeChip">' + (mp.isPublic ? '⚡ ' : '🔑 ') + mp.code + '</span>' +
+      '<span class="mp-side">You: ' + (mp.mySide === RED ? '🔴 Red' : '⚪ Ivory') + '</span>' +
+      (!mp.isPublic ? '<button type="button" class="btn small" id="mpBarCopy" style="min-height:32px;padding:0 8px;font-size:11.5px">🔗 Invite</button>' : '') +
+      '<span class="mp-pill ' + pillCls + '" id="mpOppPill">' + pillTxt + '</span>';
+    var cb = $('mpBarCopy');
+    if (cb) cb.addEventListener('click', function () { mpCopyText(mpInviteUrl(mp.code), 'Invite link copied!'); });
+
+    var waitBox = $('mpWaitBox');
+    if (waitBox) {
+      if (mp.status === 'waiting') {
+        waitBox.classList.remove('hidden');
+        var wc = $('waitCode'); if (wc) wc.textContent = mp.code;
+      } else {
+        waitBox.classList.add('hidden');
+      }
+    }
+  }
+  function mpCreateRoom() {
+    mp.err = '';
+    mpDisconnect(false);
+    cfg.opp = 'online'; S.opp = 'online'; persist();
+    var btn = $('createRoomBtn');
+    if (btn) { btn.disabled = true; btn.textContent = 'Creating room…'; }
+    fetch(MP_HTTP + '/api/rooms', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rules: cfg.rules })
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Could not create room');
+      return r.json();
+    }).then(function (data) {
+      mpSaveSession(data.code, data.token, data.side, data.rules);
+      mpConnectRoom(data.code, data.token, false);
+    }).catch(function () {
+      mp.err = 'Could not reach multiplayer server. Please try again.';
+      renderStart();
+    });
+  }
+  function mpJoinRoom(rawCode) {
+    var code = String(rawCode || '').toUpperCase().replace(/[^A-Z2-9]/g, '').slice(0, 6);
+    if (code.length !== 6) {
+      mp.err = 'Enter a valid 6-character room code.';
+      renderStart();
+      return;
+    }
+    mp.err = '';
+    mpDisconnect(false);
+    cfg.opp = 'online'; S.opp = 'online'; persist();
+    var saved = mpLoadSession(code);
+    mpConnectRoom(code, saved && saved.token ? saved.token : '', false);
+  }
+  function mpStartQuickMatch() {
+    mp.err = '';
+    mpDisconnect(true);
+    cfg.opp = 'online'; S.opp = 'online'; persist();
+    mp.searching = true;
+    renderStart();
+    var wsUrl = MP_WS + '/ws/lobby?rules=' + encodeURIComponent(cfg.rules);
+    var lw;
+    try { lw = new WebSocket(wsUrl); } catch (e) {
+      mp.searching = false; mp.err = 'WebSocket unavailable.'; renderStart(); return;
+    }
+    mp.lobbyWs = lw;
+    lw.onmessage = function (ev) {
+      var d; try { d = JSON.parse(ev.data); } catch (e) { return; }
+      if (d.type === 'searching' || d.type === 'lobby_stats') {
+        mp.lobbyCounts = { online: d.online, waiting: d.waiting };
+        var st = $('mpSearchMeta');
+        if (st) st.textContent = (cfg.rules === 'chaos' ? 'Chaos Edition' : 'Classic Checkers') + ' · ' + (d.online || 1) + ' in lobby';
+      } else if (d.type === 'matched') {
+        mpCloseLobby();
+        mpSaveSession(d.code, d.token, d.side, d.rules);
+        toast('Opponent found!');
+        mpConnectRoom(d.code, d.token, true);
+      }
+    };
+    lw.onerror = function () {
+      if (mp.lobbyWs === lw) { mpCloseLobby(); mp.err = 'Could not connect to Quick Match lobby.'; renderStart(); }
+    };
+    lw.onclose = function () {
+      if (mp.lobbyWs === lw) { mp.lobbyWs = null; if (mp.searching) { mp.searching = false; renderStart(); } }
+    };
+  }
+  function mpConnectRoom(code, tokenStr, isPublic) {
+    mpStopPing(); mpStopReconnect();
+    mp.active = true; mp.code = code; mp.token = tokenStr || ''; mp.isPublic = !!isPublic;
+    mp.intentionalClose = false; mp.awaitingAck = false; mp.queue = [];
+    mpSetUrlRoom(code);
+    var wsUrl = MP_WS + '/ws/room/' + encodeURIComponent(code) + (mp.token ? ('?token=' + encodeURIComponent(mp.token)) : '');
+    var ws;
+    try { ws = new WebSocket(wsUrl); } catch (e) {
+      mpDisconnect(true); mp.err = 'Could not open WebSocket connection.'; renderStart(); return;
+    }
+    mp.ws = ws;
+    ws.onopen = function () {
+      mp.reconnectAttempts = 0;
+      mpStopPing();
+      mp.pingTimer = setInterval(function () {
+        if (mp.ws && mp.ws.readyState === 1) { try { mp.ws.send(JSON.stringify({ type: 'ping' })); } catch (e) {} }
+      }, 25000);
+    };
+    ws.onmessage = function (ev) {
+      var msg; try { msg = JSON.parse(ev.data); } catch (e) { return; }
+      mpHandleMessage(msg);
+    };
+    ws.onclose = function (ev) {
+      mpStopPing();
+      if (mp.ws !== ws) return;
+      mp.ws = null;
+      if (mp.intentionalClose || ev.code === 4003 || ev.code === 4004 || ev.code === 4000) return;
+      if (mp.active && mp.code && mp.token && mp.reconnectAttempts < 5) {
+        mp.status = 'reconnecting';
+        mpRenderBar(); renderStatus();
+        var delay = Math.min(4000, 900 * Math.pow(2, mp.reconnectAttempts));
+        mp.reconnectAttempts++;
+        mp.reconnectTimer = setTimeout(function () {
+          if (mp.active && !mp.intentionalClose) mpConnectRoom(mp.code, mp.token, mp.isPublic);
+        }, delay);
+      }
+    };
+  }
+  function mpHandleMessage(msg) {
+    if (!msg || !msg.type) return;
+    if (msg.type === 'pong') return;
+    if (msg.type === 'error') {
+      var errMsg = msg.message || 'Room error';
+      mpDisconnect(true);
+      mp.err = errMsg;
+      renderStart();
+      toast(errMsg);
+      return;
+    }
+    if (msg.type === 'welcome') {
+      mp.code = msg.code; mp.token = msg.token; mp.mySide = msg.mySide;
+      mp.status = msg.status; mp.players = msg.players || mp.players;
+      mp.isPublic = !!msg.isPublic; mp.rematchVotes = msg.rematch || { 1: false, 2: false };
+      cfg.rules = msg.rules || cfg.rules; cfg.opp = 'online';
+      S.rules = cfg.rules; S.opp = 'online'; persist();
+      mpSaveSession(mp.code, mp.token, mp.mySide, cfg.rules);
+      token++; clearTimers();
+      busy = false; aiThinking = false; selected = -1; mp.awaitingAck = false; mp.queue = [];
+      mpApplyServerState(msg.state);
+      state = msg.status === 'finished' ? 'SUMMARY' : 'PLAYING';
+      renderPlayShell();
+      pieceEls = {};
+      renderAll({ animate: false });
+      mpRenderBar();
+      if (msg.status === 'finished' && msg.result) {
+        finishGame(msg.result);
+      } else if (msg.status === 'playing') {
+        sfx.tap();
+        toast(G.turn === mp.mySide ? 'Match live! Your turn.' : 'Connected! Opponent moves first.');
+      }
+      liveCoachSchedule();
+      return;
+    }
+    if (msg.type === 'match_start') {
+      mp.status = 'playing'; mp.players = msg.players || mp.players;
+      mpApplyServerState(msg.state);
+      busy = false; selected = -1; mp.awaitingAck = false;
+      renderAll({ animate: false });
+      mpRenderBar();
+      sfx.crown();
+      toast(G.turn === mp.mySide ? 'Friend joined! Your turn.' : 'Friend joined!');
+      liveCoachSchedule();
+      return;
+    }
+    if (msg.type === 'presence') {
+      mp.status = msg.status || mp.status;
+      mp.players = msg.players || mp.players;
+      mpRenderBar();
+      renderStatus();
+      return;
+    }
+    if (msg.type === 'sync') {
+      mp.awaitingAck = false; busy = false; selected = -1;
+      if (msg.status) mp.status = msg.status;
+      mpApplyServerState(msg.state);
+      renderAll({ animate: false });
+      mpRenderBar();
+      liveCoachSchedule();
+      return;
+    }
+    if (msg.type === 'atom') {
+      mp.queue.push(msg);
+      if (!busy || mp.awaitingAck) mpDrainQueue();
+      return;
+    }
+    if (msg.type === 'game_over') {
+      mp.status = 'finished'; mp.awaitingAck = false; busy = false;
+      if (msg.state) mpApplyServerState(msg.state);
+      renderAll({ animate: false });
+      mpRenderBar();
+      var reason = msg.reason === 'resign' ? (msg.resignedBy === mp.mySide ? 'You resigned' : 'Opponent resigned') : (msg.reason || '');
+      finishGame({ winner: msg.winner, draw: !!msg.draw, reason: reason });
+      liveCoachClear(true);
+      return;
+    }
+    if (msg.type === 'rematch_status') {
+      mp.rematchVotes = msg.votes || { 1: false, 2: false };
+      mpUpdateRematchBtn();
+      return;
+    }
+    if (msg.type === 'rematch_start') {
+      mp.mySide = msg.mySide; mp.status = 'playing'; mp.players = msg.players || mp.players;
+      mp.rematchVotes = { 1: false, 2: false }; mp.awaitingAck = false; mp.queue = [];
+      mpSaveSession(mp.code, mp.token, mp.mySide, cfg.rules);
+      token++; clearTimers();
+      busy = false; aiThinking = false; selected = -1; result = null; lastSummary = null;
+      mpApplyServerState(msg.state);
+      state = 'PLAYING';
+      renderPlayShell();
+      pieceEls = {};
+      renderAll({ animate: false });
+      mpRenderBar();
+      sfx.tap();
+      toast('Rematch! Sides swapped — you are ' + colorLabel(mp.mySide) + '.');
+      liveCoachSchedule();
+      return;
+    }
+  }
+  function mpUpdateRematchBtn() {
+    var btn = $('rematchBtn');
+    if (!btn || cfg.opp !== 'online' || !mp.active) return;
+    var oppSide = mp.mySide === RED ? IVORY : RED;
+    if (mp.rematchVotes[mp.mySide]) {
+      btn.textContent = '⏳ Waiting for opponent…';
+      btn.disabled = true;
+    } else if (mp.rematchVotes[oppSide]) {
+      btn.textContent = '⟳ Accept Rematch!';
+      btn.disabled = false;
+    } else {
+      btn.textContent = '⟳ Rematch';
+      btn.disabled = false;
+    }
+  }
+  function mpDrainQueue() {
+    if (!mp.queue.length) return;
+    if (busy && !mp.awaitingAck) return;
+    var msg = mp.queue.shift();
+    mp.awaitingAck = false;
+    executeOnlineAtom(msg);
+  }
+  function executeOnlineAtom(msg) {
+    busy = true; selected = -1; hideTip();
+    var myToken = token;
+    var a = msg.atom;
+    var pc = G.board[a.from];
+    var moverId = pc ? pc.id : 0;
+    var el = moverId ? pieceEls[moverId] : null;
+    renderMarks();
+    if (el) placePiece(el, a.to);
+    var info = pc ? applyAtom(G, a) : { captured: false, shieldBroken: false, promoted: false, chaos: null, progress: false };
+    later(function () {
+      if (myToken !== token) return;
+      if (info.captured) { sfx.jump(); burst(a.cap, '#fca5a5', 8); if (msg.fromSide === mp.mySide) { S.captures = (S.captures || 0) + 1; persist(); } }
+      else if (info.shieldBroken) { sfx.clang(); burst(a.cap, '#67e8f9', 12); floatToast('🛡️ Shield shattered!'); }
+      else sfx.tap();
+      if (info.promoted) { sfx.crown(); burst(a.to, '#fde68a', 12); }
+      var chaosDelay = 0;
+      if (info.chaos) {
+        chaosDelay = 420;
+        if (msg.fromSide === mp.mySide) { S.chaosTriggered = (S.chaosTriggered || 0) + 1; persist(); }
+        var ch = info.chaos, col = { crown: '#fbbf24', double: '#38bdf8', shield: '#34d399', shock: '#c084fc' }[ch.type];
+        sfx.chaos(); burst(a.to, col, 14);
+        var label;
+        if (ch.type === 'double') label = '⚡ Double Move! Go again!';
+        else if (ch.effective === 'shield' && ch.type !== 'shield') { sfx.clang(); label = CHAOS_INFO[ch.type].icon + ' ' + CHAOS_INFO[ch.type].name + ' → 🛡️ Shield!'; }
+        else if (ch.type === 'shield') { sfx.clang(); label = '🛡️ Shield! Protected once'; }
+        else if (ch.type === 'crown') { sfx.crown(); label = '👑 Instant Crown!'; }
+        else {
+          label = '💥 Shockwave! Pushed ' + ch.pushed.length;
+          sfx.shock(); shockRing(a.to);
+          ch.pushed.forEach(function (m) {
+            var p2 = G.board[m.to]; var pel = p2 && pieceEls[p2.id];
+            if (pel) { pel.classList.add('push'); placePiece(pel, m.from); void pel.offsetWidth; placePiece(pel, m.to); setTimeout(function () { pel.classList.remove('push'); }, 300); }
+          });
+          if (ch.promotedByPush) later(function () { sfx.crown(); }, 180);
+        }
+        floatToast(label);
+      }
+      renderTiles(); renderPieces({ noMove: [] });
+      later(function () {
+        if (myToken !== token) return;
+        mp.status = msg.status || mp.status;
+        mpApplyServerState(msg.state);
+        if (msg.spawned && msg.spawned.sq >= 0) {
+          sfx.spawn(); burst(msg.spawned.sq, '#fde68a', 8);
+        }
+        busy = false;
+        if (chain && G.turn === mp.mySide) selected = chain.pos;
+        else selected = -1;
+        renderAll();
+        mpRenderBar();
+        if (msg.endResult && (msg.endResult.winner || msg.endResult.draw)) {
+          liveCoachClear(true);
+          later(function () { if (myToken === token) finishGame(msg.endResult); }, 420);
+          return;
+        }
+        if (live.on && vip.active && G.turn !== mp.mySide && live.rec) { live.rec = null; live.key = ''; liveCoachRender(); }
+        if (mp.queue.length) mpDrainQueue(); else liveCoachSchedule();
+      }, chaosDelay);
+    }, SLIDE + 10);
+  }
+  function cap(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+
+  var FILES = 'abcdefgh';
+  function sqName(i) { return FILES[colOf(i)] + (8 - rowOf(i)); }
+
+  function renderStart() {
+    state = 'START'; token++; clearTimers(); busy = false; aiThinking = false;
+    tut.mode = null; tut.hint = null; tut.coach = null; voiceCancel();
+    $('brandSub').textContent = cfg.rules === 'chaos' ? 'Chaos Edition' : 'Classic';
+    main.innerHTML =
+      '<section class="card" aria-labelledby="titleH">' +
+        '<h1 id="titleH">Checkers: <span>Chaos Edition</span></h1>' +
+        '<p class="sub">Classic checkers with surprise power-up tiles.</p>' +
+        '<div class="picker-label" id="lblRules">Ruleset</div>' +
+        '<div class="seg" role="group" aria-labelledby="lblRules">' +
+          '<button type="button" data-rules="chaos" aria-pressed="' + (cfg.rules === 'chaos') + '">⚡ Chaos Edition</button>' +
+          '<button type="button" data-rules="classic" aria-pressed="' + (cfg.rules === 'classic') + '">Classic Checkers</button>' +
+        '</div>' +
+        '<div class="picker-label" id="lblOpp">Opponent</div>' +
+        '<div class="seg three" role="group" aria-labelledby="lblOpp">' +
+          '<button type="button" data-opp="ai" aria-pressed="' + (cfg.opp === 'ai') + '">🤖 vs AI</button>' +
+          '<button type="button" data-opp="2p" aria-pressed="' + (cfg.opp === '2p') + '">👥 2P Local</button>' +
+          '<button type="button" data-opp="online" aria-pressed="' + (cfg.opp === 'online') + '">🌐 Online</button>' +
+        '</div>' +
+        '<button type="button" class="practice-entry" id="practiceBtn"><span aria-hidden="true">🎓</span><span class="pe-txt"><b>Practice / Tutorial</b><small>Winning-strategy lessons · ' + tutDoneCount() + '/6 Mastered</small></span><span class="pe-prog" aria-hidden="true">' + tutDoneCount() + '/6</span></button>' +
+        '<div id="diffWrap"' + (cfg.opp === 'ai' ? '' : ' class="hidden"') + '>' +
+          '<div class="picker-label" id="lblDiff">AI Difficulty</div>' +
+          '<div class="seg" role="group" aria-labelledby="lblDiff">' +
+            ['easy', 'normal', 'hard'].map(function (d) { return '<button type="button" data-diff="' + d + '" aria-pressed="' + (cfg.diff === d) + '">' + cap(d) + '</button>'; }).join('') +
+          '</div>' +
+        '</div>' +
+        (cfg.opp === 'online' ?
+        '<div class="mp-panel" id="mpPanel">' +
+          (mp.searching ?
+          '<div class="mp-searching" id="searchingBox">' +
+            '<div><span class="mp-pulse" aria-hidden="true"></span> <b>Finding an opponent…</b></div>' +
+            '<small id="mpSearchMeta" style="color:var(--muted)">' + (cfg.rules === 'chaos' ? 'Chaos Edition' : 'Classic Checkers') + ' · Public Quick Match</small>' +
+            '<button class="btn small" id="cancelSearchBtn" type="button" style="min-height:44px;min-width:120px">Cancel</button>' +
+          '</div>' :
+          '<button type="button" class="mp-btn-quick" id="quickMatchBtn">⚡ Quick Match <span class="mp-badge" id="lobbyCountBadge">Live</span></button>' +
+          '<div class="mp-divider">or play with a friend</div>' +
+          '<button type="button" class="btn" id="createRoomBtn" style="width:100%;min-height:44px">➕ Create Private Room</button>' +
+          '<div class="mp-row">' +
+            '<input type="text" class="mp-input" id="joinCodeInput" maxlength="6" autocomplete="off" spellcheck="false" placeholder="ROOM CODE" aria-label="6-character room code">' +
+            '<button type="button" class="btn" id="joinRoomBtn" style="min-height:44px;min-width:84px">Join</button>' +
+          '</div>') +
+          (mp.err ? '<div class="mp-err" id="mpErr" role="alert">' + mp.err + '</div>' : '') +
+        '</div>' : '') +
+        '<div class="onboard" id="onboard">' +
+          (cfg.rules === 'chaos' ?
+          '<div class="ob-title">Every 3rd turn a Chaos Tile appears — land on it!</div>' +
+          '<div class="ob-grid">' +
+            CHAOS_TYPES.map(function (t) { var c = CHAOS_INFO[t]; return '<div class="ob"><div class="tile ' + t + '" aria-hidden="true">' + c.icon + '</div><b>' + c.name + '</b><small>' + c.desc + '</small></div>'; }).join('') +
+          '</div>' :
+          '<div class="ob-title">Classic rules</div><p class="hint-line" style="margin-top:0">Diagonal moves · Jump to capture · Reach the far row to crown a King.</p>') +
+          '<p class="hint-line">Mandatory jumps · Tap piece to move</p>' +
+        '</div>' +
+        (cfg.opp === 'online' ? '' : '<div class="start-actions"><button class="btn primary" id="playBtn" type="button">▶ Play</button></div>') +
+        '<div class="stats">' +
+          '<div class="stat"><b>' + (S.wins || 0) + '</b><small>Wins</small></div>' +
+          '<div class="stat"><b>' + (S.streak || 0) + '</b><small>Streak</small></div>' +
+          '<div class="stat"><b>' + (S.bestStreak || 0) + '</b><small>Best Streak</small></div>' +
+          '<div class="stat"><b>' + (S.chaosTriggered || 0) + '</b><small>Chaos Tiles</small></div>' +
+        '</div>' +
+        '<div class="start-foot">' +
+          '<button class="btn ad" id="adBtnStart" type="button">▶ Watch Ad · 30m Ad-Free (Demo)</button>' +
+          '<button class="linkish" id="bugLinkStart" type="button">Report Bug / Suggest Fix</button>' +
+        '</div>' +
+        '<p class="hints" style="margin:4px 0 0">Shortcuts: M Mute · R Restart · Z Undo (vs AI) · Esc Close</p>' +
+      '</section>';
+    Array.prototype.forEach.call(main.querySelectorAll('[data-rules]'), function (b) {
+      b.addEventListener('click', function () { cfg.rules = b.getAttribute('data-rules'); S.rules = cfg.rules; persist(); sfx.click(); renderStart(); });
+    });
+    Array.prototype.forEach.call(main.querySelectorAll('[data-opp]'), function (b) {
+      b.addEventListener('click', function () {
+        if (mp.searching) mpCloseLobby();
+        mp.err = '';
+        cfg.opp = b.getAttribute('data-opp'); S.opp = cfg.opp; persist(); sfx.click(); renderStart();
+      });
+    });
+    Array.prototype.forEach.call(main.querySelectorAll('[data-diff]'), function (b) {
+      b.addEventListener('click', function () { cfg.diff = b.getAttribute('data-diff'); S.diff = cfg.diff; persist(); sfx.click(); renderStart(); });
+    });
+    if ($('playBtn')) $('playBtn').addEventListener('click', function () { unlockAudio(); startMatch(); });
+    if ($('practiceBtn')) $('practiceBtn').addEventListener('click', function () { unlockAudio(); sfx.click(); renderPracticeHub(); });
+    if ($('quickMatchBtn')) {
+      $('quickMatchBtn').addEventListener('click', function () { unlockAudio(); mpStartQuickMatch(); });
+      mpFetchLobbyStats();
+    }
+    if ($('cancelSearchBtn')) $('cancelSearchBtn').addEventListener('click', function () { sfx.click(); mpCloseLobby(); renderStart(); });
+    if ($('createRoomBtn')) $('createRoomBtn').addEventListener('click', function () { unlockAudio(); mpCreateRoom(); });
+    if ($('joinRoomBtn')) $('joinRoomBtn').addEventListener('click', function () { unlockAudio(); mpJoinRoom($('joinCodeInput').value); });
+    if ($('joinCodeInput')) $('joinCodeInput').addEventListener('keydown', function (e) { if (e.key === 'Enter') { unlockAudio(); mpJoinRoom($('joinCodeInput').value); } });
+    $('adBtnStart').addEventListener('click', function () { unlockAudio(); requestAdFree(); });
+    $('bugLinkStart').addEventListener('click', function () { openBug(); });
+    updateHudButtons();
+  }
+
+  function renderPlayShell() {
+    var flipped = isBoardFlipped();
+    var cells = '';
+    for (var vr = 0; vr < 8; vr++) for (var vc = 0; vc < 8; vc++) {
+      var r = flipped ? 7 - vr : vr;
+      var c = flipped ? 7 - vc : vc;
+      var dark = (r + c) % 2 === 1;
+      var lbl = dark ? 'Square ' + sqName(key(r, c)) : '';
+      cells += '<button class="cell ' + (dark ? 'dark' : 'light') + '" type="button" data-sq="' + key(r, c) + '"' + (dark ? '' : ' tabindex="-1" aria-hidden="true"') + (dark ? ' aria-label="' + lbl + '"' : '') + '>' +
+        (vr === 7 ? '<span class="coord f" aria-hidden="true">' + FILES[c] + '</span>' : '') +
+        (vc === 7 ? '<span class="coord r" aria-hidden="true">' + (8 - r) + '</span>' : '') +
+        '</button>';
+    }
+    var isOnline = cfg.opp === 'online' && mp.active;
+    main.innerHTML =
+      '<section class="play" aria-label="Checkers board">' +
+        '<div class="mp-bar' + (isOnline ? '' : ' hidden') + '" id="mpBar"></div>' +
+        '<div class="status" id="status" aria-live="polite" style="margin-top:' + (isOnline ? '6px' : '0') + '"><span class="turn-dot red" id="turnDot"></span><span class="msg" id="statusMsg"></span><span id="statusPill"></span><span class="counts" id="counts"></span></div>' +
+        '<div class="mp-wait hidden" id="mpWaitBox" aria-live="polite">' +
+          '<div style="font-weight:700;font-size:14px">Share this room code or invite link with your friend</div>' +
+          '<div class="mp-wait-code" id="waitCode">' + (mp.code || '') + '</div>' +
+          '<div class="mp-wait-btns">' +
+            '<button class="btn primary" id="copyInviteBtn" type="button">📋 Copy Invite Link</button>' +
+            '<button class="btn" id="copyCodeBtn" type="button">Copy Code</button>' +
+          '</div>' +
+        '</div>' +
+        (tut.mode === 'lesson' ? '<div class="coach" id="coachBanner" aria-live="polite"></div>' : '') +
+        '<div class="board-wrap" id="boardWrap" style="margin-top:8px">' +
+          '<div class="frame"><div class="board" id="board"' + (flipped ? ' data-flipped="true"' : '') + '>' + cells + '<div id="marks"></div><div id="pieces"></div><div id="fx"></div></div></div>' +
+        '</div>' +
+        '<div class="legend' + (cfg.rules === 'classic' ? ' classic' : '') + '" id="legend" style="margin-top:8px" aria-label="Chaos tile legend">' +
+          CHAOS_TYPES.map(function (t) { var c = CHAOS_INFO[t]; return '<div class="lg" title="' + c.name + ': ' + c.desc + '"><i aria-hidden="true">' + c.icon + '</i>' + c.name + '</div>'; }).join('') +
+        '</div>' +
+        '<div class="controls" style="margin-top:8px">' +
+          '<button class="btn small" id="undoBtn2" type="button">↶ Undo</button>' +
+          (isOnline ? '<button class="btn small danger" id="resignBtn" type="button">🏳️ Resign</button>' : '') +
+          (isOnline ? '<button class="btn small live-coach-btn" id="liveCoachBtn" type="button" aria-pressed="false">🧠 Live Coach</button>' : '') +
+          (tut.mode === 'coach' ? '<button class="btn small coach-ask" id="askCoachBtn" type="button">🧠 Ask Coach</button><button class="btn small" id="lessonsBtn" type="button">🎓 Lessons</button>' : '') +
+          '<button class="btn small" id="homeBtn" type="button">⌂ Menu</button>' +
+          '<button class="btn ad" id="adBtnPlay" type="button">▶ Watch Ad · 30m Ad-Free (Demo)</button>' +
+        '</div>' +
+        (isOnline ? '<div class="coach live-mp hidden" id="liveCoachBar" aria-live="polite"></div>' : '') +
+        (tut.mode === 'coach' ? '<div class="coach coach-live" id="coachTip" aria-live="polite"><div class="c-top"><span class="c-lesson">🧠 Coached Practice</span><span class="c-goal" id="coachIdle">Tap 🧠 Ask Coach for a recommended move and the reason behind it.</span></div>' + voiceControlsHtml() + '</div>' : '') +
+        '<p class="hints" style="margin:6px 0 0">Tap a piece, then a glowing dot · M Mute · R Restart · Z Undo · Esc Close</p>' +
+      '</section>';
+    $('board').addEventListener('click', onBoardClick);
+    $('board').addEventListener('pointerover', onBoardHover);
+    $('board').addEventListener('pointerout', hideTip);
+    $('undoBtn2').addEventListener('click', undo);
+    if ($('liveCoachBtn')) { $('liveCoachBtn').addEventListener('click', function () { unlockAudio(); liveCoachToggle(); }); liveCoachRender(); }
+    if ($('resignBtn')) $('resignBtn').addEventListener('click', function () {
+      unlockAudio();
+      if (mp.ws && mp.ws.readyState === 1 && mp.status === 'playing') {
+        mp.ws.send(JSON.stringify({ type: 'resign' }));
+      }
+    });
+    if ($('copyInviteBtn')) $('copyInviteBtn').addEventListener('click', function () { mpCopyText(mpInviteUrl(mp.code), 'Invite link copied!'); });
+    if ($('copyCodeBtn')) $('copyCodeBtn').addEventListener('click', function () { mpCopyText(mp.code, 'Room code copied!'); });
+    $('homeBtn').addEventListener('click', function () { sfx.click(); if (mp.active) mpDisconnect(true); if (tut.mode === 'lesson') { tutExit(); renderPracticeHub(); return; } tutExit(); renderStart(); });
+    if ($('askCoachBtn')) $('askCoachBtn').addEventListener('click', function () { unlockAudio(); askCoach(); });
+    if ($('lessonsBtn')) $('lessonsBtn').addEventListener('click', function () { sfx.click(); tutExit(); renderPracticeHub(); });
+    if (tut.mode === 'coach') bindVoiceControls(main);
+    if (tut.mode === 'lesson') renderCoachBanner();
+    $('adBtnPlay').addEventListener('click', function () { unlockAudio(); requestAdFree(); });
+    if (cfg.opp === '2p' || isOnline) $('undoBtn2').classList.add('hidden');
+  }
+
+  function startMatch() {
+    token++; clearTimers();
+    cfg = { rules: cfg.rules, opp: cfg.opp, diff: cfg.diff };
+    G = newGame(cfg.rules, cfg.opp, cfg.diff);
+    state = 'PLAYING'; busy = false; aiThinking = false; selected = -1; chain = null; bonus = null; undoStack = [];
+    turnProgress = false; pendingDouble = false; result = null; lastSummary = null;
+    renderPlayShell();
+    pieceEls = {};
+    pushUndoSnapshot();
+    renderAll();
+    sfx.tap();
+  }
+
+  // ----- rendering -----
+  var pieceEls = {};
+  function pct(i) { var r = rowOf(i), c = colOf(i); if (isBoardFlipped()) { r = 7 - r; c = 7 - c; } return { x: c * 100, y: r * 100 }; }
+  function placePiece(el, i) { var p = pct(i); el.style.setProperty('--x', p.x + '%'); el.style.setProperty('--y', p.y + '%'); el.style.transform = 'translate(' + p.x + '%, ' + p.y + '%)'; el.dataset.sq = i; }
+
+  function renderPieces(opts) {
+    opts = opts || {};
+    var layer = $('pieces'); if (!layer) return;
+    var seen = {};
+    for (var i = 0; i < 64; i++) {
+      var pc = G.board[i]; if (!pc) continue;
+      seen[pc.id] = true;
+      var el = pieceEls[pc.id];
+      if (!el) {
+        el = document.createElement('div');
+        el.innerHTML = '<div class="disc"></div>';
+        layer.appendChild(el); pieceEls[pc.id] = el;
+        el.className = 'piece ' + (pc.p === RED ? 'red' : 'ivory');
+        placePiece(el, i);
+      }
+      el.className = 'piece ' + (pc.p === RED ? 'red' : 'ivory') + (el.classList.contains('push') ? ' push' : '');
+      var crown = el.querySelector('.crown');
+      if (pc.k && !crown) { crown = document.createElement('div'); crown.className = 'crown'; crown.textContent = '👑'; crown.setAttribute('aria-hidden', 'true'); el.appendChild(crown); if (opts.animate !== false) el.classList.add('spawn-crown'); }
+      if (!pc.k && crown) crown.remove();
+      var sh = el.querySelector('.shield');
+      if (pc.s && !sh) { sh = document.createElement('div'); sh.className = 'shield'; el.appendChild(sh); }
+      if (!pc.s && sh) sh.remove();
+      if (opts.noMove && opts.noMove.indexOf(pc.id) >= 0) continue;
+      placePiece(el, i);
+    }
+    Object.keys(pieceEls).forEach(function (id) {
+      if (!seen[id]) {
+        var el = pieceEls[id]; delete pieceEls[id];
+        if (opts.animate === false) { el.remove(); return; }
+        el.classList.add('pop');
+        setTimeout(function () { el.remove(); }, 340);
+      }
+    });
+  }
+  function renderTiles() {
+    var board = $('board'); if (!board) return;
+    Array.prototype.forEach.call(board.querySelectorAll('.chaos'), function (e) { e.remove(); });
+    Object.keys(G.tiles).forEach(function (sq) {
+      var cell = board.querySelector('.cell[data-sq="' + sq + '"]');
+      var t = G.tiles[sq], info = CHAOS_INFO[t];
+      var d = document.createElement('div'); d.className = 'chaos ' + t; d.innerHTML = '<span aria-hidden="true">' + info.icon + '</span>';
+      d.dataset.type = t;
+      cell.appendChild(d);
+      cell.setAttribute('aria-label', 'Square ' + sqName(+sq) + ', Chaos Tile: ' + info.name);
+    });
+    Array.prototype.forEach.call(board.querySelectorAll('.cell.dark'), function (cell) {
+      var sq = +cell.dataset.sq;
+      if (G.tiles[sq]) return;
+      var pc = G.board[sq];
+      cell.setAttribute('aria-label', 'Square ' + sqName(sq) + (pc ? ', ' + (pc.p === RED ? 'Red' : 'Ivory') + (pc.k ? ' King' : '') + (pc.s ? ', shielded' : '') : ', empty'));
+    });
+  }
+  function currentAtoms() {
+    if (!G || state !== 'PLAYING') return { list: [], forced: false };
+    if (chain) return atomsFor(G, G.turn, chain.pos, chain.used);
+    if (bonus && bonus.restrict != null) {
+      var all = legalAtoms(G, G.turn);
+      if (all.forced) return { list: all.list.filter(function (a) { return a.from === bonus.restrict; }), forced: true };
+      return { list: all.list.filter(function (a) { return a.from === bonus.restrict; }), forced: false };
+    }
+    return legalAtoms(G, G.turn);
+  }
+  function renderMarks() {
+    var marks = $('marks'); if (!marks) return;
+    marks.innerHTML = '';
+    Object.keys(pieceEls).forEach(function (id) { pieceEls[id].classList.remove('selected', 'mustjump'); });
+    if (G.lastMove) G.lastMove.forEach(function (sq) { var l = document.createElement('div'); l.className = 'last'; var p = pct(sq); l.style.transform = 'translate(' + p.x + '%, ' + p.y + '%)'; marks.appendChild(l); });
+    if (busy || aiThinking || !isHumanTurn()) return;
+    var at = currentAtoms();
+    if (at.forced) {
+      var froms = {};
+      at.list.forEach(function (a) { froms[a.from] = true; });
+      for (var i = 0; i < 64; i++) { var pc = G.board[i]; if (pc && froms[i] && pieceEls[pc.id]) pieceEls[pc.id].classList.add('mustjump'); }
+    }
+    var hintList = tut.hint;
+    if (live.on && live.rec && cfg.opp === 'online' && mp.active) hintList = (hintList || []).concat(live.rec.hint || []);
+    if (hintList) {
+      hintList.forEach(function (h) {
+        var hp = G.board[h.from]; if (hp && pieceEls[hp.id]) pieceEls[hp.id].classList.add('hint-from');
+        [h.from, h.to].forEach(function (s, idx) { if (idx === 0) return; var d = document.createElement('div'); d.className = 'hint-ring'; var p = pct(s); d.style.transform = 'translate(' + p.x + '%, ' + p.y + '%)'; d.innerHTML = '<i></i>'; marks.appendChild(d); });
+      });
+    }
+    if (selected >= 0) {
+      var sp = G.board[selected]; if (sp && pieceEls[sp.id]) pieceEls[sp.id].classList.add('selected');
+      at.list.forEach(function (a) {
+        if (a.from !== selected) return;
+        var d = document.createElement('div'); d.className = 'dot' + (a.cap >= 0 ? ' jump' : '');
+        var p = pct(a.to); d.style.transform = 'translate(' + p.x + '%, ' + p.y + '%)'; d.innerHTML = '<i></i>';
+        marks.appendChild(d);
+      });
+    }
+  }
+  function renderStatus() {
+    if (!$('statusMsg')) return;
+    var dot = $('turnDot'); dot.className = 'turn-dot ' + (G.turn === RED ? 'red' : 'ivory');
+    var msg = '', pill = '';
+    if (state === 'SUMMARY' && result) {
+      msg = result.draw ? 'Draw' : sideName(result.winner) + ' wins!';
+    } else if (aiThinking) {
+      msg = 'AI thinking…'; pill = '<span class="pill ai">AI</span>';
+    } else {
+      var who;
+      if (cfg.opp === 'online' && mp.active) {
+        if (mp.status === 'waiting') who = 'Waiting for friend to join…';
+        else if (mp.status === 'reconnecting') who = 'Reconnecting…';
+        else who = G.turn === mp.mySide ? 'Your turn' : 'Opponent\u2019s turn';
+      } else {
+        who = cfg.opp === 'ai' ? (G.turn === RED ? 'Your turn' : 'AI turn') : (cfg.opp === 'drill' ? (G.turn === RED ? 'Your move' : 'Opponent replies…') : sideName(G.turn) + ' to move');
+      }
+      if (chain) who = (cfg.opp === 'ai' || (cfg.opp === 'online' && G.turn === mp.mySide) ? 'Keep jumping!' : sideName(G.turn) + ': keep jumping!');
+      else if (bonus) who = '⚡ Bonus move! ' + who;
+      msg = who + ' · Turn ' + (G.turnCount + 1);
+      var at = currentAtoms();
+      if (at.forced && isHumanTurn() && !busy) pill = '<span class="pill forced">Forced Jump</span>';
+      else if (bonus) pill = '<span class="pill bonus">Double Move</span>';
+    }
+    $('statusMsg').textContent = msg;
+    $('statusPill').innerHTML = pill;
+    var r = countPieces(G, RED), w = countPieces(G, IVORY);
+    $('counts').innerHTML = '<span title="Red pieces">🔴 <b>' + r.n + '</b></span><span title="Ivory pieces">⚪ <b>' + w.n + '</b></span>';
+  }
+  function canUndo() {
+    return state === 'PLAYING' && cfg.opp === 'ai' && !busy && !aiThinking && G.turn === RED && undoStack.length > 0 &&
+      !(undoStack.length === 1 && G.turnCount === 0 && !chain && !bonus && selected === -1);
+  }
+  function updateHudButtons() {
+    var u = $('undoBtn'); u.disabled = !canUndo();
+    var hideUndo = (cfg.opp === '2p' || cfg.opp === 'online') && state === 'PLAYING'; if (hideUndo || state !== 'PLAYING') { u.classList.toggle('hidden', hideUndo); } else u.classList.remove('hidden');
+    if (state === 'START') u.classList.remove('hidden');
+    var u2 = $('undoBtn2'); if (u2) u2.disabled = !canUndo();
+    $('restartBtn').disabled = state === 'START' || (cfg.opp === 'online' && mp.active);
+  }
+  function renderAll(opts) { renderTiles(); renderPieces(opts); renderMarks(); renderStatus(); updateHudButtons(); }
+
+  // ----- FX -----
+  function fxAt(sq, cls, color) {
+    var fx = $('fx'); if (!fx) return null;
+    var d = document.createElement('div'); d.className = cls; var p = pct(sq);
+    var fr = rowOf(sq), fc = colOf(sq); if (isBoardFlipped()) { fr = 7 - fr; fc = 7 - fc; } d.style.left = (fc * 12.5) + '%'; d.style.top = (fr * 12.5) + '%';
+    if (color) d.style.setProperty('--c', color);
+    fx.appendChild(d); return d;
+  }
+  function burst(sq, color, n) {
+    var d = fxAt(sq, 'burst', color); if (!d) return;
+    d.innerHTML = '<div class="ring"></div><div class="ring r2"></div>';
+    n = n || 10;
+    for (var i = 0; i < n; i++) {
+      var s = document.createElement('i'); s.className = 'spark';
+      var ang = (Math.PI * 2 * i) / n + Math.random() * 0.4, dist = 26 + Math.random() * 22;
+      s.style.setProperty('--dx', Math.cos(ang) * dist + 'px'); s.style.setProperty('--dy', Math.sin(ang) * dist + 'px');
+      if (i % 3 === 0) s.style.background = '#fff';
+      d.appendChild(s);
+    }
+    setTimeout(function () { d.remove(); }, 800);
+  }
+  function shockRing(sq) { var d = fxAt(sq, 'shock-ring'); if (!d) return; d.innerHTML = '<i></i>'; setTimeout(function () { d.remove(); }, 650); }
+  var floatTimer = 0;
+  function floatToast(text) {
+    var wrap = $('boardWrap'); if (!wrap) return;
+    var old = wrap.querySelector('.float-toast'); if (old) old.remove();
+    var d = document.createElement('div'); d.className = 'float-toast'; d.textContent = text; d.id = 'floatToast';
+    wrap.appendChild(d); clearTimeout(floatTimer);
+    floatTimer = setTimeout(function () { if (d.parentNode) d.remove(); }, 1550);
+  }
+  var tipEl = null, tipTimer = 0;
+  function showTip(cell) {
+    var sq = +cell.dataset.sq; if (!G || !G.tiles[sq]) return hideTip();
+    hideTip();
+    var wrap = $('boardWrap'), info = CHAOS_INFO[G.tiles[sq]];
+    tipEl = document.createElement('div'); tipEl.className = 'tip'; tipEl.textContent = info.icon + ' ' + info.name + ' — ' + info.desc;
+    wrap.appendChild(tipEl);
+    var wr = wrap.getBoundingClientRect(), cr = cell.getBoundingClientRect();
+    var x = cr.left - wr.left + cr.width / 2, y = cr.top - wr.top;
+    tipEl.style.left = Math.max(60, Math.min(wr.width - 60, x)) + 'px';
+    tipEl.style.top = (y < 30 ? y + cr.height + 34 : y) + 'px';
+    clearTimeout(tipTimer); tipTimer = setTimeout(hideTip, 2200);
+  }
+  function hideTip() { if (tipEl) { tipEl.remove(); tipEl = null; } }
+  function onBoardHover(e) { var cell = e.target.closest && e.target.closest('.cell'); if (cell && e.pointerType === 'mouse') showTip(cell); }
+  var toastTimer = 0;
+  function toast(text) {
+    var t = $('toast'); t.textContent = text; t.classList.remove('hidden'); clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.classList.add('hidden'); }, 2000);
+  }
+
+  // ----- input -----
+  function isMoveTarget(sq) {
+    var at = currentAtoms();
+    if (selected >= 0 && at.list.some(function (a) { return a.from === selected && a.to === sq; })) return true;
+    if (chain) return false;
+    var pc = G.board[sq];
+    return false;
+  }
+  function onBoardClick(e) {
+    unlockAudio();
+    var cell = e.target.closest && e.target.closest('.cell'); if (!cell) return;
+    var sq = +cell.dataset.sq;
+    if (G && G.tiles[sq] && !(state === 'PLAYING' && !busy && !aiThinking && isHumanTurn() && isMoveTarget(sq))) showTip(cell); else if (!G || !G.tiles[sq]) hideTip();
+    if (state !== 'PLAYING' || busy || aiThinking || !isHumanTurn()) return;
+    var at = currentAtoms();
+    if (selected >= 0) {
+      var mv = null;
+      for (var i = 0; i < at.list.length; i++) if (at.list[i].from === selected && at.list[i].to === sq) { mv = at.list[i]; break; }
+      if (mv) { humanMove(mv); return; }
+    }
+    var pc = G.board[sq];
+    if (pc && pc.p === G.turn) {
+      var canMove = at.list.some(function (a) { return a.from === sq; });
+      if (chain && sq !== chain.pos) { sfx.deny(); return; }
+      if (!canMove) { sfx.deny(); selected = -1; renderMarks(); if (at.forced) floatToast('Forced Jump — use a glowing piece'); return; }
+      if (selected === sq && !chain) { selected = -1; renderMarks(); return; }
+      selected = sq; sfx.select(); renderMarks();
+      return;
+    }
+    if (selected >= 0 && !chain) { selected = -1; renderMarks(); }
+  }
+
+  function pushUndoSnapshot() {
+    if (cfg.opp !== 'ai') return;
+    undoStack.push(JSON.stringify({ g: G, chaosStat: S.chaosTriggered, capStat: S.captures }));
+    if (undoStack.length > 60) undoStack.shift();
+  }
+
+  function humanMove(a) {
+    if (tut.mode === 'lesson') { tut.hint = null; if (!tutCheckMove(a)) return; }
+    if (tut.mode === 'coach') tutClearCoach();
+    if (cfg.opp === 'online' && mp.active) {
+      if (!mp.ws || mp.ws.readyState !== 1 || mp.status !== 'playing') return;
+      mp.awaitingAck = true; busy = true; selected = -1; renderMarks();
+      if (live.on && vip.active) { liveCoachClear(true); liveCoachRender(); } // hide the played recommendation right away (local only)
+      mp.ws.send(JSON.stringify({ type: 'move', from: a.from, to: a.to }));
+      return;
+    }
+    executeAtom(a, false);
+  }
+
+  // Execute one atom with animation, then resolve continuation.
+  function executeAtom(a, byAI) {
+    busy = true; selected = -1; hideTip();
+    var myToken = token;
+    var moverId = G.board[a.from].id;
+    var el = pieceEls[moverId];
+    renderMarks();
+    if (el) placePiece(el, a.to);
+    var info = applyAtom(G, a);
+    later(function () {
+      if (myToken !== token) return;
+      afterAtomAnimated(a, info, byAI, moverId);
+    }, SLIDE + 10);
+  }
+
+  function afterAtomAnimated(a, info, byAI, moverId) {
+    // sounds & fx
+    if (info.captured) { sfx.jump(); burst(a.cap, '#fca5a5', 8); S.captures = (S.captures || 0) + 1; persist(); }
+    else if (info.shieldBroken) { sfx.clang(); burst(a.cap, '#67e8f9', 12); floatToast('🛡️ Shield shattered!'); }
+    else sfx.tap();
+    if (info.promoted) { sfx.crown(); burst(a.to, '#fde68a', 12); }
+    if (info.progress) turnProgress = true;
+    if (a.cap >= 0 && a.shielded) { chain = chain || { used: [] }; chain.used.push(a.cap); }
+
+    var chaosDelay = 0;
+    if (info.chaos) {
+      chaosDelay = 520;
+      S.chaosTriggered = (S.chaosTriggered || 0) + 1; persist();
+      var ch = info.chaos, col = { crown: '#fbbf24', double: '#38bdf8', shield: '#34d399', shock: '#c084fc' }[ch.type];
+      sfx.chaos(); burst(a.to, col, 14);
+      var label;
+      if (ch.type === 'double') { pendingDouble = true; label = '⚡ Double Move! Go again!'; }
+      else if (ch.effective === 'shield' && ch.type !== 'shield') { sfx.clang(); label = CHAOS_INFO[ch.type].icon + ' ' + CHAOS_INFO[ch.type].name + ' → 🛡️ Shield!'; }
+      else if (ch.type === 'shield') { sfx.clang(); label = '🛡️ Shield! Protected once'; }
+      else if (ch.type === 'crown') { sfx.crown(); label = '👑 Instant Crown!'; }
+      else {
+        label = '💥 Shockwave! Pushed ' + ch.pushed.length;
+        sfx.shock(); shockRing(a.to);
+        ch.pushed.forEach(function (m) {
+          // animate pushed piece from its old square
+          var pc = G.board[m.to]; var pel = pc && pieceEls[pc.id];
+          if (pel) { pel.classList.add('push'); placePiece(pel, m.from); void pel.offsetWidth; placePiece(pel, m.to); setTimeout(function () { pel.classList.remove('push'); }, 300); }
+        });
+        if (ch.promotedByPush) later(function () { sfx.crown(); }, 200);
+      }
+      floatToast(label);
+    }
+    renderTiles(); renderPieces({ noMove: [] });
+    later(function () { continueAfterAtom(a, info, byAI); }, chaosDelay);
+  }
+
+  function continueAfterAtom(a, info, byAI) {
+    var p = G.turn;
+    var promotedNow = info.promoted || (info.chaos && info.chaos.crowned);
+    if (a.cap >= 0 && !promotedNow) {
+      var more = atomsFor(G, p, a.to, chain ? chain.used : null);
+      if (more.forced && more.list.length) {
+        chain = { pos: a.to, used: chain ? chain.used : [] };
+        busy = false;
+        if (byAI) { renderAll(); aiContinueChain(more.list); }
+        else { selected = a.to; renderAll(); }
+        if (tut.mode === 'lesson' && !byAI) tutAfterAtom();
+        return;
+      }
+    }
+    chain = null;
+    finishMove(byAI);
+  }
+
+  function finishMove(byAI) {
+    if (pendingDouble) {
+      pendingDouble = false;
+      var atoms = legalAtoms(G, G.turn);
+      var lastTo = G.lastMove ? G.lastMove[1] : -1;
+      var same = atoms.list.filter(function (x) { return x.from === lastTo; });
+      if (atoms.list.length) {
+        bonus = { restrict: (!atoms.forced && same.length) || (atoms.forced && same.length) ? lastTo : null };
+        busy = false; selected = -1;
+        renderAll();
+        if (byAI) aiBonusMove();
+        else if (tut.mode === 'lesson') tutAfterAtom();
+        return;
+      }
+    }
+    bonus = null;
+    endTurnFlow();
+  }
+
+  function endTurnFlow() {
+    var myToken = token;
+    var res = endTurn(G, turnProgress);
+    turnProgress = false;
+    busy = false; selected = -1;
+    if (res.spawned >= 0) { sfx.spawn(); burst(res.spawned, '#fde68a', 8); }
+    renderAll();
+    if (tut.mode === 'lesson') { tutAfterTurn(res); return; }
+    if (res.winner || res.draw) { later(function () { if (myToken === token) finishGame(res); }, 450); return; }
+    if (cfg.opp === 'ai' && G.turn === IVORY) { scheduleAI(); }
+    else if (cfg.opp === 'ai' && G.turn === RED) { pushUndoSnapshot(); updateHudButtons(); }
+  }
+
+  // ----- AI driving -----
+  var aiPlan = null;
+  function scheduleAI() {
+    aiThinking = true; renderStatus(); renderMarks(); updateHudButtons();
+    var myToken = token;
+    later(function () {
+      if (myToken !== token || state !== 'PLAYING') return;
+      var t0 = performance.now();
+      var plan = chooseAI(G);
+      lastAITime = performance.now() - t0;
+      aiThinking = false;
+      if (!plan) { renderAll(); return; }
+      aiPlan = { atoms: plan.atoms.slice(), bonus: false };
+      aiStep();
+    }, 320);
+  }
+  var lastAITime = 0;
+  function aiStep() {
+    if (!aiPlan || !aiPlan.atoms.length) return;
+    var a = aiPlan.atoms.shift();
+    // re-resolve atom against current board (from/to squares are stable)
+    executeAtom(a, true);
+  }
+  function aiContinueChain() {
+    var myToken = token;
+    later(function () { if (myToken === token) aiStep(); }, 260);
+  }
+  function aiBonusMove() {
+    var myToken = token;
+    aiThinking = true; renderStatus(); updateHudButtons();
+    later(function () {
+      if (myToken !== token || state !== 'PLAYING') return;
+      aiThinking = false;
+      var plan = chooseAI(G);
+      if (bonus && bonus.restrict != null && plan) {
+        var turns = enumerateTurns(G, G.turn).filter(function (t) { return t.atoms[0].from === bonus.restrict; });
+        if (turns.length && plan.atoms[0].from !== bonus.restrict) plan = turns[Math.floor(Math.random() * turns.length)];
+      }
+      if (!plan) { bonus = null; endTurnFlow(); return; }
+      aiPlan = { atoms: plan.atoms.slice(), bonus: true };
+      aiStep();
+    }, 300);
+  }
+
+  // ----- undo -----
+  function undo() {
+    if (anyModalOpen()) return;
+    if (!canUndo()) { if (state === 'PLAYING' && cfg.opp === 'ai') toast('Undo is available on your turn'); return; }
+    token++; clearTimers();
+    // If the player has moved this turn already? snapshot is from start of player's turn. If current state equals snapshot and more than one, go back one further.
+    var snap = undoStack.pop();
+    var cur = JSON.stringify({ g: G, chaosStat: S.chaosTriggered, capStat: S.captures });
+    if (snap === cur && undoStack.length) snap = undoStack.pop();
+    var o = JSON.parse(snap);
+    G = o.g; S.chaosTriggered = o.chaosStat; S.captures = o.capStat; persist();
+    undoStack.push(snap);
+    busy = false; aiThinking = false; selected = -1; chain = null; bonus = null; pendingDouble = false; turnProgress = false; aiPlan = null;
+    pieceEls = {};
+    renderPlayShell(); renderAll({ animate: false });
+    sfx.click(); toast('Move undone');
+  }
+
+  function restart() { if (cfg.opp === 'online' && mp.active) return;
+    if (state === 'START' || state === 'PRACTICE') return;
+    if (tut.mode === 'lesson') { sfx.click(); startLesson(tut.lesson); return; }
+    sfx.click(); startMatch();
+  }
+
+  // ----- summary -----
+  function finishGame(res) {
+    state = 'SUMMARY'; busy = false; aiThinking = false;
+    var humanWon = false, draw = !!res.draw;
+    S.played = (S.played || 0) + 1;
+    var newBest = false;
+    if (!draw) {
+      if (cfg.opp === 'online' && mp.active) humanWon = res.winner === mp.mySide; else if (cfg.opp === 'ai') humanWon = res.winner === RED; else humanWon = true;
+      if (humanWon) { S.wins = (S.wins || 0) + 1; S.streak = (S.streak || 0) + 1; if (S.streak > (S.bestStreak || 0)) { S.bestStreak = S.streak; newBest = S.bestStreak > 1; } }
+      else S.streak = 0;
+    } else if (cfg.opp === 'ai' || cfg.opp === 'online') S.streak = 0;
+    persist();
+    var turns = G.turnCount;
+    var chaosTiles = G.chaos;
+    var caps = G.captures[1] + G.captures[2];
+    var title, kind, emoji;
+    if (draw) { title = 'Draw!'; kind = 'draw'; emoji = '🤝'; }
+    else if (cfg.opp === '2p') { title = sideName(res.winner) + ' Wins!'; kind = 'win'; emoji = '🏆'; }
+    else if (humanWon) { title = 'Victory!'; kind = 'win'; emoji = '🏆'; }
+    else { title = 'Defeat'; kind = 'loss'; emoji = '💥'; }
+    result = { winner: res.winner, draw: draw, humanWon: humanWon };
+    lastSummary = { rules: cfg.rules, opp: cfg.opp, diff: cfg.diff, winner: res.winner, draw: draw, humanWon: humanWon, turns: turns, chaos: chaosTiles, captures: caps };
+    var share = shareText(lastSummary);
+    summaryMountedAt = performance.now();
+    main.innerHTML =
+      '<section class="card summary" aria-labelledby="sumH" id="summaryCard">' +
+        '<div class="big" aria-hidden="true">' + emoji + '</div>' +
+        (newBest ? '<span class="new-best">🔥 New best streak: ' + S.bestStreak + '</span>' : '') +
+        '<h2 id="sumH" class="' + kind + '">' + title + '</h2>' +
+        '<p class="reason">' + res.reason + ' · ' + (cfg.rules === 'chaos' ? 'Chaos Edition' : 'Classic') + ' · ' + (cfg.opp === 'online' ? 'Online (' + (mp.isPublic ? 'Quick Match' : 'Room ' + mp.code) + ')' : (cfg.opp === 'ai' ? 'vs AI (' + cap(cfg.diff) + ')' : '2P Pass &amp; Play')) + '</p>' +
+        '<div class="sum-stats">' +
+          '<div class="stat"><b>' + turns + '</b><small>Turns</small></div>' +
+          '<div class="stat"><b>' + caps + '</b><small>Captures</small></div>' +
+          '<div class="stat"><b>' + (cfg.rules === 'chaos' ? chaosTiles : (S.streak || 0)) + '</b><small>' + (cfg.rules === 'chaos' ? 'Chaos Tiles' : 'Streak') + '</small></div>' +
+        '</div>' +
+        '<div class="share-box" id="sharePreview" aria-label="Share card preview"></div>' +
+        '<button class="btn primary wide" id="copyBtn" type="button" style="width:100%">📋 Copy Share Card</button>' +
+        '<div class="sum-actions">' +
+          '<button class="btn" id="rematchBtn" type="button">⟳ Rematch</button>' +
+          '<button class="btn" id="changeBtn" type="button">⌂ Change Mode</button>' +
+        '</div>' +
+        '<div class="sum-foot">' +
+          '<button class="btn ad" id="adBtnSum" type="button">▶ Watch Ad · 30m Ad-Free (Demo)</button>' +
+          '<button class="linkish" id="bugLinkSum" type="button">Report Bug / Suggest Fix</button>' +
+        '</div>' +
+      '</section>';
+    $('sharePreview').textContent = share;
+    function guard(fn) { return function (e) { if (performance.now() - summaryMountedAt < 500) { if (e) e.preventDefault(); return; } fn(e); }; }
+    $('copyBtn').addEventListener('click', guard(copyShare));
+    $('rematchBtn').addEventListener('click', guard(function () {
+      unlockAudio();
+      if (cfg.opp === 'online' && mp.active) {
+        if (mp.ws && mp.ws.readyState === 1) {
+          mp.ws.send(JSON.stringify({ type: 'rematch_request' }));
+          mp.rematchVotes[mp.mySide] = true;
+          mpUpdateRematchBtn();
+        }
+        return;
+      }
+      startMatch();
+    }));
+    $('changeBtn').addEventListener('click', guard(function () { sfx.click(); if (mp.active) mpDisconnect(true); if (tut.mode === 'coach') { tutExit(); renderPracticeHub(); return; } renderStart(); }));
+    if (cfg.opp === 'online' && mp.active) mpUpdateRematchBtn();
+    $('adBtnSum').addEventListener('click', guard(function () { unlockAudio(); requestAdFree(); }));
+    $('bugLinkSum').addEventListener('click', guard(function () { openBug(); }));
+    if (draw) sfx.draw(); else if (kind === 'loss') sfx.lose(); else sfx.win();
+    updateHudButtons();
+    callHook('onGameOver', Object.assign({}, lastSummary, { share: share }));
+  }
+  function shareDomain() {
+    var h = (location.hostname || '').toLowerCase();
+    if (h.indexOf('boringworksite.com') >= 0) return 'boringworksite.com';
+    return 'boringmathsite.com';
+  }
+  function shareText(s) {
+    if (!s) return '';
+    var chaosPart = s.rules === 'chaos' ? ' · ' + s.chaos + ' Chaos Tile' + (s.chaos === 1 ? '' : 's') : '';
+    var title = s.rules === 'chaos' ? '♟️ Checkers: Chaos Edition' : '♟️ Checkers (Classic)';
+    var outcome;
+    if (s.opp === 'online') outcome = (s.draw ? 'Draw' : (s.winner === mp.mySide ? 'Won' : 'Lost')) + ' (Online)';
+    else if (s.opp === '2p') outcome = (s.draw ? 'Draw' : sideName(s.winner) + ' Won') + ' (2P)';
+    else outcome = (s.draw ? 'Draw' : s.humanWon ? 'Won' : 'Loss') + ' vs AI (' + cap(s.diff) + ')';
+    return title + ' — ' + outcome + ' in ' + s.turns + ' turn' + (s.turns === 1 ? '' : 's') + chaosPart + ' · ' + shareDomain();
+  }
+  function copyShare() {
+    var text = shareText(lastSummary), btn = $('copyBtn');
+    function ok() { if (btn) { btn.textContent = '✅ Copied!'; setTimeout(function () { var b = $('copyBtn'); if (b) b.textContent = '📋 Copy Share Card'; }, 1800); } toast('Share card copied!'); }
+    function fallback() {
+      var done = false;
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.top = '0';
+        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+        done = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e) { done = false; }
+      if (done) ok(); else toast('Copy failed — select the card text to copy.');
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) navigator.clipboard.writeText(text).then(ok, fallback);
+    else fallback();
+  }
+
+  // ----- Modals -----
+  var openModalId = null, bugReturnFocus = null, bugThanksTimer = 0;
+  function anyModalOpen() { return !!openModalId; }
+  function openModal(id) {
+    openModalId = id; $(id).classList.remove('hidden');
+  }
+  function closeModal(id) {
+    $(id).classList.add('hidden'); if (openModalId === id) openModalId = null;
+    if (bugReturnFocus && bugReturnFocus.focus) { try { bugReturnFocus.focus({ preventScroll: true }); } catch (e) {} }
+    bugReturnFocus = null;
+  }
+  function closeAnyModal() {
+    if (openModalId === 'adModal') return; // ad demo runs to completion
+    if (openModalId) { clearTimeout(bugThanksTimer); closeModal(openModalId); }
+  }
+  function currentMode() { return (cfg.rules === 'chaos' ? 'chaos' : 'classic') + '-' + (cfg.opp === 'online' ? 'online' : (cfg.opp === 'ai' ? 'ai-' + cfg.diff : '2p')); }
+  function openBug() {
+    clearTimeout(bugThanksTimer);
+    bugReturnFocus = document.activeElement;
+    $('bugFormWrap').classList.remove('hidden'); $('bugThanks').classList.add('hidden');
+    $('bugNote').value = ''; $('bugError').classList.add('hidden'); $('bugNote').classList.remove('invalid');
+    $('bugMeta').textContent = 'Auto-captured: checkers-chaos v' + VERSION + ' · ' + window.innerWidth + '×' + window.innerHeight + ' · ' + currentMode() + ' · turn ' + (G ? G.turnCount : 0);
+    openModal('bugModal');
+    setTimeout(function () { try { $('bugNote').focus({ preventScroll: true }); } catch (e) {} }, 30);
+  }
+  function closeBug() { clearTimeout(bugThanksTimer); closeModal('bugModal'); }
+  function bugQueue() { var q = store.get(BUG_KEY, []); return Array.isArray(q) ? q : []; }
+  function submitBug() {
+    var ta = $('bugNote'), note = (ta.value || '').trim();
+    if (!note) {
+      $('bugError').classList.remove('hidden'); ta.classList.add('invalid');
+      try { ta.focus({ preventScroll: true }); } catch (e) {}
+      return;
+    }
+    $('bugError').classList.add('hidden'); ta.classList.remove('invalid');
+    var payload = {
+      gameId: GAME_ID, version: VERSION,
+      viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 },
+      mode: currentMode(), turns: G ? G.turnCount : 0, captures: G ? G.captures[1] + G.captures[2] : 0,
+      timestamp: new Date().toISOString(), note: note
+    };
+    var q = bugQueue(); q.push(payload); store.set(BUG_KEY, q);
+    console.info('[BoringHub:BugReport]', payload);
+    var ep = window.BoringHubHooks && window.BoringHubHooks.bugReportEndpoint;
+    if (ep && window.fetch) { try { fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(function () {}); } catch (e) {} }
+    callHook('onBugReport', payload);
+    sfx.click();
+    $('bugFormWrap').classList.add('hidden'); $('bugThanks').classList.remove('hidden');
+    try { $('bugThanksClose').focus({ preventScroll: true }); } catch (e) {}
+    bugThanksTimer = setTimeout(closeBug, 2200);
+  }
+  $('bugBtn').addEventListener('click', function () { unlockAudio(); openBug(); });
+  $('bugClose').addEventListener('click', closeBug);
+  $('bugThanksClose').addEventListener('click', closeBug);
+  $('bugSubmit').addEventListener('click', submitBug);
+  $('bugNote').addEventListener('input', function () { if (this.value.trim()) { $('bugError').classList.add('hidden'); this.classList.remove('invalid'); } });
+  $('bugNote').addEventListener('keydown', function (e) { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitBug(); } });
+  $('bugModal').addEventListener('pointerdown', function (e) { if (e.target === this) closeBug(); });
+
+  // ----- Ads demo -----
+  var adFreeUntil = Number(S.adFreeUntil) || 0;
+  var adTimer = 0, adRunning = false;
+  function hubPass() { return !!(window.BoringHubHooks && window.BoringHubHooks.isHubPass); }
+  function isAdFree() { return Date.now() < adFreeUntil || hubPass(); }
+  function updateAdBadge() {
+    var b = $('adBadge');
+    if (hubPass()) { b.textContent = '★ Hub Pass'; b.classList.remove('hidden'); return; }
+    var left = adFreeUntil - Date.now();
+    if (left > 0) { var s = Math.ceil(left / 1000); var m = Math.floor(s / 60), ss = s % 60; b.textContent = 'Ad-Free: ' + m + ':' + (ss < 10 ? '0' : '') + ss; b.classList.remove('hidden'); }
+    else b.classList.add('hidden');
+  }
+  setInterval(updateAdBadge, 500);
+  function grantAdFree() {
+    adFreeUntil = Date.now() + 30 * 60 * 1000;
+    S.adFreeUntil = adFreeUntil; persist();
+    updateAdBadge(); sfx.crown();
+    toast('Ad-Free unlocked for 30 minutes (demo)');
+  }
+  function requestAdFree() {
+    if (adRunning) return;
+    if (isAdFree()) { toast(hubPass() ? 'Hub Pass: already ad-free' : 'Ad-Free is already active'); return; }
+    var res = null;
+    try { if (window.BoringHubHooks && typeof window.BoringHubHooks.onRewardedAdRequest === 'function') res = window.BoringHubHooks.onRewardedAdRequest('ad-free-30'); } catch (e) { res = null; }
+    if (res && typeof res.then === 'function') { res.then(function (ok) { if (ok !== false) grantAdFree(); }, function () {}); return; }
+    adRunning = true;
+    openModal('adModal');
+    var fill = $('adFill'); fill.style.animation = 'none'; void fill.offsetWidth; fill.style.animation = '';
+    var left = 2; $('adCount').textContent = left;
+    clearInterval(adTimer);
+    adTimer = setInterval(function () {
+      left--; $('adCount').textContent = Math.max(0, left);
+      if (left <= 0) { clearInterval(adTimer); adRunning = false; closeModal('adModal'); grantAdFree(); }
+    }, 1000);
+  }
+
+  // ----- Keyboard -----
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (anyModalOpen()) { e.preventDefault(); closeAnyModal(); } return; }
+    if (anyModalOpen()) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key;
+    if (k === 'm' || k === 'M') { e.preventDefault(); toggleMute(); return; }
+    if (k === 'r' || k === 'R') { if (state !== 'START') { e.preventDefault(); restart(); } return; }
+    if (k === 'z' || k === 'Z') { if (state === 'PLAYING') { e.preventDefault(); undo(); } return; }
+  });
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+  $('muteBtn').addEventListener('click', function () { unlockAudio(); toggleMute(); });
+  $('undoBtn').addEventListener('click', function () { unlockAudio(); undo(); });
+  $('restartBtn').addEventListener('click', function () { unlockAudio(); restart(); });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+  window.addEventListener('resize', hideTip);
+
+
+  // ---------------- Practice / Tutorial & Strategy Coach (v1.2.0) ----------------
+  var TUT_KEY = 'checkersChaos_tutorialDone';
+  var tut = { mode: null, lesson: -1, step: 0, done: false, hint: null, msg: '', msgKind: '', wrongFrom: -1, coach: null };
+  function alg(s) { return key(8 - (+s[1]), FILES.indexOf(s[0])); }
+  var LESSONS = [
+    { id: 'center', title: 'Control the Center', rules: 'classic',
+      goal: 'Move a checker into the center square d4. Central pieces attack in both directions.',
+      hint: 'Move c3 or e3 diagonally into d4, the middle of the board.',
+      wrong: 'That move heads for the edge, where pieces have fewer diagonals. Claim the center square d4 instead.',
+      why: 'A central piece can move left or right, so it has twice the mobility of an edge piece. Central control also splits the opponent\u2019s forces and supports attacks on both wings.',
+      setup: null,
+      steps: [{ who: 'p', ok: [['c3', 'd4'], ['e3', 'd4']] }] },
+    { id: 'backrow', title: 'Guard the Back Row', rules: 'classic',
+      goal: 'Advance a front checker (e3 or g3) and keep your back-row "king blockers" at home.',
+      hint: 'Push e3 to d4 (or f4). Leave a1, c1, e1 and g1 where they are.',
+      wrong: 'That moves a back-row king blocker. Once your home row is empty, enemy checkers can slip through and crown. Advance a front checker instead.',
+      why: 'Back-row pieces are your king blockers: they occupy the squares where enemy men become kings. Keeping two or three anchored early stops easy promotions and keeps your position solid.',
+      setup: { pieces: [['a1', 1], ['c1', 1], ['e1', 1], ['g1', 1], ['e3', 1], ['g3', 1], ['b8', 2], ['d8', 2], ['f6', 2], ['h6', 2]] },
+      steps: [{ who: 'p', ok: [['e3', 'd4'], ['e3', 'f4'], ['g3', 'f4'], ['g3', 'h4']] }] },
+    { id: 'shot', title: 'The 2-for-1 Shot (Forced Jump Trap)', rules: 'classic',
+      goal: 'Offer the b2 checker as bait so Ivory is forced to jump \u2014 then strike with a double jump!',
+      hint: 'Step 1: play b2\u2013c3, placing your checker right in front of Ivory\u2019s b4.',
+      wrong: 'Not the bait. Move b2 to c3 so Ivory\u2019s b4 must jump it \u2014 that jump lands Ivory right where your c1 checker can strike.',
+      why: 'Because jumps are mandatory, a well-placed sacrifice forces the opponent to land exactly where you want. You give one checker and take two \u2014 the classic 2-for-1 shot.',
+      setup: { pieces: [['b2', 1], ['c1', 1], ['b4', 2], ['f4', 2]] },
+      steps: [
+        { who: 'p', ok: [['b2', 'c3']], wrong: 'Not the bait. Move b2 to c3 so Ivory\u2019s b4 must jump it \u2014 that jump lands Ivory right where your c1 checker can strike.' },
+        { who: 'o', mv: ['b4', 'd2'] },
+        { who: 'p', ok: [['c1', 'e3']], hint: 'Now jump! c1 jumps over the Ivory checker on d2 and lands on e3.', wrong: 'Keep jumping with c1 \u2014 jumps are mandatory.' },
+        { who: 'p', ok: [['e3', 'g5']], hint: 'Continue the chain: e3 jumps over f4 to g5.', wrong: 'Finish the double jump: e3 jumps over f4 to g5.' }
+      ] },
+    { id: 'sidewall', title: 'The Side-Wall Trap', rules: 'classic',
+      goal: 'Advance safely along the side wall to trap Ivory\u2019s edge checker on a5.',
+      hint: 'Slide b2 along the wall to a3. It blocks a5\u2019s only exit, and c3 covers the landing square behind.',
+      wrong: 'That leaves the edge open. Advance b2 to a3 along the side wall \u2014 edge squares are safe because nothing can jump in from outside the board.',
+      why: 'Pieces on the side wall cannot be jumped from the outside, so advancing along the edge is safe. Here it seals every exit for the a5 checker, and Ivory loses with no legal moves.',
+      setup: { pieces: [['b4', 1], ['c3', 1], ['b2', 1], ['a5', 2]] },
+      steps: [{ who: 'p', ok: [['b2', 'a3']] }] },
+    { id: 'box', title: 'King Endgame: The Box', rules: 'classic',
+      goal: 'Use your two kings to box the lone Ivory king into the a1 corner.',
+      hint: 'Move the d4 king to c3 \u2014 the square directly opposite the corner. This "opposition" seals every exit.',
+      wrong: 'That lets the corner king escape or keeps it alive. Put your d4 king on c3 to take the opposition and close the box.',
+      why: 'With two kings you can shrink the lone king\u2019s space. Taking the opposition (facing it with one square between) on c3 covers b2 and removes every escape, so Ivory has no legal move and loses.',
+      setup: { pieces: [['d4', 1, true], ['b2', 1, true], ['a1', 2, true]] },
+      steps: [{ who: 'p', ok: [['d4', 'c3']] }] },
+    { id: 'chaos', title: 'Chaos Mastery: Power-Up Combo', rules: 'chaos',
+      goal: 'Land on the \u26a1 Double Move tile on d4, then use the bonus move to break through with a double capture!',
+      hint: 'Play e3\u2013d4 onto the \u26a1 Double Move tile.',
+      wrong: 'That skips the power-up. Move e3 to d4 to grab the \u26a1 Double Move and earn a bonus move.',
+      why: 'A \u26a1 Double Move gives the same turn a second move. Grabbing it first lets you crash through the defensive line with a double capture and crown on h8 \u2014 timing power-ups wins Chaos games.',
+      setup: { pieces: [['e3', 1], ['e5', 2], ['g7', 2]], tiles: { d4: 'double' } },
+      steps: [
+        { who: 'p', ok: [['e3', 'd4']], wrong: 'That skips the power-up. Move e3 to d4 to grab the \u26a1 Double Move and earn a bonus move.' },
+        { who: 'p', ok: [['d4', 'f6']], hint: 'Bonus move! Jump d4 over e5 to f6.', wrong: 'Use the bonus move to jump: d4 over e5 to f6.' },
+        { who: 'p', ok: [['f6', 'h8']], hint: 'Keep jumping: f6 over g7 to h8, and crown!', wrong: 'Finish the double capture: f6 jumps over g7 to h8.' }
+      ] }
+  ];
+  function tutDoneMap() { var d = store.get(TUT_KEY, {}); return (d && typeof d === 'object' && !Array.isArray(d)) ? d : {}; }
+  function tutDoneCount() { var d = tutDoneMap(); return LESSONS.filter(function (l) { return !!d[l.id]; }).length; }
+  function tutMarkDone(id) { var d = tutDoneMap(); d[id] = true; store.set(TUT_KEY, d); }
+  function tutExit() { voiceCancel(); tut.mode = null; tut.lesson = -1; tut.step = 0; tut.done = false; tut.hint = null; tut.msg = ''; tut.coach = null; token++; clearTimers(); }
+  function tutCur() { return LESSONS[tut.lesson]; }
+
+  function renderPracticeHub() {
+    tutExit(); state = 'PRACTICE'; cfg.opp = cfg.opp === 'online' && mp.active ? cfg.opp : cfg.opp;
+    $('brandSub').textContent = 'Strategy Practice';
+    var d = tutDoneMap(), n = tutDoneCount();
+    main.innerHTML =
+      '<section class="card" aria-labelledby="phH" id="practiceHub">' +
+        '<div class="ph-head"><h1 id="phH">🎓 <span>Strategy</span> Practice</h1><span class="ph-prog" id="tutProgress">' + n + '/6 Mastered</span></div>' +
+        '<p class="sub" style="text-align:left">Play each lesson on the live board. Tap Hint if you get stuck.</p>' +
+        '<div class="lesson-list">' +
+          LESSONS.map(function (l, i) {
+            var done = !!d[l.id];
+            return '<button type="button" class="lesson-item' + (done ? ' done' : '') + '" data-lesson="' + i + '" aria-label="Lesson ' + (i + 1) + ': ' + l.title + (done ? ' (mastered)' : '') + '">' +
+              '<span class="ln" aria-hidden="true">' + (done ? '✓' : (i + 1)) + '</span>' +
+              '<span class="lt"><b>Lesson ' + (i + 1) + ': ' + l.title + '</b><small>' + (l.rules === 'chaos' ? 'Chaos Edition · ' : '') + (done ? 'Mastered ✓' : 'Tap to start') + '</small></span>' +
+              '<span class="go" aria-hidden="true">›</span></button>';
+          }).join('') +
+        '</div>' +
+        '<button type="button" class="btn primary coach-match-btn" id="coachMatchBtn">🧠 Coached Practice Match (vs AI)</button>' +
+        '<div class="start-actions" style="margin-top:8px"><button type="button" class="btn" id="phBackBtn" style="width:100%">⌂ Back to Menu</button></div>' +
+      '</section>';
+    Array.prototype.forEach.call(main.querySelectorAll('[data-lesson]'), function (b) {
+      b.addEventListener('click', function () { unlockAudio(); startLesson(+b.getAttribute('data-lesson')); });
+    });
+    $('coachMatchBtn').addEventListener('click', function () { unlockAudio(); startCoachedMatch(); });
+    $('phBackBtn').addEventListener('click', function () { sfx.click(); renderStart(); });
+    updateHudButtons();
+  }
+
+  function tutBuildState(L) {
+    var g = newGame(L.rules, 'drill', 'normal');
+    if (L.setup) {
+      var b = new Array(64).fill(null), id = 1;
+      L.setup.pieces.forEach(function (p) { b[alg(p[0])] = { id: id++, p: p[1], k: !!p[2], s: false }; });
+      g.board = b; g.nextId = id; g.tiles = {};
+      if (L.setup.tiles) Object.keys(L.setup.tiles).forEach(function (s) { g.tiles[alg(s)] = L.setup.tiles[s]; });
+    }
+    g.turn = RED; g.turnCount = L.rules === 'chaos' ? 1 : 0; g.opp = 'drill';
+    return g;
+  }
+  function startLesson(i) {
+    token++; clearTimers();
+    tut.mode = 'lesson'; tut.lesson = i; tut.step = 0; tut.done = false; tut.hint = null; tut.msg = ''; tut.msgKind = '';
+    var L = LESSONS[i];
+    cfg = { rules: L.rules, opp: 'drill', diff: cfg.diff };
+    G = tutBuildState(L);
+    state = 'PLAYING'; busy = false; aiThinking = false; selected = -1; chain = null; bonus = null; undoStack = [];
+    turnProgress = false; pendingDouble = false; result = null; lastSummary = null;
+    renderPlayShell(); pieceEls = {}; renderAll({ animate: false });
+    sfx.tap();
+    voiceSay('Lesson ' + (i + 1) + '. ' + L.title + '. ' + L.goal);
+  }
+  function startCoachedMatch() {
+    tut.mode = 'coach'; tut.coach = null; tut.hint = null;
+    var keepRules = cfg.rules;
+    cfg = { rules: keepRules, opp: 'ai', diff: 'normal' };
+    startMatch();
+  }
+
+  function tutStepOk(st, a) { return st.ok.some(function (m) { return alg(m[0]) === a.from && alg(m[1]) === a.to; }); }
+  function tutCheckMove(a) {
+    var L = tutCur(); if (!L) return true;
+    if (tut.done) return false;
+    var st = L.steps[tut.step];
+    if (!st || st.who !== 'p') return false;
+    if (tutStepOk(st, a)) { tut.msg = ''; tut.msgKind = ''; return true; }
+    sfx.deny();
+    tut.msg = st.wrong || L.wrong; tut.msgKind = 'bad'; tut.hint = null;
+    selected = -1; renderMarks(); renderCoachBanner();
+    voiceSay(tut.msg);
+    return false;
+  }
+  function tutAfterAtom() {
+    // mid-turn continuation (chain or bonus): advance expected step if current player step matched
+    var L = tutCur(); if (!L || tut.done) return;
+    var st = L.steps[tut.step];
+    if (st && st.who === 'p') { tut.step++; tut.hint = null; renderCoachBanner(); }
+  }
+  function tutAfterTurn(res) {
+    var L = tutCur(); if (!L) return;
+    var st = L.steps[tut.step];
+    if (st) tut.step++;
+    tut.hint = null;
+    if (tut.step >= L.steps.length) { tutComplete(); return; }
+    var nx = L.steps[tut.step];
+    if (nx.who === 'o') { tutPlayOpponent(nx); return; }
+    renderCoachBanner();
+  }
+  function tutPlayOpponent(st) {
+    busy = true; aiThinking = true; renderAll();
+    var myToken = token;
+    later(function () {
+      if (myToken !== token || tut.mode !== 'lesson') return;
+      aiThinking = false;
+      var from = alg(st.mv[0]), to = alg(st.mv[1]);
+      var la = legalAtoms(G, G.turn).list;
+      var a = la.filter(function (x) { return x.from === from && x.to === to; })[0];
+      if (!a) { busy = false; renderAll(); return; }
+      tut.oppStep = true;
+      executeAtom(a, true);
+    }, 520);
+  }
+  // When the scripted opponent finishes its turn, advance step.
+  function tutComplete() {
+    var L = tutCur(); tut.done = true; busy = false; selected = -1;
+    tutMarkDone(L.id);
+    state = 'PLAYING';
+    renderAll({ animate: false });
+    sfx.win(); burst(G.lastMove ? G.lastMove[1] : 27, '#fde68a', 16);
+    renderCoachBanner();
+    voiceSay('Lesson complete! Why this wins: ' + L.why);
+  }
+  function tutHint() {
+    var L = tutCur(); if (!L || tut.done) return;
+    var st = L.steps[tut.step]; if (!st || st.who !== 'p') return;
+    tut.hint = st.ok.map(function (m) { return { from: alg(m[0]), to: alg(m[1]) }; });
+    tut.msg = '💡 ' + (st.hint || L.hint); tut.msgKind = 'hint';
+    sfx.select(); renderMarks(); renderCoachBanner();
+    voiceSay('Hint. ' + (st.hint || L.hint));
+  }
+  function renderCoachBanner() {
+    var el = $('coachBanner'); var L = tutCur(); if (!el || !L) return;
+    var n = tutDoneCount();
+    var st = L.steps[tut.step];
+    var goal = L.goal;
+    if (!tut.done && tut.step > 0 && st && st.who === 'p' && st.hint) goal = st.hint;
+    var html = '<div class="c-top"><span class="c-lesson" id="coachLessonNo">Lesson ' + (tut.lesson + 1) + '/6</span><span class="c-title">' + L.title + '</span><span class="ph-prog" style="margin-left:auto">' + n + '/6 Mastered</span></div>';
+    if (tut.done) {
+      html += '<div class="c-msg good" id="coachMsg">🎉 Lesson complete! <b>Why this wins:</b> ' + L.why + '</div>';
+    } else {
+      html += '<div class="c-goal" id="coachGoal">' + goal + '</div>';
+      if (tut.msg) html += '<div class="c-msg ' + tut.msgKind + '" id="coachMsg">' + tut.msg + '</div>';
+    }
+    html += '<div class="c-btns">';
+    if (!tut.done) html += '<button type="button" class="btn small" id="hintBtn">💡 Hint</button>';
+    html += '<button type="button" class="btn small" id="retryBtn">↻ Retry</button>';
+    if (tut.done) html += '<button type="button" class="btn small primary" id="nextLessonBtn">' + (tut.lesson < LESSONS.length - 1 ? 'Next Lesson ›' : '🎓 All Lessons') + '</button>';
+    html += '<button type="button" class="btn small" id="lessonListBtn">☰ Lessons</button></div>';
+    html += voiceControlsHtml();
+    el.innerHTML = html;
+    el.dataset.done = tut.done ? 'true' : 'false';
+    if ($('hintBtn')) $('hintBtn').addEventListener('click', function () { unlockAudio(); tutHint(); });
+    $('retryBtn').addEventListener('click', function () { unlockAudio(); startLesson(tut.lesson); });
+    if ($('nextLessonBtn')) $('nextLessonBtn').addEventListener('click', function () { unlockAudio(); if (tut.lesson < LESSONS.length - 1) startLesson(tut.lesson + 1); else renderPracticeHub(); });
+    $('lessonListBtn').addEventListener('click', function () { sfx.click(); renderPracticeHub(); });
+    bindVoiceControls(el);
+  }
+
+  // ----- Coached Practice: Ask Coach -----
+  function tutClearCoach() {
+    tut.coach = null; tut.hint = null; voiceCancel();
+    var t = $('coachTip');
+    if (t) { t.innerHTML = '<div class="c-top"><span class="c-lesson">🧠 Coached Practice</span><span class="c-goal" id="coachIdle">Tap 🧠 Ask Coach for a recommended move and the reason behind it.</span></div>' + voiceControlsHtml(); bindVoiceControls(t); }
+  }
+  function coachReason(plan) {
+    var atoms = plan.atoms, g = G, caps = 0, tile = null, promotes = false, fromBack = false, gg = cloneState(g);
+    var first = atoms[0];
+    var pc0 = g.board[first.from];
+    if (pc0 && ((pc0.p === RED && rowOf(first.from) === 7))) fromBack = true;
+    atoms.forEach(function (a) { var inf = applyAtom(gg, a); if (inf.captured) caps++; if (inf.promoted || (inf.chaos && inf.chaos.crowned)) promotes = true; if (inf.chaos) tile = inf.chaos.type; });
+    if (plan.bonus) plan.bonus.forEach(function (a) { var inf = applyAtom(gg, a); if (inf.captured) caps++; if (inf.promoted) promotes = true; });
+    var to = atoms[atoms.length - 1].to, c = colOf(to), r = rowOf(to);
+    if (caps >= 2) return 'Forced multi-jump capture \u2014 you win ' + caps + ' pieces in one turn.';
+    if (tile === 'double') return 'Grabs the \u26a1 Double Move Chaos tile for a bonus move' + (caps ? ' and a capture.' : '.');
+    if (tile === 'shock') return 'Grabs the 💥 Shockwave Chaos tile to push enemy pieces out of position.';
+    if (tile === 'crown') return 'Grabs the 👑 Instant Crown Chaos tile to promote early.';
+    if (tile === 'shield') return 'Grabs the 🛡️ Shield Chaos tile so this piece survives one capture.';
+    if (caps === 1) return 'Captures an enemy checker \u2014 take material when it is safe.';
+    if (promotes) return 'Sets up a king promotion by reaching the far row.';
+    var after = legalAtoms(gg, IVORY);
+    if (after.forced) return 'Forces the opponent into a mandatory jump that you can punish.';
+    if (fromBack && G.turnCount > 2) return 'Develops a back-row piece only when it is safe \u2014 watch your king blockers.';
+    var backHome = 0; for (var i = 56; i < 64; i++) { var x = gg.board[i]; if (x && x.p === RED) backHome++; }
+    if (!fromBack && backHome >= 3 && G.turnCount < 14) return 'Advances while keeping your back-row king blockers intact.';
+    if (c >= 2 && c <= 5 && r >= 2 && r <= 5) return 'Controls the center squares, giving this piece more diagonals and splitting the opponent.';
+    if (c === 0 || c === 7) return 'Moves to the side wall, where the piece cannot be jumped from the edge.';
+    return 'Improves your position: keeps pieces supported and limits the opponent\u2019s replies.';
+  }
+  function askCoach() {
+    if (tut.mode !== 'coach' || state !== 'PLAYING' || busy || aiThinking || G.turn !== RED) { toast(aiThinking ? 'Wait for the AI to finish' : 'Coach is available on your turn'); return; }
+    var gc = cloneState(G); gc.diff = 'hard'; gc.turn = RED;
+    var t0 = performance.now();
+    var plan = chooseAI(gc);
+    if (!plan) return;
+    // Respect in-progress chain/bonus restrictions
+    var avail = currentAtoms();
+    if ((chain || bonus) && !avail.list.some(function (a) { return a.from === plan.atoms[0].from && a.to === plan.atoms[0].to; })) {
+      plan = { atoms: [avail.list[0]], bonus: null };
+    }
+    var reason = coachReason({ atoms: plan.atoms, bonus: plan.bonus });
+    tut.coach = { from: plan.atoms[0].from, to: plan.atoms[0].to, reason: reason, ms: Math.round(performance.now() - t0) };
+    tut.hint = plan.atoms.map(function (a) { return { from: a.from, to: a.to }; });
+    if (chain) tut.hint = [{ from: plan.atoms[0].from, to: plan.atoms[0].to }];
+    sfx.select(); renderMarks();
+    var t = $('coachTip');
+    if (t) {
+      t.classList.remove('hidden');
+      t.innerHTML = '<div class="c-top"><span class="c-lesson">🧠 Coach recommends</span><span class="c-title" id="coachMove">' + sqName(plan.atoms[0].from) + ' → ' + sqName(plan.atoms[0].to) + (plan.atoms.length > 1 ? ' (keep jumping)' : '') + '</span></div>' +
+        '<div class="c-msg hint" id="coachReason">' + reason + '</div>' + voiceControlsHtml();
+      bindVoiceControls(t);
+    }
+    voiceSay('Coach recommends ' + sqName(plan.atoms[0].from) + ' to ' + sqName(plan.atoms[0].to) + (plan.atoms.length > 1 ? ', keep jumping' : '') + '. ' + reason);
+  }
+
+
+  // ---------------- Voice Coach (v1.2.1) ----------------
+  var VOICE_KEY = 'checkersChaos_voiceMuted';
+  var voice = { muted: store.get(VOICE_KEY, false) === true, last: '', voiceObj: null };
+  function voiceSupported() {
+    try { return typeof window !== 'undefined' && 'speechSynthesis' in window && !!window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function'; } catch (e) { return false; }
+  }
+  function voiceCancel() { try { if (voiceSupported()) window.speechSynthesis.cancel(); } catch (e) {} }
+  function voiceSilenced() { return voice.muted || !!S.muted; }
+  function voicePick() {
+    try {
+      var list = window.speechSynthesis.getVoices() || [];
+      if (!list.length) return null;
+      var en = list.filter(function (v) { return /^en(-|_|$)/i.test(v.lang || ''); });
+      var us = en.filter(function (v) { return /^en(-|_)US/i.test(v.lang || ''); });
+      var pool = us.length ? us : en;
+      if (!pool.length) return null;
+      var pref = pool.filter(function (v) { return /natural|neural|google|samantha|aria|jenny|guy/i.test(v.name || ''); });
+      return pref[0] || pool.filter(function (v) { return v.default; })[0] || pool[0];
+    } catch (e) { return null; }
+  }
+  function voiceClean(text) {
+    var s = String(text == null ? '' : text);
+    s = s.replace(/<[^>]*>/g, ' ');
+    s = s.replace(/\u26a1\s*Double Move/g, 'Double Move').replace(/\ud83d\udca5\s*Shockwave/g, 'Shockwave')
+         .replace(/\ud83d\udc51\s*Instant Crown/g, 'Instant Crown').replace(/\ud83d\udee1\ufe0f?\s*Shield/g, 'Shield');
+    s = s.replace(/\s*(?:\u2192|\u279c|\u27a1\ufe0f?|->)\s*/g, ' to ');
+    s = s.replace(/\s*\u2014\s*/g, ', ').replace(/\s*\u2013\s*/g, ' to ');
+    s = s.replace(/\b([a-h][1-8])\s*[-\u2011]\s*([a-h][1-8])\b/g, '$1 to $2');
+    s = s.replace(/\b([a-h][1-8])\s*\u00d7\s*([a-h][1-8])\b/g, '$1 captures to $2');
+    s = s.replace(/[\u2190-\u21ff\u2300-\u27bf\u2b00-\u2bff\ufe0f\u200d]|[\ud800-\udbff][\udc00-\udfff]/g, ' ');
+    s = s.replace(/\s+/g, ' ').replace(/\s+([,.!?:;])/g, '$1').trim();
+    return s;
+  }
+  function voiceSay(text, remember) {
+    var clean = voiceClean(text);
+    if (remember !== false) voice.last = clean;
+    voiceCancel();
+    if (!clean || voiceSilenced() || !voiceSupported()) return false;
+    try {
+      var u = new window.SpeechSynthesisUtterance(clean);
+      var v = voicePick(); if (v) { u.voice = v; u.lang = v.lang; } else u.lang = 'en-US';
+      u.rate = 1.0; u.pitch = 1.0; u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+      return true;
+    } catch (e) { return false; }
+  }
+  function voiceReplay() { if (voice.last) voiceSay(voice.last, false); }
+  function voiceToggle() {
+    voice.muted = !voice.muted; store.set(VOICE_KEY, voice.muted);
+    if (voice.muted) voiceCancel();
+    renderVoiceControls();
+    if (!voice.muted && !S.muted && voice.last) voiceSay(voice.last, false);
+  }
+  function voiceControlsHtml() {
+    return '<div class="voice-row" data-voice-row>' +
+      '<button type="button" class="btn small voice-toggle" data-voice-toggle aria-pressed="' + (!voice.muted) + '"></button>' +
+      '<button type="button" class="btn small voice-replay" data-voice-replay aria-label="Replay voice coach" title="Replay voice coach">↻ Replay</button>' +
+      '<span class="voice-note" data-voice-note></span>' +
+    '</div>';
+  }
+  function renderVoiceControls() {
+    Array.prototype.forEach.call(document.querySelectorAll('[data-voice-toggle]'), function (b) {
+      b.textContent = voice.muted ? '🔇 Voice Off' : '🔊 Voice';
+      b.setAttribute('aria-pressed', voice.muted ? 'false' : 'true');
+      b.setAttribute('aria-label', voice.muted ? 'Voice coach is off. Turn voice on' : 'Voice coach is on. Turn voice off');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-voice-note]'), function (n) {
+      n.textContent = !voiceSupported() ? 'Voice not supported in this browser' : (S.muted && !voice.muted ? 'Silenced by game mute' : '');
+    });
+  }
+  function bindVoiceControls(root) {
+    if (!root) return;
+    Array.prototype.forEach.call(root.querySelectorAll('[data-voice-toggle]'), function (b) {
+      b.addEventListener('click', function () { unlockAudio(); voiceToggle(); });
+    });
+    Array.prototype.forEach.call(root.querySelectorAll('[data-voice-replay]'), function (b) {
+      b.addEventListener('click', function () { unlockAudio(); voiceReplay(); });
+    });
+    renderVoiceControls();
+  }
+  try { if (voiceSupported() && typeof window.speechSynthesis.addEventListener === 'function') window.speechSynthesis.addEventListener('voiceschanged', function () { voice.voiceObj = voicePick(); }); } catch (e) {}
+  window.addEventListener('pagehide', voiceCancel);
+  window.addEventListener('beforeunload', voiceCancel);
+
+
+  // ---------------- VIP / Hub Pass Pro Live Adaptive Multiplayer Coach (v1.3.0) ----------------
+  // Everything here is LOCAL to this browser. Nothing about the coach (toggle, recommendation,
+  // reason) is ever sent over the WebSocket, so the opponent cannot see it.
+  var VIP_TOKEN_KEY = 'boringHub_coachVipToken';
+  var LIVE_PREF_KEY = 'boringHub_liveCoachOn';
+  var vip = { active: false, checked: false, expiresAt: 0 };
+  var live = { on: false, rec: null, timer: null, key: '', evals: 0 };
+
+  function vipLoadToken() { try { return localStorage.getItem(VIP_TOKEN_KEY) || ''; } catch (e) { return ''; } }
+  function vipSaveToken(t) { try { if (t) localStorage.setItem(VIP_TOKEN_KEY, t); else localStorage.removeItem(VIP_TOKEN_KEY); } catch (e) {} }
+  function vipCheckStatus() {
+    var t = vipLoadToken();
+    if (!t) { vip.active = false; vip.checked = true; return Promise.resolve(false); }
+    return fetch(MP_HTTP + '/api/vip/status', { headers: { Authorization: 'Bearer ' + t } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        vip.checked = true;
+        vip.active = !!(d && d.ok && d.active);
+        vip.expiresAt = (d && d.expiresAt) || 0;
+        if (d && d.ok && !d.active) vipSaveToken('');
+        if (vip.active && liveWanted() && cfg.opp === 'online' && mp.active) { live.on = true; liveCoachRender(); liveCoachSchedule(); }
+        else liveCoachRender();
+        return vip.active;
+      })
+      .catch(function () { vip.checked = true; return vip.active; });
+  }
+  function liveWanted() { try { return localStorage.getItem(LIVE_PREF_KEY) === '1'; } catch (e) { return false; } }
+  function liveSetWanted(v) { try { localStorage.setItem(LIVE_PREF_KEY, v ? '1' : '0'); } catch (e) {} }
+
+  function openVipModal() {
+    var err = $('vipError'); if (err) { err.classList.add('hidden'); err.textContent = 'Invalid access code'; }
+    $('vipCode').value = '';
+    $('vipWaitlistThanks').classList.add('hidden');
+    var joined = store.get('boringHub_passEarlyAccess', null);
+    $('vipWaitlist').disabled = false;
+    if (joined) $('vipWaitlistThanks').classList.remove('hidden');
+    openModal('vipModal');
+    setTimeout(function () { try { $('vipCode').focus({ preventScroll: true }); } catch (e) {} }, 50);
+  }
+  function vipSubmit(e) {
+    if (e) e.preventDefault();
+    var code = ($('vipCode').value || '').trim();
+    var err = $('vipError'), btn = $('vipUnlock');
+    err.classList.add('hidden');
+    if (!code) { err.textContent = 'Please enter your VIP access code.'; err.classList.remove('hidden'); return; }
+    btn.disabled = true; btn.textContent = 'Checking…';
+    fetch(MP_HTTP + '/api/vip/verify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: code }) })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }); })
+      .then(function (res) {
+        btn.disabled = false; btn.textContent = '🔓 Unlock Live Coach';
+        if (res.status === 200 && res.d && res.d.ok && res.d.token) {
+          vipSaveToken(res.d.token); vip.active = true; vip.checked = true; vip.expiresAt = res.d.expiresAt || 0;
+          closeModal('vipModal');
+          sfx.crown(); toast('Hub Pass Pro unlocked! Live Coach is ON.');
+          live.on = true; liveSetWanted(true); liveCoachRender(); liveCoachSchedule();
+        } else {
+          err.textContent = (res.d && res.d.error) || 'Invalid access code';
+          err.classList.remove('hidden'); sfx.deny();
+        }
+      })
+      .catch(function () {
+        btn.disabled = false; btn.textContent = '🔓 Unlock Live Coach';
+        err.textContent = 'Could not reach the verification server. Please try again.'; err.classList.remove('hidden');
+      });
+  }
+  function vipJoinWaitlist() {
+    var joined = store.get('boringHub_passEarlyAccess', null);
+    if (!joined) store.set('boringHub_passEarlyAccess', { email: null, site: location.hostname, source: 'checkers-live-coach', timestamp: new Date().toISOString() });
+    $('vipWaitlistThanks').classList.remove('hidden'); sfx.click();
+  }
+
+  function liveCoachToggle() {
+    if (!(cfg.opp === 'online' && mp.active)) return;
+    if (!vip.active) { sfx.click(); openVipModal(); return; }
+    live.on = !live.on; liveSetWanted(live.on); sfx.click();
+    if (live.on) { liveCoachRender(); liveCoachSchedule(); }
+    else { liveCoachClear(true); voiceCancel(); liveCoachRender(); }
+  }
+  function liveCoachClear(silent) {
+    if (live.timer) { clearTimeout(live.timer); live.timer = null; }
+    var had = !!live.rec;
+    live.rec = null; live.key = '';
+    if (had) renderMarks();
+    if (!silent || !live.on) liveCoachRender();
+  }
+  function liveCoachSchedule() {
+    if (live.timer) { clearTimeout(live.timer); live.timer = null; }
+    if (!live.on || !vip.active) return;
+    live.timer = setTimeout(function () { live.timer = null; liveCoachEvaluate(); }, 60);
+  }
+  function liveIsMyTurn() {
+    return cfg.opp === 'online' && mp.active && mp.status === 'playing' && state === 'PLAYING' && G && G.turn === mp.mySide && !busy && !mp.awaitingAck;
+  }
+  function liveCoachEvaluate() {
+    if (!live.on || !vip.active || !(cfg.opp === 'online' && mp.active)) return;
+    if (mp.status !== 'playing' || state !== 'PLAYING') { live.rec = null; liveCoachRender(); return; }
+    if (G.turn !== mp.mySide) {
+      // Opponent to move: clear stale recommendation, show waiting state.
+      if (live.rec) { live.rec = null; renderMarks(); }
+      live.key = '';
+      liveCoachRender();
+      return;
+    }
+    if (busy || mp.awaitingAck) { liveCoachSchedule(); return; }
+    var posKey = JSON.stringify([G.board, G.tiles, G.turn, chain && chain.pos, bonus && bonus.restrict, G.turnCount]);
+    if (live.rec && live.key === posKey) { liveCoachRender(); return; }
+    var me = mp.mySide;
+    var gc = cloneState(G); gc.diff = 'hard'; gc.turn = me;
+    var plan = null;
+    try { plan = chooseAI(gc); } catch (e) { plan = null; }
+    if (!plan || !plan.atoms || !plan.atoms.length) { live.rec = null; liveCoachRender(); return; }
+    var avail = currentAtoms();
+    if ((chain || bonus) && !avail.list.some(function (a) { return a.from === plan.atoms[0].from && a.to === plan.atoms[0].to; })) {
+      if (!avail.list.length) { live.rec = null; liveCoachRender(); return; }
+      plan = { atoms: [avail.list[0]], bonus: null };
+    }
+    var reason = liveCoachReason(plan, me);
+    var hint = plan.atoms.map(function (a) { return { from: a.from, to: a.to }; });
+    if (chain) hint = [{ from: plan.atoms[0].from, to: plan.atoms[0].to }];
+    live.rec = { from: plan.atoms[0].from, to: plan.atoms[0].to, chainLen: plan.atoms.length, reason: reason, hint: hint, side: me };
+    live.key = posKey; live.evals++;
+    renderMarks(); liveCoachRender();
+    voiceSay('Live coach: ' + sqName(live.rec.from) + ' to ' + sqName(live.rec.to) + (plan.atoms.length > 1 ? ', keep jumping' : '') + '. ' + reason);
+  }
+  function liveCoachReason(plan, me) {
+    var atoms = plan.atoms, opp = other(me), caps = 0, tile = null, promotes = false, fromBack = false, gg = cloneState(G);
+    var first = atoms[0], pc0 = G.board[first.from];
+    var backRow = me === RED ? 7 : 0;
+    if (pc0 && !pc0.k && rowOf(first.from) === backRow) fromBack = true;
+    var oppBefore = countPieces(G, opp).n;
+    atoms.forEach(function (a) { var inf = applyAtom(gg, a); if (inf.captured) caps++; if (inf.promoted || (inf.chaos && inf.chaos.crowned)) promotes = true; if (inf.chaos) tile = inf.chaos.type; });
+    if (plan.bonus) plan.bonus.forEach(function (a) { var inf = applyAtom(gg, a); if (inf.captured) caps++; if (inf.promoted) promotes = true; });
+    var endSq = atoms[atoms.length - 1].to, c = colOf(endSq), r = rowOf(endSq);
+    if (chain) return 'Keep jumping! Continue the multi-jump to ' + sqName(first.to) + ' for maximum material.';
+    if (caps >= 2) return 'Forced multi-jump capture: you win ' + caps + ' pieces in one turn.';
+    if (tile) return 'Grabs the ' + CHAOS_INFO[tile].icon + ' ' + CHAOS_INFO[tile].name + ' Chaos tile' + (caps ? ' and captures.' : ' to swing the position your way.');
+    if (caps === 1) return 'Captures an enemy checker: take material while it is safe.';
+    if (promotes) return 'King push: reaches the far row and crowns a King.';
+    // Threat check: does the opponent threaten one of our pieces right now?
+    var oppForced = legalAtoms(G, opp);
+    var threatened = false;
+    if (!oppForced.forced) {
+      for (var i = 0; i < oppForced.list.length && !threatened; i++) {
+        var t = cloneState(G); t.turn = opp; applyAtom(t, oppForced.list[i]);
+        if (legalAtoms(t, opp).forced) threatened = true;
+      }
+    }
+    var oppAfter = legalAtoms(gg, opp);
+    if (oppAfter.forced) return 'Forces the opponent into a mandatory jump that you can punish.';
+    if (threatened) return 'Answers the opponent\u2019s threat: keeps your pieces safe from their next capture.';
+    if (bonus) return 'Uses your Double Move bonus to improve your position.';
+    var homeRow = me === RED ? 7 : 0, backHome = 0;
+    for (var j = 0; j < 8; j++) { var x = gg.board[homeRow * 8 + j]; if (x && x.p === me) backHome++; }
+    if (fromBack && G.turnCount > 2) return 'Develops a back-row piece only when it is safe; watch your king blockers.';
+    if (!fromBack && backHome >= 3 && G.turnCount < 14) return 'Advances while keeping your back-row king blockers intact.';
+    if (pc0 && pc0.k) return 'Repositions your King to control more diagonals and pressure the opponent.';
+    if (c >= 2 && c <= 5 && r >= 2 && r <= 5) return 'Controls the center squares, giving this piece more diagonals and splitting the opponent.';
+    if (c === 0 || c === 7) return 'Moves to the side wall, where the piece cannot be jumped from the edge.';
+    return 'Improves your position: keeps pieces supported and limits the opponent\u2019s replies.';
+  }
+  function liveCoachRender() {
+    var btn = $('liveCoachBtn');
+    var online = cfg.opp === 'online' && mp.active;
+    if (btn) {
+      var label = !vip.active ? '🧠 Live Coach 👑' : (live.on ? '🧠 Live Coach: ON' : '🧠 Live Coach: OFF');
+      btn.textContent = label;
+      btn.setAttribute('aria-pressed', live.on && vip.active ? 'true' : 'false');
+      btn.classList.toggle('on', !!(live.on && vip.active));
+    }
+    var bar = $('liveCoachBar'); if (!bar) return;
+    if (!online || !vip.active || !live.on) { bar.classList.add('hidden'); bar.innerHTML = ''; return; }
+    bar.classList.remove('hidden');
+    var head, body;
+    if (mp.status === 'finished' || state === 'SUMMARY') { head = 'Match over'; body = 'Live Coach pauses between games.'; }
+    else if (mp.status === 'waiting') { head = 'Waiting for opponent'; body = 'Live Coach will suggest a move when the match starts.'; }
+    else if (live.rec) { head = 'Recommends <span id="liveCoachMove">' + sqName(live.rec.from) + ' → ' + sqName(live.rec.to) + (live.rec.chainLen > 1 ? ' (keep jumping)' : '') + '</span>'; body = live.rec.reason; }
+    else if (G && (G.turn !== mp.mySide || mp.awaitingAck)) { head = 'Watching opponent…'; body = 'Live Coach re-evaluates as soon as your opponent\u2019s move arrives.'; }
+    else { head = 'Evaluating…'; body = 'Analyzing the live board for your side.'; }
+    bar.innerHTML = '<div class="c-top"><span class="c-lesson">🧠 Live Coach · private to you</span><span class="c-title" id="liveCoachHead">' + head + '</span></div>' +
+      '<div class="c-msg hint" id="liveCoachReason">' + body + '</div>' + voiceControlsHtml();
+    bindVoiceControls(bar);
+  }
+
+  // ----- Hooks -----
+  function callHook(name, payload) { try { var h = window.BoringHubHooks; if (h && typeof h[name] === 'function') h[name](payload); } catch (e) {} }
+  var hooks = window.BoringHubHooks && typeof window.BoringHubHooks === 'object' ? window.BoringHubHooks : {};
+  hooks.gameId = GAME_ID;
+  hooks.version = VERSION;
+  hooks.bugReportEndpoint = hooks.bugReportEndpoint || null;
+  Object.defineProperty(hooks, 'adFreeUntil', { get: function () { return adFreeUntil; }, configurable: true, enumerable: true });
+  if (!('isHubPass' in hooks)) hooks.isHubPass = false;
+  hooks.getBugReports = function () { return bugQueue(); };
+  hooks.isAdFree = isAdFree;
+  hooks.getState = function () {
+    return {
+      state: state, config: Object.assign({}, cfg), mode: currentMode(), muted: !!S.muted, adFreeUntil: adFreeUntil,
+      stats: { wins: S.wins, played: S.played, streak: S.streak, bestStreak: S.bestStreak, chaosTriggered: S.chaosTriggered, captures: S.captures },
+      busy: busy, aiThinking: aiThinking, selected: selected, chain: chain ? { pos: chain.pos, used: chain.used.slice() } : null,
+      bonus: bonus ? { restrict: bonus.restrict } : null, lastAITimeMs: lastAITime, summary: lastSummary,
+      voice: { supported: voiceSupported(), muted: voice.muted, silenced: voiceSilenced(), last: voice.last },
+      vip: { active: vip.active, checked: vip.checked, expiresAt: vip.expiresAt },
+      liveCoach: { on: live.on, rec: live.rec ? { from: live.rec.from, to: live.rec.to, reason: live.rec.reason, side: live.rec.side, chainLen: live.rec.chainLen } : null, evals: live.evals,
+        highlights: document.querySelectorAll('#marks .hint-ring').length, hintPieces: document.querySelectorAll('.piece.hint-from').length },
+      tutorial: { mode: tut.mode, lesson: tut.lesson, step: tut.step, done: tut.done, hint: tut.hint, mastered: tutDoneCount(), coach: tut.coach },
+      mp: {
+        active: mp.active, code: mp.code, mySide: mp.mySide, flipped: isBoardFlipped(),
+        status: mp.status, searching: mp.searching, isPublic: mp.isPublic,
+        players: mp.players, rematchVotes: mp.rematchVotes, endpoint: MP_HTTP
+      },
+      game: G ? {
+        turn: G.turn, turnCount: G.turnCount, quiet: G.quiet, captures: { 1: G.captures[1], 2: G.captures[2] }, chaos: G.chaos,
+        tiles: Object.assign({}, G.tiles),
+        board: G.board.map(function (x) { return x ? { id: x.id, p: x.p, k: x.k, s: x.s } : null; }),
+        legal: state === 'PLAYING' ? currentAtoms().list.map(function (a) { return { from: a.from, to: a.to, cap: a.cap, shielded: a.shielded }; }) : [],
+        forced: state === 'PLAYING' ? currentAtoms().forced : false
+      } : null
+    };
+  };
+  // QA helper: load a custom position. pieces: [{sq, p:1|2, k, s}], tiles: {sq: type}
+  hooks.lessons = LESSONS.map(function (l, i) { return { index: i, id: l.id, title: l.title, steps: l.steps }; });
+  hooks.loadPosition = function (spec) {
+    if (!spec) return false;
+    if (state !== 'PLAYING' || !G) startMatch();
+    token++; clearTimers();
+    var b = new Array(64).fill(null), id = 1;
+    (spec.pieces || []).forEach(function (pc) { b[pc.sq] = { id: id++, p: pc.p, k: !!pc.k, s: !!pc.s }; });
+    G.board = b; G.nextId = id; G.tiles = Object.assign({}, spec.tiles || {});
+    G.turn = spec.turn || RED; if (spec.turnCount != null) G.turnCount = spec.turnCount; G.quiet = spec.quiet || 0;
+    G.lastMove = null; busy = false; aiThinking = false; selected = -1; chain = null; bonus = null; pendingDouble = false; turnProgress = false;
+    undoStack = []; pushUndoSnapshot();
+    pieceEls = {}; $('pieces') && ($('pieces').innerHTML = '');
+    renderAll({ animate: false });
+    return true;
+  };
+  hooks.requestAdFree = requestAdFree;
+  if (typeof hooks.onRewardedAdRequest !== 'function') hooks.onRewardedAdRequest = null;
+  if (typeof hooks.onGameOver !== 'function') hooks.onGameOver = null;
+  if (typeof hooks.onBugReport !== 'function') hooks.onBugReport = null;
+  window.BoringHubHooks = hooks;
+
+  // ----- Init -----
+  renderMute();
+  updateAdBadge();
+  $('vipForm').addEventListener('submit', vipSubmit);
+  $('vipClose').addEventListener('click', function () { closeModal('vipModal'); });
+  $('vipWaitlist').addEventListener('click', vipJoinWaitlist);
+  $('vipModal').addEventListener('click', function (e) { if (e.target === $('vipModal')) closeModal('vipModal'); });
+  vipCheckStatus();
+  (function () {
+    var roomParam = null;
+    try { roomParam = new URLSearchParams(window.location.search).get('room'); } catch (e) {}
+    if (roomParam && roomParam.trim()) {
+      cfg.opp = 'online';
+      renderStart();
+      mpJoinRoom(roomParam);
+    } else {
+      renderStart();
+    }
+  })();
+})();
+</script>
+</body>
+</html>

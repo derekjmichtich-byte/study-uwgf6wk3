@@ -1,0 +1,1230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<meta name="description" content="Patch Day — a daily 5-note puzzle: is each changelog for real life a Buff, a Nerf, or a Bug?">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🛠️</text></svg>">
+<title>Patch Day · Boring Hub</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --bg2: #0f1629;
+    --panel: #141c31;
+    --panel2: #1a2440;
+    --line: #2a3658;
+    --line2: #3a4870;
+    --text: #eef2ff;
+    --muted: #aab4d0;
+    --faint: #8d99bd;
+    --accent: #7aa2ff;
+    --accent-ink: #0b1020;
+    --buff: #34d399;
+    --buff-bg: rgba(52, 211, 153, .14);
+    --nerf: #fb7185;
+    --nerf-bg: rgba(251, 113, 133, .14);
+    --bug: #fbbf24;
+    --bug-bg: rgba(251, 191, 36, .14);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", "Courier New", monospace;
+    --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; }
+  html { background: var(--bg); }
+  body {
+    min-height: 100vh; min-height: 100dvh;
+    font-family: var(--sans); color: var(--text);
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(122, 162, 255, .16), transparent 60%),
+      radial-gradient(700px 420px at 95% 0%, rgba(52, 211, 153, .09), transparent 60%),
+      var(--bg);
+    -webkit-text-size-adjust: 100%;
+    overflow-x: hidden;
+    touch-action: manipulation;
+  }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  button:focus-visible, textarea:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .hidden { display: none !important; }
+
+  .app { max-width: 640px; margin: 0 auto; padding: 12px 14px 24px; }
+
+  /* ---------- HUD ---------- */
+  .hud { display: flex; align-items: center; gap: 8px; min-height: 48px; margin-bottom: 12px; }
+  .brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; overflow: hidden; }
+  .brand .logo { font-size: 22px; line-height: 1; }
+  .brand .name { font-family: var(--mono); font-weight: 700; font-size: 17px; letter-spacing: -.2px; white-space: nowrap; }
+  .brand .name span { color: var(--accent); }
+  .hud-badges { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+  .hud-badges:empty { display: none; }
+  .badge {
+    font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: .4px;
+    padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line2);
+    background: var(--panel2); color: var(--muted); white-space: nowrap; text-transform: uppercase;
+  }
+  .badge.live { color: #06140d; background: var(--buff); border-color: var(--buff); }
+  .badge.adfree { color: var(--bug); border-color: rgba(251,191,36,.55); background: rgba(251,191,36,.1); }
+  .icon-btn {
+    width: 44px; height: 44px; min-width: 44px; min-height: 44px; border-radius: 12px;
+    border: 1px solid var(--line2); background: var(--panel); display: inline-flex; align-items: center; justify-content: center;
+    font-size: 20px; line-height: 1; padding: 0; transition: background .15s, transform .1s;
+  }
+  .icon-btn:hover { background: var(--panel2); }
+  .icon-btn:active { transform: scale(.94); }
+
+  /* ---------- Card ---------- */
+  .card {
+    background: linear-gradient(180deg, var(--panel), var(--bg2));
+    border: 1px solid var(--line); border-radius: var(--radius);
+    box-shadow: 0 18px 50px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.04);
+    overflow: hidden;
+  }
+  .card-bar {
+    display: flex; align-items: center; gap: 8px; padding: 10px 14px;
+    border-bottom: 1px solid var(--line); background: rgba(255,255,255,.02);
+    font-family: var(--mono); font-size: 12px; color: var(--faint);
+  }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+  .dots i:nth-child(1) { background: #ff5f57; } .dots i:nth-child(2) { background: #febc2e; } .dots i:nth-child(3) { background: #28c840; }
+  .card-bar .file { margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-body { padding: 20px 20px 22px; }
+  .view { animation: viewIn .32s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes viewIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+  h1 { margin: 6px 0 4px; font-size: 32px; letter-spacing: -.8px; line-height: 1.1; }
+  h1 .v { font-family: var(--mono); color: var(--accent); font-size: 20px; vertical-align: middle; margin-left: 6px; }
+  .lede { color: var(--muted); margin: 0 0 16px; font-size: 15px; line-height: 1.5; }
+  .eyebrow { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+  /* ---------- Onboarding ---------- */
+  .guide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 16px; }
+  .guide .g {
+    border: 1px solid var(--line2); border-radius: 12px; padding: 10px 8px; text-align: center; background: var(--panel2);
+  }
+  .guide .g b { display: block; font-size: 15px; margin: 2px 0; }
+  .guide .g small { display: block; color: var(--muted); font-size: 12px; line-height: 1.3; }
+  .guide .g .ic { font-size: 24px; line-height: 1.2; }
+  .guide .buff { border-color: rgba(52,211,153,.5); } .guide .buff b { color: var(--buff); }
+  .guide .nerf { border-color: rgba(251,113,133,.5); } .guide .nerf b { color: var(--nerf); }
+  .guide .bug { border-color: rgba(251,191,36,.5); } .guide .bug b { color: var(--bug); }
+  .howto { font-family: var(--mono); font-size: 12px; color: var(--faint); text-align: center; margin: 0 0 16px; }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 16px; }
+  .stat { background: rgba(255,255,255,.03); border: 1px solid var(--line); border-radius: 12px; padding: 10px; text-align: center; }
+  .stat .k { font-family: var(--mono); font-size: 11px; color: var(--faint); text-transform: uppercase; letter-spacing: .5px; }
+  .stat .val { font-size: 22px; font-weight: 800; margin-top: 2px; }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 48px; padding: 10px 18px; border-radius: 12px; border: 1px solid var(--line2);
+    background: var(--panel2); font-weight: 700; font-size: 15px; width: 100%;
+    transition: transform .1s, background .15s, box-shadow .15s;
+  }
+  .btn:hover { background: #223056; }
+  .btn:active { transform: scale(.98); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); box-shadow: 0 8px 24px rgba(122,162,255,.25); }
+  .btn.primary:hover { background: #93b4ff; }
+  .btn.ad { background: transparent; border-style: dashed; color: var(--muted); font-size: 14px; white-space: nowrap; }
+  .btn-row { display: grid; gap: 10px; }
+  .btn-row.two { grid-template-columns: 1fr 1fr; }
+
+  /* ---------- Playing ---------- */
+  .run-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .progress { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; flex: 1 1 auto; }
+  .progress i { height: 8px; border-radius: 999px; background: var(--line); display: block; transition: background .25s; }
+  .progress i.cur { background: var(--accent); box-shadow: 0 0 0 2px rgba(122,162,255,.25); }
+  .progress i.ok { background: var(--buff); }
+  .progress i.miss { background: var(--nerf); }
+  .prog-label { font-family: var(--mono); font-size: 13px; color: var(--muted); white-space: nowrap; }
+
+  .note {
+    border: 1px solid var(--line2); border-radius: 14px; background: #0c1326; padding: 16px 16px 18px;
+    margin: 12px 0 14px; position: relative;
+    animation: noteIn .36s cubic-bezier(.2,.8,.2,1) both;
+  }
+  @keyframes noteIn { from { opacity: 0; transform: perspective(800px) rotateX(-14deg) translateY(14px); } to { opacity: 1; transform: none; } }
+  .note-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+  .tag { font-family: var(--mono); font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 6px; letter-spacing: .3px; }
+  .tag.ver { background: rgba(122,162,255,.14); color: var(--accent); border: 1px solid rgba(122,162,255,.4); }
+  .tag.cat { background: rgba(255,255,255,.05); color: var(--muted); border: 1px solid var(--line2); }
+  .note-text { font-size: 21px; line-height: 1.4; margin: 0; font-weight: 600; letter-spacing: -.2px; }
+  .note-text::before { content: "- "; color: var(--faint); font-family: var(--mono); }
+  .note.ok-buff { animation: pulseBuff .6s ease both; }
+  .note.ok-nerf { animation: pulseNerf .6s ease both; }
+  .note.ok-bug  { animation: pulseBug .6s ease both; }
+  .note.wrong { animation: shake .42s ease both; }
+  @keyframes pulseBuff { 0% { box-shadow: 0 0 0 0 rgba(52,211,153,.0); } 35% { box-shadow: 0 0 0 4px rgba(52,211,153,.55), 0 0 34px rgba(52,211,153,.45); border-color: var(--buff); } 100% { box-shadow: 0 0 0 2px rgba(52,211,153,.35); border-color: var(--buff); } }
+  @keyframes pulseNerf { 0% { box-shadow: 0 0 0 0 rgba(251,113,133,.0); } 35% { box-shadow: 0 0 0 4px rgba(251,113,133,.55), 0 0 34px rgba(251,113,133,.45); border-color: var(--nerf); } 100% { box-shadow: 0 0 0 2px rgba(251,113,133,.35); border-color: var(--nerf); } }
+  @keyframes pulseBug  { 0% { box-shadow: 0 0 0 0 rgba(251,191,36,.0); } 35% { box-shadow: 0 0 0 4px rgba(251,191,36,.55), 0 0 34px rgba(251,191,36,.45); border-color: var(--bug); } 100% { box-shadow: 0 0 0 2px rgba(251,191,36,.35); border-color: var(--bug); } }
+  @keyframes shake { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-8px); } 40% { transform: translateX(7px); } 60% { transform: translateX(-5px); } 80% { transform: translateX(3px); } }
+
+  .answers { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .ans {
+    min-height: 64px; border-radius: 14px; border: 2px solid var(--line2); background: var(--panel2);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    font-weight: 800; font-size: 16px; position: relative; transition: transform .1s, border-color .15s, background .15s, opacity .2s;
+  }
+  .ans .ic { font-size: 22px; line-height: 1; }
+  .ans .k { position: absolute; top: 5px; right: 7px; font-family: var(--mono); font-size: 11px; color: var(--faint); border: 1px solid var(--line2); border-radius: 4px; padding: 0 4px; }
+  .ans[data-a="buff"]:hover:not(:disabled) { border-color: var(--buff); background: var(--buff-bg); }
+  .ans[data-a="nerf"]:hover:not(:disabled) { border-color: var(--nerf); background: var(--nerf-bg); }
+  .ans[data-a="bug"]:hover:not(:disabled)  { border-color: var(--bug); background: var(--bug-bg); }
+  .ans:active:not(:disabled) { transform: scale(.96); }
+  .ans:disabled { cursor: default; }
+  .ans.dim { opacity: .45; }
+  .ans.right[data-a="buff"] { border-color: var(--buff); background: var(--buff-bg); box-shadow: 0 0 0 3px rgba(52,211,153,.25); opacity: 1; }
+  .ans.right[data-a="nerf"] { border-color: var(--nerf); background: var(--nerf-bg); box-shadow: 0 0 0 3px rgba(251,113,133,.25); opacity: 1; }
+  .ans.right[data-a="bug"]  { border-color: var(--bug); background: var(--bug-bg); box-shadow: 0 0 0 3px rgba(251,191,36,.25); opacity: 1; }
+  .ans.picked-wrong { border-style: dashed; border-color: var(--text); opacity: .85; }
+  .ans .mark { position: absolute; top: 4px; left: 7px; font-size: 12px; }
+
+  .feedback { margin-top: 14px; border-top: 1px dashed var(--line2); padding-top: 12px; animation: viewIn .28s ease both; }
+  .fb-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .fb-badge { font-family: var(--mono); font-size: 12px; font-weight: 800; padding: 3px 8px; border-radius: 6px; text-transform: uppercase; }
+  .fb-badge.ok { background: var(--buff); color: #06140d; }
+  .fb-badge.miss { background: var(--nerf); color: #2a0710; }
+  .fb-answer { font-weight: 700; font-size: 14px; }
+  .quip { margin: 0 0 12px; color: var(--muted); font-size: 15px; line-height: 1.45; font-style: italic; }
+  .keys-hint { font-family: var(--mono); font-size: 12px; color: var(--faint); text-align: center; margin: 12px 0 0; }
+
+  /* ---------- Summary ---------- */
+  .score-big { text-align: center; margin: 4px 0 10px; }
+  .score-big .n { font-size: 56px; font-weight: 900; letter-spacing: -2px; line-height: 1; }
+  .score-big .n small { font-size: 28px; color: var(--faint); font-weight: 700; }
+  .score-big .t { font-size: 17px; font-weight: 700; margin-top: 6px; }
+  .strip { display: flex; justify-content: center; gap: 6px; margin: 12px 0 14px; }
+  .strip span {
+    width: 44px; height: 44px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
+    font-size: 22px; border: 2px solid var(--line2); background: var(--panel2);
+    animation: tileIn .35s cubic-bezier(.2,.9,.3,1.3) both;
+  }
+  .strip span:nth-child(2) { animation-delay: .07s } .strip span:nth-child(3) { animation-delay: .14s }
+  .strip span:nth-child(4) { animation-delay: .21s } .strip span:nth-child(5) { animation-delay: .28s }
+  @keyframes tileIn { from { opacity: 0; transform: rotateY(90deg) scale(.7); } to { opacity: 1; transform: none; } }
+  .strip span.ok { border-color: #22c55e; background: rgba(34, 197, 94, .18); }
+  .strip span.miss { color: var(--faint); }
+  .share-preview {
+    font-family: var(--mono); font-size: 13px; line-height: 1.5; color: var(--text); background: #0c1326;
+    border: 1px solid var(--line2); border-radius: 10px; padding: 10px 12px; margin: 0 0 10px; word-break: break-word;
+  }
+  details.breakdown { border: 1px solid var(--line); border-radius: 12px; margin: 12px 0; background: rgba(255,255,255,.02); }
+  details.breakdown summary { cursor: pointer; padding: 12px 14px; font-weight: 700; min-height: 44px; display: flex; align-items: center; list-style: none; }
+  details.breakdown summary::-webkit-details-marker { display: none; }
+  details.breakdown summary::before { content: "▸"; margin-right: 8px; color: var(--faint); }
+  details.breakdown[open] summary::before { content: "▾"; }
+  .bd-list { list-style: none; margin: 0; padding: 0 12px 10px; display: grid; gap: 8px; }
+  .bd-list li { border-top: 1px solid var(--line); padding-top: 8px; font-size: 14px; line-height: 1.4; }
+  .bd-list .r { font-family: var(--mono); font-size: 12px; color: var(--muted); display: block; margin-top: 2px; }
+  .next-daily { font-family: var(--mono); font-size: 12px; color: var(--faint); text-align: center; margin: 12px 0 0; }
+  .linkish { background: none; border: 0; color: var(--accent); text-decoration: underline; font-size: 13px; min-height: 44px; padding: 6px 10px; }
+  .center { text-align: center; }
+
+  /* ---------- Archive ---------- */
+  .arch-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .arch-head h2 { margin: 0; font-size: 22px; }
+  .pass-toggle {
+    display: flex; align-items: center; gap: 10px; border: 1px dashed rgba(251,191,36,.55); border-radius: 12px;
+    padding: 8px 12px; margin-bottom: 12px; background: rgba(251,191,36,.06);
+  }
+  .pass-toggle .txt { flex: 1 1 auto; font-size: 13px; color: var(--muted); line-height: 1.35; }
+  .pass-toggle .txt b { color: var(--bug); display: block; font-size: 14px; }
+  .switch { position: relative; width: 52px; height: 44px; min-width: 52px; background: none; border: 0; padding: 0; }
+  .switch .track { position: absolute; left: 2px; right: 2px; top: 11px; height: 22px; border-radius: 999px; background: var(--line2); transition: background .2s; }
+  .switch .knob { position: absolute; top: 14px; left: 5px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; }
+  .switch[aria-checked="true"] .track { background: var(--bug); }
+  .switch[aria-checked="true"] .knob { transform: translateX(26px); }
+  .day-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .day {
+    min-height: 78px; border-radius: 12px; border: 1px solid var(--line2); background: var(--panel2); padding: 8px;
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; text-align: left; gap: 4px;
+    transition: transform .1s, border-color .15s;
+  }
+  .day:hover { border-color: var(--accent); }
+  .day:active { transform: scale(.97); }
+  .day .d { font-weight: 800; font-size: 15px; }
+  .day .s { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .day .pill { font-family: var(--mono); font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 999px; text-transform: uppercase; letter-spacing: .3px; }
+  .pill.today { background: var(--buff); color: #06140d; }
+  .pill.free { background: rgba(122,162,255,.18); color: var(--accent); }
+  .pill.locked { background: rgba(251,191,36,.16); color: var(--bug); }
+  .pill.done { background: rgba(52,211,153,.16); color: var(--buff); }
+  .day.locked { opacity: .92; }
+  .arch-foot { display: grid; gap: 10px; margin-top: 14px; }
+
+  /* ---------- Modals ---------- */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(4, 7, 16, .72); backdrop-filter: blur(3px);
+    display: flex; align-items: center; justify-content: center; padding: 14px; z-index: 50;
+    animation: fade .18s ease both;
+  }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+  .modal {
+    width: 100%; max-width: 460px; max-height: calc(100vh - 28px); max-height: calc(100dvh - 28px); overflow: auto;
+    background: var(--panel); border: 1px solid var(--line2); border-radius: 16px; padding: 18px;
+    box-shadow: 0 30px 80px rgba(0,0,0,.55); position: relative; animation: viewIn .24s ease both;
+  }
+  .modal h2 { margin: 0 44px 12px 0; font-size: 20px; }
+  .close-x { position: absolute; top: 8px; right: 8px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; background: var(--bg2); padding: 4px; border-radius: 12px; margin-bottom: 14px; border: 1px solid var(--line); }
+  .tab { white-space: nowrap; min-height: 44px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 700; font-size: 14px; padding: 6px; }
+  .tab[aria-selected="true"] { background: var(--panel2); color: var(--text); box-shadow: inset 0 0 0 1px var(--line2); }
+  label.lbl { display: block; font-size: 13px; color: var(--muted); margin: 0 0 6px; font-weight: 600; }
+  textarea {
+    width: 100%; min-height: 104px; resize: vertical; border-radius: 10px; border: 1px solid var(--line2);
+    background: #0c1326; color: var(--text); padding: 10px 12px; font: 15px/1.45 var(--sans);
+  }
+  textarea.invalid { border-color: var(--nerf); box-shadow: 0 0 0 3px rgba(251,113,133,.2); }
+  .error { color: var(--nerf); font-size: 13px; margin: 6px 0 0; font-weight: 600; }
+  .meta { font-family: var(--mono); font-size: 11px; color: var(--faint); margin: 10px 0 12px; word-break: break-word; }
+  .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 12px; }
+  .seg button { min-height: 44px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel2); font-weight: 700; font-size: 14px; }
+  .seg button[aria-pressed="true"][data-t="buff"] { border-color: var(--buff); background: var(--buff-bg); color: var(--buff); }
+  .seg button[aria-pressed="true"][data-t="nerf"] { border-color: var(--nerf); background: var(--nerf-bg); color: var(--nerf); }
+  .seg button[aria-pressed="true"][data-t="bug"]  { border-color: var(--bug); background: var(--bug-bg); color: var(--bug); }
+  .thanks { text-align: center; padding: 18px 6px 8px; }
+  .thanks .ic { font-size: 40px; }
+  .thanks p { font-size: 17px; font-weight: 700; margin: 8px 0 14px; }
+
+  .ad-modal { text-align: center; }
+  .ad-stage { margin: 10px 0; height: 120px; border-radius: 12px; border: 1px dashed var(--line2); display: flex; align-items: center; justify-content: center;
+    background: repeating-linear-gradient(45deg, rgba(255,255,255,.03) 0 10px, transparent 10px 20px); font-family: var(--mono); color: var(--muted); }
+  .ad-count { font-size: 34px; font-weight: 900; font-family: var(--mono); }
+  .ad-progress { height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; margin-top: 10px; }
+  .ad-progress i { display: block; height: 100%; width: 0; background: var(--bug); animation: adfill 2s linear forwards; }
+  @keyframes adfill { to { width: 100%; } }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
+    background: var(--text); color: var(--bg); font-weight: 700; font-size: 14px; padding: 10px 16px; border-radius: 999px;
+    transition: opacity .2s, transform .2s; z-index: 80; max-width: calc(100vw - 28px); text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+  #confetti { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 40; }
+
+  footer.site { text-align: center; font-family: var(--mono); font-size: 11px; color: var(--faint); margin-top: 16px; }
+
+  @media (max-width: 420px) {
+    .tab { font-size: 13px; padding: 6px 4px; }
+    .app { padding: 8px 10px 18px; }
+    .brand .name { font-size: 15px; }
+    .brand .live { display: none; }
+    .badge.adfree { font-size: 10px; padding: 4px 6px; }
+    .day .pill { font-size: 9px; padding: 2px 5px; white-space: nowrap; }
+    .btn-row.two .btn { font-size: 14px; padding: 8px 10px; }
+    .card-body { padding: 16px 14px 18px; }
+    h1 { font-size: 27px; }
+    .note-text { font-size: 19px; }
+    .guide .g { padding: 8px 4px; }
+    .guide .g b { font-size: 14px; }
+    .ans { min-height: 60px; font-size: 15px; }
+    .day-grid { grid-template-columns: repeat(3, 1fr); }
+    .btn-row.two { grid-template-columns: 1fr 1fr; }
+  }
+  @media (max-height: 760px) and (min-width: 600px) {
+    .card-body { padding-top: 16px; padding-bottom: 18px; }
+    h1 { font-size: 28px; }
+  }
+  @media (hover: none) and (pointer: coarse) {
+    .kb-only { display: none !important; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .001s !important; transition-duration: .001s !important; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="hud">
+    <div class="brand">
+      <span class="logo" aria-hidden="true">🛠️</span>
+      <span class="name">patch<span>-day</span></span>
+      <span class="badge live" id="liveBadge">LIVE</span>
+    </div>
+    <div class="hud-badges">
+      <span class="badge adfree hidden" id="adBadge" aria-live="polite">Ad-Free: 30:00</span>
+    </div>
+    <button class="icon-btn" id="muteBtn" type="button" aria-label="Mute sound" aria-pressed="false" title="Mute (M)">🔊</button>
+    <button class="icon-btn" id="bugBtn" type="button" aria-label="Report Bug / Suggest Fix" title="Report Bug / Suggest Fix">🐞</button>
+  </header>
+
+  <main class="card" id="card">
+    <div class="card-bar" aria-hidden="true">
+      <span class="dots"><i></i><i></i><i></i></span>
+      <span class="file" id="fileLabel">CHANGELOG.md — boringworksite.com</span>
+    </div>
+    <div class="card-body" id="view"></div>
+  </main>
+
+  <footer class="site">Boring Hub · Patch Day v1.0.1 · boringworksite.com</footer>
+</div>
+
+<canvas id="confetti" aria-hidden="true"></canvas>
+
+<!-- Bug / Suggest modal -->
+<div class="modal-backdrop hidden" id="bugModal" role="dialog" aria-modal="true" aria-labelledby="bugTitle">
+  <div class="modal" id="bugDialog">
+    <button class="icon-btn close-x" id="bugClose" type="button" aria-label="Close">×</button>
+    <h2 id="bugTitle">Feedback</h2>
+    <div id="bugFormWrap">
+      <div class="tabs" role="tablist" aria-label="Feedback type">
+        <button class="tab" id="tabBug" role="tab" type="button" aria-selected="true" aria-controls="paneBug">Report Bug / Fix</button>
+        <button class="tab" id="tabSuggest" role="tab" type="button" aria-selected="false" aria-controls="paneSuggest">Suggest Patch</button>
+      </div>
+      <div id="paneBug" role="tabpanel">
+        <label class="lbl" for="bugNote">What went wrong, or what should we fix?</label>
+        <textarea id="bugNote" maxlength="1000" placeholder="e.g. The share button didn't copy on my phone."></textarea>
+        <p class="error hidden" id="bugError" role="alert">Please enter a quick note before submitting.</p>
+      </div>
+      <div id="paneSuggest" role="tabpanel" class="hidden">
+        <label class="lbl">Your suggested tag</label>
+        <div class="seg" role="group" aria-label="Suggested tag">
+          <button type="button" data-t="buff" aria-pressed="true">⬆️ Buff</button>
+          <button type="button" data-t="nerf" aria-pressed="false">⬇️ Nerf</button>
+          <button type="button" data-t="bug" aria-pressed="false">🐞 Bug</button>
+        </div>
+        <label class="lbl" for="suggestNote">Your patch-note idea</label>
+        <textarea id="suggestNote" maxlength="1000" placeholder="v3.2: Your idea for a funny patch note here..."></textarea>
+        <p class="error hidden" id="suggestError" role="alert">Please enter a quick note before submitting.</p>
+      </div>
+      <p class="meta" id="bugMeta"></p>
+      <button class="btn primary" id="bugSubmit" type="button">Send Feedback</button>
+    </div>
+    <div class="thanks hidden" id="bugThanks">
+      <div class="ic" aria-hidden="true">✅</div>
+      <p>Thanks! Saved for review.</p>
+      <button class="btn" id="bugThanksClose" type="button">Close</button>
+    </div>
+  </div>
+</div>
+
+<!-- Rewarded ad demo modal -->
+<div class="modal-backdrop hidden" id="adModal" role="dialog" aria-modal="true" aria-labelledby="adTitle">
+  <div class="modal ad-modal">
+    <h2 id="adTitle" style="margin-right:0">Demo Rewarded Ad · 30-Min Ad-Free</h2>
+    <div class="ad-stage"><span>▶ Simulated ad (demo stub)</span></div>
+    <div class="ad-count" id="adCount" aria-live="polite">2</div>
+    <p class="meta" style="text-align:center">Reward unlocks when the timer ends. No real ad is shown yet.</p>
+    <div class="ad-progress"><i id="adFill"></i></div>
+  </div>
+</div>
+
+<!-- Hub Pass lock modal -->
+<div class="modal-backdrop hidden" id="passModal" role="dialog" aria-modal="true" aria-labelledby="passTitle">
+  <div class="modal">
+    <button class="icon-btn close-x" id="passClose" type="button" aria-label="Close">×</button>
+    <h2 id="passTitle">🔒 Hub Pass Archive</h2>
+    <p class="lede" id="passText">Older Patch Days are a Hub Pass perk. Today's Patch and the 2 most recent days are always free.</p>
+    <p class="meta">Demo: flip “Preview Hub Pass Unlock (Demo)” in the Archive to test unlocked play.</p>
+    <button class="btn primary" id="passOk" type="button">Got it</button>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  var GAME_ID = 'patch-day';
+  var VERSION = '1.0.1';
+  var DOMAIN = 'boringworksite.com';
+  var EPOCH = { y: 2026, m: 12, d: 20 }; // local date of Patch Day #1
+  var STORE_KEY = 'patchDay_v1';
+  var BUG_KEY = 'boringHub_bugReports';
+
+  // ---------------- Content bank: 15 days x 5 = 75 original notes ----------------
+  var DAYS = [
+    [ // Day 1
+      { version: 'v2026.12', category: 'WORK', text: 'Meetings that could have been an email now auto-cancel after 4 minutes.', answer: 'buff', quip: 'Productivity up 300%; passive-aggressive calendar invites down 12%.' },
+      { version: 'v1.4', category: 'COFFEE', text: 'Coffee loses 40% warmth the exact second you open a spreadsheet.', answer: 'nerf', quip: 'QA confirmed: the mug is fine, the spreadsheet is the heat sink.' },
+      { version: 'v1.9', category: 'LIFE', text: 'Walking into a room still clears short-term memory inventory.', answer: 'bug', quip: 'Hotfix pending since 2004; devs labeled it "works as intended."' },
+      { version: 'v3.1', category: 'TECH', text: 'Phone battery now lasts 30% longer whenever you are not near a charger.', answer: 'nerf', quip: 'Battery anxiety reclassified as a core feature.' },
+      { version: 'v2.0', category: 'HOME', text: 'The last clean fork in the drawer now restocks itself overnight.', answer: 'buff', quip: 'Dishwasher union demands credit for the miracle.' }
+    ],
+    [ // Day 2
+      { version: 'v5.2.1', category: 'TECH', text: 'Auto-correct now changes "duck" to something worse, but only in texts to your boss.', answer: 'bug', quip: 'Reproduced 100% of the time, only on Fridays at 4:59 PM.' },
+      { version: 'v2026.3', category: 'COMMUTE', text: 'Every traffic light on your route turns green as you approach it.', answer: 'buff', quip: 'Side effect: arriving early and sitting in the car for 11 minutes anyway.' },
+      { version: 'v4.0.4', category: 'FOOD', text: 'Leftovers now expire exactly one hour before you remember they exist.', answer: 'nerf', quip: 'Fridge firmware refuses to display the mystery container contents.' },
+      { version: 'v1.7', category: 'SOCIAL', text: 'Group chats now automatically mute anyone who replies "k".', answer: 'buff', quip: 'Silence has never been so peaceful, or so passive-aggressive.' },
+      { version: 'v8.8', category: 'HOME', text: 'Socks entering the dryer occasionally exit as a single sock with no partner.', answer: 'bug', quip: 'Engineers suspect a hidden dimension behind the lint trap.' }
+    ],
+    [ // Day 3
+      { version: 'v2.3.1', category: 'WORK', text: 'The printer jams only when the document is due in two minutes.', answer: 'bug', quip: 'Deadline detection sensor found in printer firmware; removal scheduled "soon."' },
+      { version: 'v6.0', category: 'SLEEP', text: 'Your alarm now snoozes itself politely if you had a rough night.', answer: 'buff', quip: 'Morning meetings have been rescheduled to "whenever."' },
+      { version: 'v3.3', category: 'LIFE', text: 'Umbrellas now guarantee rain, but only if you remembered to bring one.', answer: 'nerf', quip: 'Leaving it home remains the only known weather-control exploit.' },
+      { version: 'v9.1', category: 'TECH', text: 'Wi-Fi signal is strongest in the one room where you never sit.', answer: 'nerf', quip: 'Router placed by an interior designer who hates video calls.' },
+      { version: 'v1.2', category: 'FOOD', text: 'Toast now lands butter-side down 50% less often.', answer: 'buff', quip: 'Physicists furious; cats unimpressed.' }
+    ],
+    [ // Day 4
+      { version: 'v7.4', category: 'WORK', text: 'Replying "per my last email" now triggers a gentle cooldown on all parties.', answer: 'buff', quip: 'Office tension reduced; passive aggression re-routed to sticky notes.' },
+      { version: 'v2.2', category: 'HOME', text: 'The smoke alarm chirps once every 40 minutes, only between 2 and 4 AM.', answer: 'bug', quip: 'Battery is 9 feet up and the ladder is in the garage. Coincidence?' },
+      { version: 'v2026.7', category: 'SHOPPING', text: 'The checkout line you pick is now always the slowest one.', answer: 'nerf', quip: 'Switching lines moves the slowness with you. Devs call this "balance."' },
+      { version: 'v4.4', category: 'LIFE', text: 'Headphones untangle themselves the moment you put them in your pocket.', answer: 'bug', quip: 'Pocket physics remain undocumented in the official spec.' },
+      { version: 'v3.0', category: 'HEALTH', text: 'Drinking a full glass of water now counts as a completed daily quest.', answer: 'buff', quip: 'Achievement unlocked: Hydrated Human (Common).' }
+    ],
+    [ // Day 5
+      { version: 'v1.0.1', category: 'TECH', text: 'Video calls now freeze your face on the least flattering frame possible.', answer: 'bug', quip: 'Frame selection algorithm appears to be trained by your siblings.' },
+      { version: 'v5.5', category: 'WORK', text: 'Lunch breaks extended by 15 minutes, and nobody schedules over them anymore.', answer: 'buff', quip: 'Sandwich morale at an all-time high.' },
+      { version: 'v2.8', category: 'COMMUTE', text: 'The bus now leaves 30 seconds before you arrive at the stop, every time.', answer: 'nerf', quip: 'Timing precision is impressive, just aimed in the wrong direction.' },
+      { version: 'v6.6.6', category: 'HOME', text: 'Remote controls now teleport under couch cushions when not in use.', answer: 'bug', quip: 'Cushion dimension also contains 14 pens and a TV guide from 2009.' },
+      { version: 'v3.9', category: 'COFFEE', text: 'Coffee shops now charge extra for oat milk, even when you ask nicely.', answer: 'nerf', quip: 'Oat lobby declines to comment.' }
+    ],
+    [ // Day 6
+      { version: 'v2026.9', category: 'LIFE', text: 'Keys now glow softly when you have been looking for them for over a minute.', answer: 'buff', quip: 'Keys were in your hand the whole time, but now you know faster.' },
+      { version: 'v4.1', category: 'TECH', text: 'Software updates now install only while you are presenting your screen.', answer: 'bug', quip: 'Update scheduler has a flair for dramatic timing.' },
+      { version: 'v7.0', category: 'FOOD', text: 'Chips bags now contain 20% more air and 20% less chips.', answer: 'nerf', quip: 'Air is free-range and locally sourced, according to the label.' },
+      { version: 'v2.5', category: 'SOCIAL', text: 'Small talk about the weather has been replaced with genuinely interesting topics.', answer: 'buff', quip: 'Elevator rides now 40% less awkward.' },
+      { version: 'v8.2', category: 'SLEEP', text: 'The neighbor\'s dog barks only during the exact hour you try to nap.', answer: 'nerf', quip: 'Dog claims it is a coincidence. Dog is lying.' }
+    ],
+    [ // Day 7
+      { version: 'v3.6', category: 'WORK', text: 'The "Reply All" button has been moved behind a 5-second confirmation countdown.', answer: 'buff', quip: 'Company-wide "Thanks!" emails down 98%.' },
+      { version: 'v1.3', category: 'HOME', text: 'The washing machine now adds one mystery sock that belongs to nobody.', answer: 'bug', quip: 'Sock origin unknown; sock is slightly damp and suspiciously confident.' },
+      { version: 'v9.0', category: 'TECH', text: 'Password rules now require a haiku, a zodiac sign, and your childhood fear.', answer: 'nerf', quip: 'Security improved; memory of passwords reduced to zero.' },
+      { version: 'v4.8', category: 'FOOD', text: 'Microwave popcorn now has zero unpopped kernels.', answer: 'buff', quip: 'Dentists and half-popped kernel enthusiasts devastated.' },
+      { version: 'v2.1', category: 'LIFE', text: 'Doors you push now have a tiny "pull" sign hidden behind your hand.', answer: 'bug', quip: 'Sign placement reviewed; reviewers pushed the door.' }
+    ],
+    [ // Day 8
+      { version: 'v6.3', category: 'COMMUTE', text: 'GPS now says "recalculating" in a disappointed tone.', answer: 'nerf', quip: 'Route unchanged; emotional damage increased.' },
+      { version: 'v2026.11', category: 'WORK', text: 'Out-of-office auto-replies now actually mean you are out of office.', answer: 'buff', quip: 'Revolutionary concept rolled out to early adopters.' },
+      { version: 'v5.0.5', category: 'TECH', text: 'Notifications arrive all at once, exactly when you finally fall asleep.', answer: 'bug', quip: 'Notification batching described internally as "a feature for engagement."' },
+      { version: 'v3.4', category: 'HOME', text: 'Houseplants thrive when forgotten and wilt when lovingly watered.', answer: 'bug', quip: 'Plants appear to be running their own patch schedule.' },
+      { version: 'v7.7', category: 'FOOD', text: 'Ice cream now melts 25% slower on hot days.', answer: 'buff', quip: 'Summer officially saved, one cone at a time.' }
+    ],
+    [ // Day 9
+      { version: 'v2.9', category: 'LIFE', text: 'Sneezes now come in threes, but the third one never shows up.', answer: 'bug', quip: 'Players report waiting up to 6 hours for the third sneeze.' },
+      { version: 'v4.2', category: 'WORK', text: 'Shared spreadsheets now lock the cell someone else is editing, with a polite note.', answer: 'buff', quip: 'Fewer "who deleted column F" investigations this quarter.' },
+      { version: 'v8.0', category: 'SHOPPING', text: 'Items on your grocery list are now always on the top shelf, just out of reach.', answer: 'nerf', quip: 'Step stool sales up; dignity down.' },
+      { version: 'v1.6', category: 'TECH', text: 'Bluetooth headphones now connect instantly to the device you actually want.', answer: 'buff', quip: 'No longer pairing with the smart fridge. Progress!' },
+      { version: 'v5.3', category: 'COFFEE', text: 'The office coffee pot is always empty, with just enough left to stain the bottom.', answer: 'nerf', quip: 'Whoever left that last sip has not been identified. Yet.' }
+    ],
+    [ // Day 10
+      { version: 'v3.7', category: 'HOME', text: 'Drawers labeled "miscellaneous" now contain exactly what you need.', answer: 'buff', quip: 'Junk drawer promoted to "strategic reserve."' },
+      { version: 'v9.9', category: 'TECH', text: 'Caps Lock activates itself whenever you type a password.', answer: 'bug', quip: 'Account locked after 3 attempts. Caps Lock remains on.' },
+      { version: 'v2.4', category: 'SLEEP', text: 'Falling asleep now takes 3 minutes instead of 45.', answer: 'buff', quip: 'Counting sheep retired with full pension.' },
+      { version: 'v6.1', category: 'COMMUTE', text: 'Parking spots near the entrance are now reserved for people who arrived yesterday.', answer: 'nerf', quip: 'Time travelers delighted; everyone else walks.' },
+      { version: 'v4.6', category: 'SOCIAL', text: 'Waving back at someone who was waving at the person behind you.', answer: 'bug', quip: 'Social collision detected; recovery animation lasts 3 business days.' }
+    ],
+    [ // Day 11
+      { version: 'v2026.5', category: 'WORK', text: 'Calendar invites now include an agenda, a goal, and an end time that is respected.', answer: 'buff', quip: 'Meetings end on time. Historians are investigating.' },
+      { version: 'v7.2', category: 'FOOD', text: 'Avocados ripen from "rock" to "guacamole" in a 4-minute window overnight.', answer: 'bug', quip: 'Avocado ripeness state machine has no intermediate states.' },
+      { version: 'v1.8', category: 'TECH', text: 'Loading spinners now stay on screen 10 seconds longer for suspense.', answer: 'nerf', quip: 'Suspense not requested by any user.' },
+      { version: 'v5.9', category: 'HOME', text: 'The thermostat now pleases every member of the household at once.', answer: 'buff', quip: 'Previously considered impossible by three generations of engineers.' },
+      { version: 'v3.2', category: 'LIFE', text: 'Paper cuts now occur only on the fingertip you use most.', answer: 'nerf', quip: 'Paper cut targeting system is eerily accurate.' }
+    ],
+    [ // Day 12
+      { version: 'v8.4', category: 'TECH', text: 'Typing "..." in a chat now sends a full paragraph you did not write.', answer: 'bug', quip: 'Predictive text predicted drama. Users did not.' },
+      { version: 'v2.6', category: 'SLEEP', text: 'Your pillow stays cool on both sides all night.', answer: 'buff', quip: 'The legendary cool side is now the only side.' },
+      { version: 'v6.8', category: 'WORK', text: 'Every "quick sync" now runs at least 45 minutes.', answer: 'nerf', quip: 'The word "quick" has been removed from the office dictionary for accuracy.' },
+      { version: 'v4.0', category: 'COMMUTE', text: 'Your favorite song comes on the radio just as you reach your destination.', answer: 'bug', quip: 'Radio DJ timing algorithm suspected of being sentient.' },
+      { version: 'v9.3', category: 'SHOPPING', text: 'Online orders now arrive a day earlier than promised.', answer: 'buff', quip: 'Delivery drivers now greeted like celebrities.' }
+    ],
+    [ // Day 13
+      { version: 'v1.5', category: 'HOME', text: 'The TV remote volume jumps from 4 to 40 in a single press.', answer: 'bug', quip: 'Neighbors now know exactly what you are watching.' },
+      { version: 'v5.1', category: 'LIFE', text: 'Rain starts the moment your car wash finishes.', answer: 'nerf', quip: 'Car wash owners deny any involvement.' },
+      { version: 'v7.5', category: 'WORK', text: 'Email signatures now auto-remove "Sent from my phone" apologies.', answer: 'buff', quip: 'Typos remain, but now they are honest typos.' },
+      { version: 'v3.8', category: 'FOOD', text: 'The vending machine drops your snack and it actually falls.', answer: 'buff', quip: 'Snack successfully retrieved on the first try. Footage under review.' },
+      { version: 'v2.7', category: 'SOCIAL', text: 'Saying "you too" to the waiter who says "enjoy your meal."', answer: 'bug', quip: 'Known issue; workaround is moving to a new city.' }
+    ],
+    [ // Day 14
+      { version: 'v6.4', category: 'TECH', text: 'Phone screens now stay readable in bright sunlight.', answer: 'buff', quip: 'Squinting reduced by 70%; outdoor map-reading finally viable.' },
+      { version: 'v9.6', category: 'COFFEE', text: 'Decaf is now served whenever you order regular coffee before an exam.', answer: 'nerf', quip: 'Barista insists the label said "regular." Label disagrees.' },
+      { version: 'v4.3', category: 'HOME', text: 'The cat sits on the keyboard only when you are typing something important.', answer: 'bug', quip: 'Cat output: "jjjjjjjjjjjjjjjjjjjjjjj". Cat is pleased.' },
+      { version: 'v8.1', category: 'COMMUTE', text: 'Elevators now skip your floor when you are running late.', answer: 'nerf', quip: 'Elevator claims it was "express." It was not.' },
+      { version: 'v2026.10', category: 'LIFE', text: 'Finding money in an old jacket pocket now happens twice as often.', answer: 'buff', quip: 'Past-you is officially the best gift giver.' }
+    ],
+    [ // Day 15
+      { version: 'v5.7', category: 'WORK', text: 'The office group chat now has a separate channel for birthday announcements.', answer: 'buff', quip: 'Actual work messages finally visible again.' },
+      { version: 'v3.5', category: 'TECH', text: 'Streaming services buffer at the most dramatic moment of every episode.', answer: 'bug', quip: 'Cliffhanger detection appears to be built into the buffering logic.' },
+      { version: 'v7.9', category: 'FOOD', text: 'Pizza delivery now arrives cold, 20 minutes after the "delivered" notification.', answer: 'nerf', quip: 'Notification was delivered hot; pizza was not.' },
+      { version: 'v1.1', category: 'SLEEP', text: 'Dreams now come with a "previously on" recap when you wake up mid-dream.', answer: 'buff', quip: 'Finally, continuity for the recurring dream about being late for a test.' },
+      { version: 'v6.2', category: 'HOME', text: 'Fitted sheets fold themselves perfectly on the first try.', answer: 'buff', quip: 'Linen closet celebrates with a rare moment of order.' }
+    ]
+  ];
+
+  var ICONS = { buff: '⬆️', nerf: '⬇️', bug: '🐞' };
+  var LABELS = { buff: 'Buff', nerf: 'Nerf', bug: 'Bug' };
+
+  // ---------------- Storage ----------------
+  var store = {
+    get: function (k, fb) { try { var v = localStorage.getItem(k); return v == null ? fb : JSON.parse(v); } catch (e) { return fb; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  };
+
+  function defaults() {
+    return {
+      muted: false,
+      adFreeUntil: 0,
+      hubPassPreview: false,
+      streak: 0,
+      bestStreak: 0,
+      lastDailyDate: null,
+      totalPlayed: 0,
+      totalCorrect: 0,
+      daily: {},      // dateKey -> { dayNumber, picks:[], correct:[], score, completed }
+      archive: {}     // curated day index (1..15) -> { best, plays, last }
+    };
+  }
+  var saved = store.get(STORE_KEY, null);
+  var S = defaults();
+  if (saved && typeof saved === 'object') {
+    for (var key in S) { if (Object.prototype.hasOwnProperty.call(saved, key) && saved[key] != null) S[key] = saved[key]; }
+    if (typeof S.daily !== 'object') S.daily = {};
+    if (typeof S.archive !== 'object') S.archive = {};
+  }
+  function persist() { store.set(STORE_KEY, S); }
+
+  // ---------------- Dates ----------------
+  function dateKey(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function localDayNumber(d) { return Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000); }
+  var EPOCH_NUM = Math.floor(Date.UTC(EPOCH.y, EPOCH.m - 1, EPOCH.d) / 86400000);
+  function dayNumberFor(d) { return localDayNumber(d) - EPOCH_NUM + 1; }
+  function mod(n, m) { return ((n % m) + m) % m; }
+  function curatedIndexFor(dayNumber) { return mod(dayNumber - 1, DAYS.length); } // 0-based
+  function todayNumber() { return dayNumberFor(new Date()); }
+  function todayKey() { return dateKey(new Date()); }
+  function yesterdayKey() { var d = new Date(); d.setDate(d.getDate() - 1); return dateKey(d); }
+  function displayStreak() {
+    if (S.lastDailyDate === todayKey() || S.lastDailyDate === yesterdayKey()) return S.streak || 0;
+    return 0;
+  }
+  function accuracyText() {
+    if (!S.totalPlayed) return '—';
+    return Math.round((S.totalCorrect / S.totalPlayed) * 100) + '%';
+  }
+  function msUntilTomorrow() {
+    var n = new Date(); var t = new Date(n.getFullYear(), n.getMonth(), n.getDate() + 1, 0, 0, 0, 0);
+    return Math.max(0, t - n);
+  }
+
+  // ---------------- DOM helpers ----------------
+  function $(id) { return document.getElementById(id); }
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  var view = $('view');
+
+  var toastTimer = 0;
+  function toast(msg) { var t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove('show'); }, 1700); }
+
+  // ---------------- Audio ----------------
+  var audioCtx = null;
+  function unlockAudio() {
+    if (S.muted) return;
+    try {
+      if (!audioCtx) { var AC = window.AudioContext || window.webkitAudioContext; if (AC) audioCtx = new AC(); }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
+    } catch (e) { audioCtx = null; }
+  }
+  function tone(freq, start, dur, type, gain, slideTo) {
+    if (!audioCtx || S.muted) return;
+    try {
+      var t0 = audioCtx.currentTime + start;
+      var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+      o.type = type || 'sine';
+      o.frequency.setValueAtTime(freq, t0);
+      if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(gain || 0.12, t0 + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(audioCtx.destination);
+      o.start(t0); o.stop(t0 + dur + 0.03);
+    } catch (e) {}
+  }
+  var sfx = {
+    flip: function () { tone(1400, 0, 0.05, 'triangle', 0.06, 900); },
+    correct: function (kind) {
+      if (kind === 'nerf') { tone(520, 0, 0.09, 'square', 0.05); tone(700, 0.08, 0.12, 'square', 0.05); tone(880, 0.17, 0.16, 'triangle', 0.08); }
+      else if (kind === 'bug') { tone(660, 0, 0.07, 'square', 0.06); tone(990, 0.08, 0.12, 'square', 0.06); tone(1320, 0.18, 0.14, 'triangle', 0.07); }
+      else { tone(660, 0, 0.1, 'sine', 0.1); tone(880, 0.09, 0.1, 'sine', 0.1); tone(1320, 0.18, 0.22, 'sine', 0.09); }
+    },
+    wrong: function () { tone(300, 0, 0.28, 'sawtooth', 0.07, 120); tone(150, 0.05, 0.25, 'square', 0.04, 90); },
+    bugBlip: function () { tone(880, 0, 0.06, 'square', 0.05); tone(440, 0.07, 0.08, 'square', 0.05); },
+    victory: function () { [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) { tone(f, i * 0.09, 0.5, 'triangle', 0.08); }); tone(261.63, 0, 0.8, 'sine', 0.05); },
+    click: function () { tone(700, 0, 0.04, 'triangle', 0.04); }
+  };
+  function renderMute() {
+    var b = $('muteBtn');
+    b.textContent = S.muted ? '🔇' : '🔊';
+    b.setAttribute('aria-pressed', S.muted ? 'true' : 'false');
+    b.setAttribute('aria-label', S.muted ? 'Unmute sound' : 'Mute sound');
+  }
+  function toggleMute() { S.muted = !S.muted; persist(); renderMute(); if (!S.muted) { unlockAudio(); sfx.click(); } toast(S.muted ? 'Sound muted' : 'Sound on'); }
+
+  // ---------------- State ----------------
+  var state = 'START';      // START | PLAYING | SUMMARY | ARCHIVE
+  var run = null;           // { mode:'daily'|'archive', dayNumber, idx, notes, i, picks:[], correct:[], answered, score, isNewDaily }
+  var lastSummary = null;   // { mode, dayNumber, picks, correct, score, streak }
+  var archiveReturn = 'START';
+
+  function todayRecord() {
+    var r = S.daily[todayKey()];
+    return (r && r.completed) ? r : null;
+  }
+
+  // ---------------- Rendering ----------------
+  function renderStart() {
+    state = 'START';
+    var dn = todayNumber();
+    var done = todayRecord();
+    $('fileLabel').textContent = 'CHANGELOG.md — boringworksite.com';
+    view.innerHTML =
+      '<section class="view" aria-labelledby="titleH">' +
+        '<div class="eyebrow"><span class="badge">DAY #' + dn + '</span><span class="badge">v' + VERSION + '</span><span class="badge">STREAK 🔥 ' + displayStreak() + '</span></div>' +
+        '<h1 id="titleH">Patch Day <span class="v">#' + dn + '</span></h1>' +
+        '<p class="lede">Five changelog notes for real life. Tag each one as a <b>Buff</b>, a <b>Nerf</b>, or a <b>Bug</b>.</p>' +
+        '<div class="guide" aria-label="How to play">' +
+          '<div class="g buff"><span class="ic" aria-hidden="true">⬆️</span><b>Buff</b><small>Life upgrade</small></div>' +
+          '<div class="g nerf"><span class="ic" aria-hidden="true">⬇️</span><b>Nerf</b><small>Unfair downgrade</small></div>' +
+          '<div class="g bug"><span class="ic" aria-hidden="true">🐞</span><b>Bug</b><small>Glitch in reality</small></div>' +
+        '</div>' +
+        '<p class="howto kb-only">Keys: 1 / ← Buff · 2 / ↓ Nerf · 3 / → Bug · Enter = next</p>' +
+        '<div class="stats">' +
+          '<div class="stat"><div class="k">Streak</div><div class="val">🔥 ' + displayStreak() + '</div></div>' +
+          '<div class="stat"><div class="k">Best Streak</div><div class="val">' + (S.bestStreak || 0) + '</div></div>' +
+          '<div class="stat"><div class="k">Accuracy</div><div class="val">' + accuracyText() + '</div></div>' +
+        '</div>' +
+        '<div class="btn-row">' +
+          (done
+            ? '<button class="btn primary" id="playBtn" type="button">View Today\'s Results (' + done.score + '/5)</button>'
+            : '<button class="btn primary" id="playBtn" type="button">Play Today\'s Patch</button>') +
+          '<button class="btn" id="archiveBtn" type="button">Practice / Archive</button>' +
+        '</div>' +
+      '</section>';
+    $('playBtn').addEventListener('click', function () {
+      unlockAudio();
+      if (todayRecord()) showStoredDaily(); else startRun('daily', todayNumber());
+    });
+    $('archiveBtn').addEventListener('click', function () { unlockAudio(); sfx.click(); archiveReturn = 'START'; renderArchive(); });
+  }
+
+  function progressHTML(i, picks, correct, answered) {
+    var h = '<div class="progress" aria-hidden="true">';
+    for (var k = 0; k < 5; k++) {
+      var cls = '';
+      if (k < picks.length) cls = correct[k] ? 'ok' : 'miss';
+      else if (k === i) cls = 'cur';
+      h += '<i class="' + cls + '"></i>';
+    }
+    return h + '</div><span class="prog-label">' + (i + 1) + ' / 5</span>';
+  }
+
+  function renderPlay() {
+    state = 'PLAYING';
+    var n = run.notes[run.i];
+    var modeBadge = run.mode === 'daily' ? 'Daily #' + run.dayNumber : 'Archive · Day #' + (run.idx + 1);
+    $('fileLabel').textContent = (run.mode === 'daily' ? 'patch-day-' + run.dayNumber : 'archive-day-' + (run.idx + 1)) + '.md — release notes';
+    view.innerHTML =
+      '<section class="view" aria-labelledby="noteText">' +
+        '<div class="run-head"><span class="badge' + (run.mode === 'daily' ? ' live' : '') + '">' + esc(modeBadge) + '</span><span class="badge">STREAK 🔥 ' + displayStreak() + '</span></div>' +
+        '<div class="run-head" style="margin-bottom:0">' + progressHTML(run.i, run.picks, run.correct, run.answered) + '</div>' +
+        '<article class="note" id="noteCard">' +
+          '<div class="note-tags"><span class="tag ver">' + esc(n.version) + '</span><span class="tag cat">' + esc(n.category) + '</span></div>' +
+          '<p class="note-text" id="noteText">' + esc(n.text) + '</p>' +
+        '</article>' +
+        '<div class="answers" role="group" aria-label="Choose Buff, Nerf, or Bug">' +
+          ansBtn('buff', '1') + ansBtn('nerf', '2') + ansBtn('bug', '3') +
+        '</div>' +
+        '<p class="keys-hint kb-only">1 / ← Buff · 2 / ↓ Nerf · 3 / → Bug</p>' +
+        '<div id="fbSlot"></div>' +
+      '</section>';
+    Array.prototype.forEach.call(view.querySelectorAll('.ans'), function (b) {
+      b.addEventListener('click', function () { unlockAudio(); answer(b.getAttribute('data-a')); });
+    });
+    sfx.flip();
+  }
+  function ansBtn(a, k) {
+    return '<button class="ans" type="button" data-a="' + a + '"><span class="k kb-only" aria-hidden="true">' + k + '</span><span class="ic" aria-hidden="true">' + ICONS[a] + '</span><span>' + LABELS[a] + '</span></button>';
+  }
+
+  function startRun(mode, dayNumber) {
+    var idx = curatedIndexFor(dayNumber);
+    run = { mode: mode, dayNumber: dayNumber, idx: idx, notes: DAYS[idx], i: 0, picks: [], correct: [], answered: false, score: 0 };
+    renderPlay();
+  }
+
+  function answer(pick) {
+    if (state !== 'PLAYING' || run.answered) return;
+    if (!ICONS[pick]) return;
+    run.answered = true;
+    var n = run.notes[run.i];
+    var ok = pick === n.answer;
+    run.picks.push(pick); run.correct.push(ok);
+    if (ok) run.score++;
+
+    var card = $('noteCard');
+    card.classList.add(ok ? 'ok-' + n.answer : 'wrong');
+    Array.prototype.forEach.call(view.querySelectorAll('.ans'), function (b) {
+      var a = b.getAttribute('data-a');
+      b.disabled = true;
+      if (a === n.answer) { b.classList.add('right'); b.insertAdjacentHTML('afterbegin', '<span class="mark" aria-hidden="true">✓</span>'); }
+      else if (a === pick) { b.classList.add('picked-wrong'); b.insertAdjacentHTML('afterbegin', '<span class="mark" aria-hidden="true">✗</span>'); }
+      else b.classList.add('dim');
+    });
+    // update progress
+    var prog = view.querySelector('.progress');
+    if (prog) prog.outerHTML = progressHTML(run.i, run.picks, run.correct, true).split('</div>')[0] + '</div>';
+
+    if (ok) sfx.correct(n.answer); else sfx.wrong();
+
+    var last = run.i === 4;
+    $('fbSlot').innerHTML =
+      '<div class="feedback" role="status" aria-live="polite">' +
+        '<div class="fb-head"><span class="fb-badge ' + (ok ? 'ok' : 'miss') + '">' + (ok ? '✓ Correct' : '✗ Missed') + '</span>' +
+        '<span class="fb-answer">' + (ok ? 'It\'s a ' : 'It was a ') + LABELS[n.answer] + ' ' + ICONS[n.answer] + '</span></div>' +
+        '<p class="quip">"' + esc(n.quip) + '"</p>' +
+        '<button class="btn primary" id="nextBtn" type="button">' + (last ? 'See Summary →' : 'Next Note →') + '</button>' +
+        '<p class="keys-hint kb-only">Press Enter or Space to continue</p>' +
+      '</div>';
+    $('nextBtn').addEventListener('click', function () { unlockAudio(); next(); });
+    try { $('nextBtn').focus({ preventScroll: true }); } catch (e) {}
+  }
+
+  var advancing = false;
+  function next() {
+    if (state !== 'PLAYING' || !run.answered || advancing) return;
+    advancing = true;
+    if (run.i < 4) { run.i++; run.answered = false; renderPlay(); }
+    else finishRun();
+    advancing = false;
+  }
+
+  function finishRun() {
+    var score = run.score;
+    S.totalPlayed += 5; S.totalCorrect += score;
+    if (run.mode === 'daily') {
+      var tk = todayKey();
+      var already = S.daily[tk] && S.daily[tk].completed;
+      if (!already) {
+        if (S.lastDailyDate === yesterdayKey()) S.streak = (S.streak || 0) + 1; else S.streak = 1;
+        S.lastDailyDate = tk;
+        if (S.streak > (S.bestStreak || 0)) S.bestStreak = S.streak;
+      }
+      S.daily[tk] = { dayNumber: run.dayNumber, picks: run.picks.slice(), correct: run.correct.slice(), score: score, completed: true };
+    }
+    var akey = String(run.idx + 1);
+    var prev = S.archive[akey] || { best: 0, plays: 0 };
+    S.archive[akey] = { best: Math.max(prev.best || 0, score), plays: (prev.plays || 0) + 1, last: score };
+    persist();
+    lastSummary = { mode: run.mode, dayNumber: run.dayNumber, idx: run.idx, picks: run.picks.slice(), correct: run.correct.slice(), score: score, streak: displayStreak() };
+    renderSummary(true);
+    callHook('onGameComplete', { gameId: GAME_ID, mode: run.mode, dayNumber: run.mode === 'daily' ? run.dayNumber : run.idx + 1, score: score, streak: displayStreak() });
+  }
+
+  function showStoredDaily() {
+    var r = todayRecord();
+    if (!r) { renderStart(); return; }
+    lastSummary = { mode: 'daily', dayNumber: r.dayNumber, idx: curatedIndexFor(r.dayNumber), picks: r.picks.slice(), correct: r.correct.slice(), score: r.score, streak: displayStreak() };
+    renderSummary(false);
+  }
+
+  function stripIcons(sum) {
+    var out = [];
+    for (var k = 0; k < 5; k++) out.push(sum.correct[k] ? '🟩' : '⬜');
+    return out;
+  }
+  function shareText(sum) {
+    var strip = stripIcons(sum).join('');
+    if (sum.mode === 'daily') return '🛠️ Patch Day #' + sum.dayNumber + ' — ' + sum.score + '/5 · ' + strip + ' · Streak ' + displayStreak() + ' · ' + DOMAIN;
+    return '🛠️ Patch Day Archive #' + (sum.idx + 1) + ' — ' + sum.score + '/5 · ' + strip + ' · ' + DOMAIN;
+  }
+
+  var summaryMountedAt = -1e9;
+  var SUMMARY_GUARD_MS = 500;
+  function summaryGuarded() { return performance.now() - summaryMountedAt < SUMMARY_GUARD_MS; }
+  function renderSummary(fresh) {
+    summaryMountedAt = performance.now();
+    state = 'SUMMARY';
+    var sum = lastSummary;
+    var notes = DAYS[sum.idx];
+    var isDaily = sum.mode === 'daily';
+    $('fileLabel').textContent = 'SUMMARY.md — ' + (isDaily ? 'patch day #' + sum.dayNumber : 'archive day #' + (sum.idx + 1));
+    var title = sum.score === 5 ? 'Flawless deploy! 🚀' : sum.score === 4 ? 'Shipped with minor issues 🎉' : sum.score === 3 ? 'Works on my machine 🛠️' : sum.score >= 1 ? 'Needs a hotfix 🧯' : 'Rollback required ⏪';
+    var strip = stripIcons(sum);
+    var stripHTML = '';
+    for (var k = 0; k < 5; k++) stripHTML += '<span class="' + (sum.correct[k] ? 'ok' : 'miss') + '" aria-label="' + (sum.correct[k] ? 'Correct' : 'Missed') + '">' + strip[k] + '</span>';
+    var bd = '';
+    for (var j = 0; j < 5; j++) {
+      var n = notes[j];
+      bd += '<li>' + (sum.correct[j] ? '✅' : '❌') + ' <span class="tag ver">' + esc(n.version) + '</span> ' + esc(n.text) +
+        '<span class="r">You: ' + LABELS[sum.picks[j]] + ' ' + ICONS[sum.picks[j]] + ' · Answer: ' + LABELS[n.answer] + ' ' + ICONS[n.answer] + '</span></li>';
+    }
+    view.innerHTML =
+      '<section class="view" aria-labelledby="sumH">' +
+        '<div class="eyebrow"><span class="badge' + (isDaily ? ' live' : '') + '">' + (isDaily ? 'Daily #' + sum.dayNumber + ' Complete' : 'Archive · Day #' + (sum.idx + 1) + ' Complete') + '</span></div>' +
+        '<div class="score-big"><div class="n" id="sumH">' + sum.score + '<small>/5</small></div><div class="t">' + title + '</div></div>' +
+        '<div class="strip" aria-label="Result strip">' + stripHTML + '</div>' +
+        '<div class="stats">' +
+          '<div class="stat"><div class="k">Accuracy</div><div class="val">' + Math.round(sum.score / 5 * 100) + '%</div></div>' +
+          '<div class="stat"><div class="k">' + (isDaily ? 'Streak' : 'Lifetime') + '</div><div class="val">' + (isDaily ? '🔥 ' + displayStreak() : accuracyText()) + '</div></div>' +
+          '<div class="stat"><div class="k">Best Streak</div><div class="val">' + (S.bestStreak || 0) + '</div></div>' +
+        '</div>' +
+        '<p class="share-preview" id="sharePreview"></p>' +
+        '<div class="btn-row">' +
+          '<button class="btn primary" id="copyBtn" type="button">📋 Copy Share Card</button>' +
+          '<div class="btn-row two">' +
+            '<button class="btn" id="archiveBtn2" type="button">Practice / Archive</button>' +
+            '<button class="btn" id="homeBtn" type="button">Home</button>' +
+          '</div>' +
+          '<button class="btn ad" id="adBtn" type="button">▶ Watch Ad · 30m Ad-Free (Demo)</button>' +
+        '</div>' +
+        '<details class="breakdown"><summary>Review all 5 notes</summary><ul class="bd-list">' + bd + '</ul></details>' +
+        (isDaily ? '<p class="next-daily" id="nextDaily"></p>' : '') +
+        '<div class="center"><button class="linkish" id="bugLink" type="button">🐞 Report Bug / Suggest a Patch Note</button></div>' +
+      '</section>';
+    $('sharePreview').textContent = shareText(sum);
+    $('copyBtn').addEventListener('click', function () { if (summaryGuarded()) return; unlockAudio(); copyShare(); });
+    $('archiveBtn2').addEventListener('click', function () { if (summaryGuarded()) return; unlockAudio(); sfx.click(); archiveReturn = 'SUMMARY'; renderArchive(); });
+    $('homeBtn').addEventListener('click', function () { if (summaryGuarded()) return; unlockAudio(); sfx.click(); renderStart(); });
+    $('adBtn').addEventListener('click', function () { if (summaryGuarded()) return; unlockAudio(); requestAdFree(); });
+    $('bugLink').addEventListener('click', function () { if (summaryGuarded()) return; openBug('bug'); });
+    var bdSum = view.querySelector('details.breakdown summary');
+    bdSum.addEventListener('click', function (e) { if (summaryGuarded()) e.preventDefault(); });
+    if (isDaily) updateCountdown();
+    if (fresh) {
+      sfx.victory();
+      if (sum.score >= 4) burstConfetti(sum.score === 5 ? 140 : 90);
+    }
+  }
+
+  function updateCountdown() {
+    var el = $('nextDaily');
+    if (!el) return;
+    var ms = msUntilTomorrow(); var s = Math.floor(ms / 1000);
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), ss = s % 60;
+    var nextDn = todayNumber() + 1;
+    el.textContent = 'Next daily: Patch Day #' + nextDn + ' in ' + h + 'h ' + String(m).padStart(2, '0') + 'm ' + String(ss).padStart(2, '0') + 's';
+  }
+  setInterval(function () { if (state === 'SUMMARY') updateCountdown(); }, 1000);
+
+  function copyShare() {
+    var text = shareText(lastSummary);
+    var btn = $('copyBtn');
+    function ok() { if (btn) { btn.textContent = '✅ Copied!'; setTimeout(function () { if (btn) btn.textContent = '📋 Copy Share Card'; }, 1800); } toast('Share card copied!'); }
+    function fallback() {
+      var done = false;
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; ta.style.top = '0';
+        document.body.appendChild(ta); ta.select(); ta.setSelectionRange(0, text.length);
+        done = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e) { done = false; }
+      if (done) ok(); else { toast('Copy failed — select the card text to copy.'); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(ok, fallback);
+    } else fallback();
+  }
+
+  // ---------------- Archive ----------------
+  function isUnlocked(cIdx) {
+    if (S.hubPassPreview) return true;
+    var todayIdx = curatedIndexFor(todayNumber());
+    var diff = mod(todayIdx - cIdx, DAYS.length); // 0 = today, 1 = yesterday's curated day ...
+    // If the cycle hasn't reached this curated day yet in the current cycle, treat by distance forward too.
+    var fwd = mod(cIdx - todayIdx, DAYS.length);
+    return diff <= 2 || fwd === 0;
+  }
+
+  function renderArchive() {
+    state = 'ARCHIVE';
+    var todayIdx = curatedIndexFor(todayNumber());
+    $('fileLabel').textContent = 'ARCHIVE.md — practice & past patches';
+    var cells = '';
+    for (var c = 0; c < DAYS.length; c++) {
+      var unlocked = isUnlocked(c);
+      var rec = S.archive[String(c + 1)];
+      var isToday = c === todayIdx;
+      var pill = isToday ? '<span class="pill today">Today</span>' : unlocked ? (S.hubPassPreview && mod(todayIdx - c, DAYS.length) > 2 ? '<span class="pill free">★ Pass</span>' : '<span class="pill free">Free</span>') : '<span class="pill locked">Hub Pass 🔒</span>';
+      var status = rec ? 'Best ' + rec.best + '/5' : (isToday && todayRecord() ? 'Best ' + todayRecord().score + '/5' : 'Not played');
+      cells += '<button class="day' + (unlocked ? '' : ' locked') + '" type="button" data-c="' + c + '" aria-label="Day #' + (c + 1) + (unlocked ? '' : ', locked, Hub Pass') + ', ' + status + '">' +
+        '<span class="d">Day #' + (c + 1) + '</span>' + pill + '<span class="s">' + status + '</span></button>';
+    }
+    view.innerHTML =
+      '<section class="view" aria-labelledby="archH">' +
+        '<div class="arch-head"><h2 id="archH">Practice / Archive</h2><span class="badge">15 DAYS · 75 NOTES</span></div>' +
+        '<p class="lede" style="margin-bottom:12px">Practice never changes your daily streak. Today and the 2 most recent days are free.</p>' +
+        '<div class="pass-toggle">' +
+          '<div class="txt"><b>★ Preview Hub Pass Unlock (Demo)</b>Unlocks every archive day so we can test the paid archive hook.</div>' +
+          '<button class="switch" id="passSwitch" type="button" role="switch" aria-checked="' + (S.hubPassPreview ? 'true' : 'false') + '" aria-label="Preview Hub Pass Unlock (Demo)"><span class="track"></span><span class="knob"></span></button>' +
+        '</div>' +
+        '<div class="day-grid">' + cells + '</div>' +
+        '<div class="arch-foot">' +
+          '<button class="btn ad" id="adBtn2" type="button">▶ Watch Ad · 30m Ad-Free (Demo)</button>' +
+          '<button class="btn" id="backBtn" type="button">← Back</button>' +
+        '</div>' +
+      '</section>';
+    $('passSwitch').addEventListener('click', function () {
+      unlockAudio();
+      S.hubPassPreview = !S.hubPassPreview; persist(); sfx.click();
+      renderArchive();
+      toast(S.hubPassPreview ? 'Hub Pass preview ON — all days unlocked' : 'Hub Pass preview OFF');
+    });
+    Array.prototype.forEach.call(view.querySelectorAll('.day'), function (b) {
+      b.addEventListener('click', function () {
+        unlockAudio();
+        var c = parseInt(b.getAttribute('data-c'), 10);
+        if (!isUnlocked(c)) { sfx.bugBlip(); openPass(c); return; }
+        // map curated index to a day number in the current cycle for labeling
+        startRun('archive', c + 1);
+      });
+    });
+    $('adBtn2').addEventListener('click', function () { unlockAudio(); requestAdFree(); });
+    $('backBtn').addEventListener('click', function () {
+      unlockAudio(); sfx.click();
+      if (archiveReturn === 'SUMMARY' && lastSummary) renderSummary(false); else renderStart();
+    });
+  }
+
+  // ---------------- Modals ----------------
+  var openModalId = null, lastFocus = null;
+  function anyModalOpen() { return !!openModalId; }
+  function openModal(id) {
+    lastFocus = document.activeElement;
+    openModalId = id;
+    $(id).classList.remove('hidden');
+  }
+  function closeModal(id) {
+    $(id).classList.add('hidden');
+    if (openModalId === id) openModalId = null;
+    if (lastFocus && lastFocus.focus) { try { lastFocus.focus({ preventScroll: true }); } catch (e) {} }
+  }
+  function closeAnyModal() {
+    if (openModalId === 'bugModal') closeBug();
+    else if (openModalId === 'passModal') closeModal('passModal');
+    // ad modal is not dismissible mid-simulation
+  }
+
+  // Bug / suggest
+  var bugTab = 'bug', suggestTag = 'buff', bugThanksTimer = 0;
+  function currentDayIndex() {
+    if (run && (state === 'PLAYING')) return run.mode === 'daily' ? run.dayNumber : run.idx + 1;
+    if (state === 'SUMMARY' && lastSummary) return lastSummary.mode === 'daily' ? lastSummary.dayNumber : lastSummary.idx + 1;
+    return todayNumber();
+  }
+  function currentScore() {
+    if (state === 'SUMMARY' && lastSummary) return lastSummary.score;
+    if (run && state === 'PLAYING') return run.score;
+    var r = todayRecord(); return r ? r.score : 0;
+  }
+  function setTab(t) {
+    bugTab = t;
+    $('tabBug').setAttribute('aria-selected', t === 'bug' ? 'true' : 'false');
+    $('tabSuggest').setAttribute('aria-selected', t === 'suggestion' ? 'true' : 'false');
+    $('paneBug').classList.toggle('hidden', t !== 'bug');
+    $('paneSuggest').classList.toggle('hidden', t !== 'suggestion');
+    $('bugSubmit').textContent = t === 'bug' ? 'Send Feedback' : 'Submit Patch Note';
+  }
+  function openBug(tab) {
+    clearTimeout(bugThanksTimer);
+    $('bugFormWrap').classList.remove('hidden'); $('bugThanks').classList.add('hidden');
+    $('bugNote').value = ''; $('suggestNote').value = '';
+    $('bugError').classList.add('hidden'); $('suggestError').classList.add('hidden');
+    $('bugNote').classList.remove('invalid'); $('suggestNote').classList.remove('invalid');
+    setTab(tab === 'suggestion' ? 'suggestion' : 'bug');
+    $('bugMeta').textContent = 'Auto-attached: ' + GAME_ID + ' v' + VERSION + ' · ' + window.innerWidth + '×' + window.innerHeight + ' · day ' + currentDayIndex() + ' · score ' + currentScore();
+    openModal('bugModal');
+    setTimeout(function () { try { $(bugTab === 'bug' ? 'bugNote' : 'suggestNote').focus({ preventScroll: true }); } catch (e) {} }, 40);
+  }
+  function closeBug() { clearTimeout(bugThanksTimer); closeModal('bugModal'); }
+  function bugQueue() { var q = store.get(BUG_KEY, []); return Array.isArray(q) ? q : []; }
+  function submitBug() {
+    var isSug = bugTab === 'suggestion';
+    var ta = $(isSug ? 'suggestNote' : 'bugNote');
+    var err = $(isSug ? 'suggestError' : 'bugError');
+    var note = (ta.value || '').trim();
+    if (!note) {
+      err.classList.remove('hidden'); ta.classList.add('invalid');
+      try { ta.focus({ preventScroll: true }); } catch (e) {}
+      return;
+    }
+    err.classList.add('hidden'); ta.classList.remove('invalid');
+    var payload = {
+      gameId: GAME_ID,
+      version: VERSION,
+      type: isSug ? 'suggestion' : 'bug',
+      viewport: { width: window.innerWidth, height: window.innerHeight, dpr: window.devicePixelRatio || 1 },
+      dayIndex: currentDayIndex(),
+      score: currentScore(),
+      timestamp: new Date().toISOString(),
+      note: note
+    };
+    if (isSug) payload.suggestedTag = suggestTag;
+    var q = bugQueue(); q.push(payload); store.set(BUG_KEY, q);
+    console.info('[BoringHub:BugReport]', payload);
+    var ep = window.BoringHubHooks && window.BoringHubHooks.bugReportEndpoint;
+    if (ep && window.fetch) { try { fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(function () {}); } catch (e) {} }
+    callHook('onBugReport', payload);
+    sfx.click();
+    $('bugFormWrap').classList.add('hidden'); $('bugThanks').classList.remove('hidden');
+    try { $('bugThanksClose').focus({ preventScroll: true }); } catch (e) {}
+    bugThanksTimer = setTimeout(closeBug, 2200);
+  }
+  $('bugBtn').addEventListener('click', function () { unlockAudio(); openBug('bug'); });
+  $('bugClose').addEventListener('click', closeBug);
+  $('bugThanksClose').addEventListener('click', closeBug);
+  $('bugSubmit').addEventListener('click', submitBug);
+  $('tabBug').addEventListener('click', function () { setTab('bug'); try { $('bugNote').focus({ preventScroll: true }); } catch (e) {} });
+  $('tabSuggest').addEventListener('click', function () { setTab('suggestion'); try { $('suggestNote').focus({ preventScroll: true }); } catch (e) {} });
+  Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (b) {
+    b.addEventListener('click', function () {
+      suggestTag = b.getAttribute('data-t');
+      Array.prototype.forEach.call(document.querySelectorAll('.seg button'), function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+    });
+  });
+  $('bugNote').addEventListener('input', function () { if (this.value.trim()) { $('bugError').classList.add('hidden'); this.classList.remove('invalid'); } });
+  $('suggestNote').addEventListener('input', function () { if (this.value.trim()) { $('suggestError').classList.add('hidden'); this.classList.remove('invalid'); } });
+
+  // Hub pass lock modal
+  function openPass(c) {
+    $('passText').textContent = 'Archive Day #' + (c + 1) + ' is a Hub Pass perk. Today\'s Patch and the 2 most recent days are always free.';
+    openModal('passModal');
+  }
+  $('passClose').addEventListener('click', function () { closeModal('passModal'); });
+  $('passOk').addEventListener('click', function () { closeModal('passModal'); });
+
+  // Backdrop click closes
+  ['bugModal', 'passModal'].forEach(function (id) {
+    $(id).addEventListener('pointerdown', function (e) { if (e.target === this) { if (id === 'bugModal') closeBug(); else closeModal(id); } });
+  });
+
+  // ---------------- Ads (demo stub) ----------------
+  var adFreeUntil = Number(S.adFreeUntil) || 0;
+  var adTimer = 0, adRunning = false;
+  function hubPass() { return !!(window.BoringHubHooks && window.BoringHubHooks.isHubPass); }
+  function isAdFree() { return Date.now() < adFreeUntil || hubPass(); }
+  function updateAdBadge() {
+    var b = $('adBadge');
+    if (hubPass()) { b.textContent = '★ Hub Pass'; b.classList.remove('hidden'); return; }
+    var left = adFreeUntil - Date.now();
+    if (left > 0) { var s = Math.ceil(left / 1000); var m = Math.floor(s / 60), ss = s % 60; b.textContent = 'Ad-Free: ' + m + ':' + (ss < 10 ? '0' : '') + ss; b.classList.remove('hidden'); }
+    else b.classList.add('hidden');
+  }
+  setInterval(updateAdBadge, 500);
+  function grantAdFree() {
+    adFreeUntil = Date.now() + 30 * 60 * 1000;
+    S.adFreeUntil = adFreeUntil; persist();
+    updateAdBadge(); sfx.correct('buff');
+    toast('Ad-Free unlocked for 30 minutes (demo)');
+  }
+  function requestAdFree() {
+    if (adRunning) return;
+    if (isAdFree()) { toast(hubPass() ? 'Hub Pass: already ad-free' : 'Ad-Free is already active'); return; }
+    var result = null;
+    try { if (window.BoringHubHooks && typeof window.BoringHubHooks.onRewardedAdRequest === 'function') result = window.BoringHubHooks.onRewardedAdRequest('ad-free-30'); } catch (e) { result = null; }
+    if (result && typeof result.then === 'function') { result.then(function (ok) { if (ok !== false) grantAdFree(); }, function () {}); return; }
+    adRunning = true;
+    openModal('adModal');
+    var fill = $('adFill'); fill.style.animation = 'none'; void fill.offsetWidth; fill.style.animation = '';
+    var left = 2; $('adCount').textContent = left;
+    clearInterval(adTimer);
+    adTimer = setInterval(function () {
+      left--; $('adCount').textContent = Math.max(0, left);
+      if (left <= 0) { clearInterval(adTimer); adRunning = false; closeModal('adModal'); grantAdFree(); }
+    }, 1000);
+  }
+
+  // ---------------- Confetti ----------------
+  var confettiCanvas = $('confetti'), cctx = confettiCanvas.getContext('2d');
+  var particles = [], confettiRAF = 0;
+  function sizeConfetti() {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    confettiCanvas.width = Math.floor(window.innerWidth * dpr); confettiCanvas.height = Math.floor(window.innerHeight * dpr);
+    cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  function burstConfetti(count) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    sizeConfetti();
+    var colors = ['#34d399', '#fb7185', '#fbbf24', '#7aa2ff', '#eef2ff'];
+    var w = window.innerWidth;
+    for (var i = 0; i < count; i++) {
+      particles.push({
+        x: w / 2 + (Math.random() - .5) * 80, y: window.innerHeight * 0.35,
+        vx: (Math.random() - .5) * 11, vy: -Math.random() * 11 - 4,
+        r: 4 + Math.random() * 5, rot: Math.random() * Math.PI, vr: (Math.random() - .5) * .3,
+        c: colors[i % colors.length], life: 1
+      });
+    }
+    if (!confettiRAF) confettiRAF = requestAnimationFrame(stepConfetti);
+  }
+  function stepConfetti() {
+    cctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.vy += 0.32; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.rot += p.vr; p.life -= 0.008;
+      if (p.life <= 0 || p.y > window.innerHeight + 20) { particles.splice(i, 1); continue; }
+      cctx.save(); cctx.globalAlpha = Math.max(0, Math.min(1, p.life * 1.5)); cctx.translate(p.x, p.y); cctx.rotate(p.rot);
+      cctx.fillStyle = p.c; cctx.fillRect(-p.r / 2, -p.r / 2, p.r, p.r * 0.6); cctx.restore();
+    }
+    if (particles.length) confettiRAF = requestAnimationFrame(stepConfetti);
+    else { confettiRAF = 0; cctx.clearRect(0, 0, window.innerWidth, window.innerHeight); }
+  }
+  window.addEventListener('resize', function () { if (particles.length) sizeConfetti(); });
+
+  // ---------------- Keyboard ----------------
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { if (anyModalOpen()) { e.preventDefault(); closeAnyModal(); } return; }
+    if (anyModalOpen()) return; // suppress all game/mute shortcuts while a modal is open
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var k = e.key;
+    if (k === 'm' || k === 'M') { e.preventDefault(); toggleMute(); return; }
+    if (state === 'PLAYING') {
+      if (!run.answered) {
+        var pick = null;
+        if (k === '1' || k === 'ArrowLeft') pick = 'buff';
+        else if (k === '2' || k === 'ArrowDown') pick = 'nerf';
+        else if (k === '3' || k === 'ArrowRight') pick = 'bug';
+        if (pick) { e.preventDefault(); unlockAudio(); answer(pick); }
+        else if (k === ' ' || k === 'Spacebar') { e.preventDefault(); }
+      } else if (k === 'Enter' || k === ' ' || k === 'Spacebar') {
+        var ae = document.activeElement;
+        if (k === 'Enter' && ae && ae.tagName === 'BUTTON' && ae.id !== 'nextBtn') return; // let focused HUD buttons activate
+        e.preventDefault(); next();
+      }
+    } else if (state === 'START' && (k === 'Enter' || k === ' ' || k === 'Spacebar')) {
+      var a = document.activeElement;
+      if (a && (a.tagName === 'BUTTON' || a.tagName === 'SUMMARY')) return;
+      e.preventDefault(); unlockAudio();
+      if (todayRecord()) showStoredDaily(); else startRun('daily', todayNumber());
+    }
+  });
+  document.addEventListener('pointerdown', unlockAudio, { passive: true });
+  $('muteBtn').addEventListener('click', function () { unlockAudio(); toggleMute(); });
+
+  // Prevent double-tap zoom / gesture zoom on iOS-like browsers
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+
+  // ---------------- Hooks ----------------
+  function callHook(name, payload) { try { var h = window.BoringHubHooks; if (h && typeof h[name] === 'function' && h['__owner'] !== 'patch-day-internal') h[name](payload); } catch (e) {} }
+  var hooks = window.BoringHubHooks && typeof window.BoringHubHooks === 'object' ? window.BoringHubHooks : {};
+  hooks.gameId = GAME_ID;
+  hooks.version = VERSION;
+  hooks.bugReportEndpoint = hooks.bugReportEndpoint || null;
+  Object.defineProperty(hooks, 'adFreeUntil', { get: function () { return adFreeUntil; }, configurable: true, enumerable: true });
+  if (!('isHubPass' in hooks)) hooks.isHubPass = false;
+  hooks.getBugReports = function () { return bugQueue(); };
+  hooks.isAdFree = isAdFree;
+  hooks.getState = function () {
+    return {
+      state: state, todayDayNumber: todayNumber(), todayCompleted: !!todayRecord(), streak: displayStreak(), bestStreak: S.bestStreak || 0,
+      totalPlayed: S.totalPlayed, totalCorrect: S.totalCorrect, muted: !!S.muted, hubPassPreview: !!S.hubPassPreview,
+      adFreeUntil: adFreeUntil, run: run ? { mode: run.mode, dayNumber: run.dayNumber, index: run.i, score: run.score, answered: run.answered } : null,
+      summary: lastSummary
+    };
+  };
+  hooks.days = DAYS; // content bank for QA inspection
+  hooks.requestAdFree = requestAdFree;
+  if (typeof hooks.onRewardedAdRequest !== 'function') hooks.onRewardedAdRequest = null;
+  if (typeof hooks.onGameComplete !== 'function') hooks.onGameComplete = null;
+  if (typeof hooks.onBugReport !== 'function') hooks.onBugReport = null;
+  window.BoringHubHooks = hooks;
+
+  // ---------------- Init ----------------
+  renderMute();
+  updateAdBadge();
+  renderStart();
+})();
+</script>
+</body>
+</html>
