@@ -107,8 +107,8 @@ html, body {
 /* Circular 3D Radar Minimap */
 #radarWrap {
   pointer-events: none; position: relative; width: 116px; height: 116px;
-  border-radius: 50%; border: 2px solid rgba(56, 189, 248, 0.55);
-  background: rgba(8, 17, 32, 0.85); box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  border-radius: 50%; border: 2px solid rgba(74, 222, 128, 0.65);
+  background: radial-gradient(circle, rgba(16, 44, 28, 0.92), rgba(7, 20, 14, 0.94)); box-shadow: 0 8px 24px rgba(0,0,0,0.45);
   overflow: hidden;
 }
 #radarCanvas { display: block; width: 100%; height: 100%; }
@@ -320,7 +320,7 @@ textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
       </div>
       <div class="hp-card">
         <div class="hp-meta">
-          <span id="selfLabel">YOU · HP</span>
+          <span id="selfLabel">✚ HP</span>
           <span id="selfHpText">110/110</span>
         </div>
         <div class="hp-track"><div class="hp-fill" id="selfHpFill"></div></div>
@@ -339,6 +339,7 @@ textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
         <button type="button" class="hud-btn" id="btnBug" title="Report Bug">🐞</button>
       </div>
       <div id="radarWrap" aria-label="3D Park Radar Minimap">
+        <span style="position:absolute;top:2px;left:50%;transform:translateX(-50%);font-size:10px;font-weight:900;color:#bbf7d0;z-index:2;text-shadow:0 1px 3px #000">N</span>
         <canvas id="radarCanvas" width="128" height="128"></canvas>
       </div>
     </div>
@@ -378,7 +379,7 @@ textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
       <div class="modal-head">
         <div>
           <h1 class="brand-title" id="setupTitle">🌳 PARK HAVOC 3D</h1>
-          <p class="brand-sub">Third-Person Destructible Park Shooter · 6× Giant Park (320×320m) · Online 16P 3D FFA · v1.2.0</p>
+          <p class="brand-sub">Third-Person Destructible Park Shooter · 6× Giant Park (320×320m) · Online 16P 3D FFA · v1.3.0</p>
         </div>
         <span class="adfree-badge hidden" id="adFreeBadge">✨ Ad-Free</span>
       </div>

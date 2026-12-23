@@ -1,6 +1,6 @@
-// Park Havoc 3D v1.2.0 — Cinematic Volumetric-Style Explosions, Swept-Wing Jet & Nuke Mushroom Cloud
+// Park Havoc 3D v1.3.0 — Blazing HDR Additive Fireballs, Swept-Wing F-15/F-18 Jet & Incandescent Nuke Cloud
 import * as THREE from "./vendor/three.module.min.js";
-import { createArmorTexture } from "./3d-textures.js";
+import { createArmorTexture, createVfxTextures } from "./3d-textures.js";
 
 export class Vfx3D {
   constructor(scene) {
@@ -9,18 +9,43 @@ export class Vfx3D {
     this.scene.add(this.root);
 
     this.debris = [];
-    this.effects = [];
+    this.sprites = [];
+    this.rings = [];
+    this.lights = [];
     this.jets = [];
     this.nukes = [];
     this.beams = [];
     this.targetMarkers = [];
 
     this._boxGeo = new THREE.BoxGeometry(1, 1, 1);
-    this._icoGeo = new THREE.IcosahedronGeometry(1, 1);
     this._rockGeo = new THREE.DodecahedronGeometry(1, 0);
     this._ringGeo = new THREE.RingGeometry(0.75, 1.0, 32);
     this._ringGeo.rotateX(-Math.PI / 2);
     this._armorTex = createArmorTexture();
+    this.tex = createVfxTextures();
+  }
+
+  _spawnSprite({ tex, x, y, z, vx = 0, vy = 0, vz = 0, startScale = 2, endScale = 8, life = 0.7, additive = true, color = 0xffffff, opacity = 1.0 }) {
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(x, y, z);
+    sp.scale.setScalar(startScale);
+    this.root.add(sp);
+    this.sprites.push({ sp, mat, vx, vy, vz, startScale, endScale, life, maxLife: life, baseOpacity: opacity });
+  }
+
+  _spawnFlashLight(x, y, z, color = 0xff8c24, intensity = 22, distance = 48, life = 0.45) {
+    const light = new THREE.PointLight(color, intensity, distance, 1.4);
+    light.position.set(x, y, z);
+    this.root.add(light);
+    this.lights.push({ light, maxIntensity: intensity, life, maxLife: life });
   }
 
   spawnPropDebris(prop, groundY = 0) {
@@ -31,15 +56,20 @@ export class Vfx3D {
     for (let i = 0; i < count; i++) {
       const mat = new THREE.MeshStandardMaterial({
         color: i % 2 === 0 ? c1 : c2,
-        roughness: 0.82,
+        roughness: 0.78,
         flatShading: true,
       });
       const size = 0.35 + Math.random() * 0.7;
+      const isWood = prop.material === "wood";
       const mesh = new THREE.Mesh(prop.material === "stone" ? this._rockGeo : this._boxGeo, mat);
-      mesh.scale.set(size, size * (0.55 + Math.random() * 0.85), size);
+      mesh.scale.set(
+        isWood ? size * 2.1 : size,
+        isWood ? size * 0.32 : size * (0.6 + Math.random() * 0.7),
+        isWood ? size * 0.45 : size
+      );
       mesh.position.set(
         prop.x + (Math.random() - 0.5) * prop.radius * 1.15,
-        groundY + 0.6 + Math.random() * Math.min(5.0, prop.height * 0.7),
+        groundY + 0.6 + Math.random() * Math.min(4.8, prop.height * 0.7),
         prop.z + (Math.random() - 0.5) * prop.radius * 1.15
       );
       mesh.castShadow = true;
@@ -55,112 +85,116 @@ export class Vfx3D {
         rx: (Math.random() - 0.5) * 11,
         ry: (Math.random() - 0.5) * 11,
         rz: (Math.random() - 0.5) * 11,
-        life: 2.3 + Math.random() * 1.2,
+        life: 2.4 + Math.random() * 1.2,
       });
     }
   }
 
-  spawnExplosion(x, y, z, radius = 6, color = "#ff7b00") {
-    // Cinematic multi-layered volumetric-style fireball cluster (matching mockup!)
-    // 1. Bright incandescent white-yellow inner core
-    const core = new THREE.Mesh(
-      this._icoGeo,
-      new THREE.MeshBasicMaterial({ color: "#fff9db", transparent: true, opacity: 0.98 })
-    );
-    core.position.set(x, y + radius * 0.25, z);
-    this.root.add(core);
-    this.effects.push({ mesh: core, life: 0.36, maxLife: 0.36, startScale: 0.7, endScale: radius * 0.62, rise: 3.5 });
+  spawnExplosion(x, y, z, radius = 7, colorHex = "#ff7b00") {
+    // BLAZING HDR Fireball matching Mockup #3! (White-hot core + additive orange-gold flames + sparks + PointLight + subtle wispy rim smoke!)
+    this._spawnFlashLight(x, y + radius * 0.55, z, 0xff9424, Math.min(50, radius * 4.5), radius * 7.5, 0.55);
 
-    // 2. Layered fiery orange-red billowing fireball lobes
-    const fireCols = ["#ffd166", "#ff9f1c", color, "#ff4500", "#e63946"];
-    const lobes = Math.min(7, Math.max(4, Math.round(radius * 0.7)));
+    // 1. Radiant white-hot core burst
+    this._spawnSprite({
+      tex: this.tex.fireTex,
+      x, y: y + radius * 0.42, z,
+      vy: 3.5, startScale: radius * 0.9, endScale: radius * 2.5,
+      life: 0.72, additive: true, color: 0xfff7cc, opacity: 1.0,
+    });
+
+    // 2. Fiery orange-amber billowing flame tongues around core
+    const lobes = Math.min(9, Math.max(5, Math.round(radius * 0.95)));
     for (let i = 0; i < lobes; i++) {
-      const a = (i / lobes) * Math.PI * 2 + Math.random() * 0.5;
-      const dist = radius * (0.18 + Math.random() * 0.28);
-      const fm = new THREE.MeshStandardMaterial({
-        color: fireCols[i % fireCols.length],
-        emissive: fireCols[(i + 1) % fireCols.length],
-        emissiveIntensity: 1.3,
-        transparent: true,
-        opacity: 0.95,
-        flatShading: true,
-      });
-      const fb = new THREE.Mesh(this._icoGeo, fm);
-      fb.position.set(x + Math.cos(a) * dist, y + 0.5 + Math.random() * radius * 0.45, z + Math.sin(a) * dist);
-      this.root.add(fb);
-      this.effects.push({
-        mesh: fb,
-        life: 0.68 + Math.random() * 0.25,
-        maxLife: 0.93,
-        startScale: 0.6,
-        endScale: radius * (0.55 + Math.random() * 0.35),
-        rise: 4.5 + Math.random() * 3.0,
+      const a = (i / lobes) * Math.PI * 2 + Math.random() * 0.4;
+      const d = radius * (0.2 + Math.random() * 0.45);
+      const lift = radius * (0.25 + Math.random() * 0.65);
+      this._spawnSprite({
+        tex: this.tex.fireTex,
+        x: x + Math.cos(a) * d,
+        y: y + lift,
+        z: z + Math.sin(a) * d,
+        vx: Math.cos(a) * 3.5,
+        vy: 5.5 + Math.random() * 5.0,
+        vz: Math.sin(a) * 3.5,
+        startScale: radius * 0.65,
+        endScale: radius * (1.6 + Math.random() * 0.7),
+        life: 0.85 + Math.random() * 0.35,
+        additive: true,
+        color: i % 2 === 0 ? 0xffa62b : 0xff5a1f,
+        opacity: 0.68,
       });
     }
 
-    // 3. Billowing dark smoke puffs rising above the fireball
-    const smokeCount = Math.min(6, Math.max(3, Math.round(radius * 0.5)));
-    for (let i = 0; i < smokeCount; i++) {
-      const a = (i / smokeCount) * Math.PI * 2;
-      const sm = new THREE.MeshStandardMaterial({
-        color: "#2b2d33",
-        roughness: 0.95,
-        transparent: true,
-        opacity: 0.78,
-        flatShading: true,
-      });
-      const puff = new THREE.Mesh(this._icoGeo, sm);
-      puff.position.set(x + Math.cos(a) * radius * 0.35, y + radius * 0.45 + Math.random() * 2.0, z + Math.sin(a) * radius * 0.35);
-      this.root.add(puff);
-      this.effects.push({
-        mesh: puff,
-        life: 1.35 + Math.random() * 0.4,
-        maxLife: 1.75,
-        startScale: radius * 0.3,
-        endScale: radius * 0.85,
-        rise: 6.5 + Math.random() * 2.5,
+    // 3. Crisp outer wispy smoke plumes (ONLY at the upper/outer rim so fire stays blazing bright!)
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + 0.3;
+      this._spawnSprite({
+        tex: this.tex.smokeTex,
+        x: x + Math.cos(a) * radius * 0.65,
+        y: y + radius * 0.85,
+        z: z + Math.sin(a) * radius * 0.65,
+        vx: Math.cos(a) * 2.5,
+        vy: 6.0 + Math.random() * 2.5,
+        vz: Math.sin(a) * 2.5,
+        startScale: radius * 0.8,
+        endScale: radius * 2.0,
+        life: 1.5,
+        additive: false,
+        color: 0xffffff,
+        opacity: 0.55,
       });
     }
 
-    // 4. Expanding ground shockwave ring
-    const ring = new THREE.Mesh(
-      this._ringGeo,
-      new THREE.MeshBasicMaterial({ color: "#ffd166", transparent: true, opacity: 0.88, side: THREE.DoubleSide })
-    );
-    ring.position.set(x, y + 0.3, z);
+    // 4. Expanding fiery ground shockwave ring
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex || "#ffd166",
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this._ringGeo, ringMat);
+    ring.position.set(x, y + 0.35, z);
     this.root.add(ring);
-    this.effects.push({ mesh: ring, life: 0.72, maxLife: 0.72, startScale: 1.0, endScale: radius * 1.65, rise: 0.1 });
+    this.rings.push({ mesh: ring, mat: ringMat, startScale: 1.2, endScale: radius * 2.0, life: 0.65, maxLife: 0.65 });
 
-    // 5. Flying fiery embers & jagged rock chunks
-    const sparks = Math.min(18, Math.max(8, Math.round(radius * 1.8)));
-    for (let i = 0; i < sparks; i++) {
+    // 5. Flying glowing embers & jagged dark rocky debris chunks!
+    const count = Math.min(24, Math.max(10, Math.round(radius * 2.2)));
+    for (let i = 0; i < count; i++) {
       const isRock = i % 3 === 0;
-      const sm = isRock
-        ? new THREE.MeshStandardMaterial({ color: "#4a3f35", roughness: 0.9, flatShading: true })
-        : new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? "#ffd166" : "#ff5400" });
-      const chunk = new THREE.Mesh(isRock ? this._rockGeo : this._boxGeo, sm);
-      const sz = isRock ? 0.32 + Math.random() * 0.48 : 0.18 + Math.random() * 0.25;
+      const mat = isRock
+        ? new THREE.MeshStandardMaterial({ color: "#4a3e33", roughness: 0.88, flatShading: true })
+        : new THREE.MeshBasicMaterial({ color: i % 2 === 0 ? "#fff3b0" : "#ff6b00" });
+      const chunk = new THREE.Mesh(isRock ? this._rockGeo : this._boxGeo, mat);
+      const sz = isRock ? 0.38 + Math.random() * 0.6 : 0.16 + Math.random() * 0.24;
       chunk.scale.setScalar(sz);
-      chunk.position.set(x, y + 0.7, z);
+      chunk.position.set(x + (Math.random() - 0.5) * radius * 0.4, y + 0.8, z + (Math.random() - 0.5) * radius * 0.4);
       this.root.add(chunk);
       const ang = Math.random() * Math.PI * 2;
-      const spd = 7 + Math.random() * (radius * 2.5);
+      const spd = 8 + Math.random() * (radius * 2.8);
       this.debris.push({
         mesh: chunk,
         vx: Math.cos(ang) * spd,
-        vy: 7 + Math.random() * 16,
+        vy: 8 + Math.random() * 18,
         vz: Math.sin(ang) * spd,
         rx: 9, ry: 9, rz: 9,
-        life: 1.0 + Math.random() * 0.6,
+        life: 1.1 + Math.random() * 0.7,
       });
     }
   }
 
-  spawnBeam(p0, p1, color = "#38bdf8", radius = 0.08, duration = 0.22) {
+  spawnBeam(p0, p1, color = "#38bdf8", radius = 0.09, duration = 0.24) {
     const dir = new THREE.Vector3().subVectors(p1, p0);
     const len = Math.max(0.2, dir.length());
     const geo = new THREE.CylinderGeometry(radius, radius, len, 6);
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.94 });
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.96,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.position.copy(p0).add(p1).multiplyScalar(0.5);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
@@ -168,12 +202,24 @@ export class Vfx3D {
     this.beams.push({ mesh, life: duration, maxLife: duration, geo, mat });
   }
 
+  spawnPlasmaBurst(p0, p1) {
+    // Electric white-core + cyan-blue halo plasma beam + lens flare (like Mockup #3 Mech cannons!)
+    this.spawnBeam(p0, p1, "#00b4ff", 0.22, 0.26);
+    this.spawnBeam(p0, p1, "#ffffff", 0.09, 0.22);
+    this._spawnSprite({
+      tex: this.tex.flareTex,
+      x: p0.x, y: p0.y, z: p0.z,
+      startScale: 2.8, endScale: 4.5, life: 0.22, additive: true, color: 0x7dd3fc, opacity: 1.0,
+    });
+    this._spawnFlashLight(p0.x, p0.y, p0.z, 0x38bdf8, 18, 28, 0.22);
+  }
+
   spawnOrbitalRailshot(p0, p1) {
-    this.spawnBeam(p0, p1, "#22d3ee", 0.36, 0.6);
-    this.spawnBeam(p0, p1, "#ffffff", 0.16, 0.48);
-    const skyTop = new THREE.Vector3(p1.x, p1.y + 110, p1.z);
-    this.spawnBeam(p1, skyTop, "#ffd166", 0.85, 0.85);
-    this.spawnExplosion(p1.x, p1.y, p1.z, 9.5, "#38bdf8");
+    this.spawnBeam(p0, p1, "#22d3ee", 0.42, 0.65);
+    this.spawnBeam(p0, p1, "#ffffff", 0.18, 0.5);
+    const skyTop = new THREE.Vector3(p1.x, p1.y + 120, p1.z);
+    this.spawnBeam(p1, skyTop, "#ffd166", 0.95, 0.85);
+    this.spawnExplosion(p1.x, p1.y, p1.z, 10.5, "#38bdf8");
   }
 
   spawnMechTransformRing(x, y, z) {
@@ -181,18 +227,21 @@ export class Vfx3D {
       const mat = new THREE.MeshBasicMaterial({
         color: i === 0 ? "#38bdf8" : "#f97316",
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       });
       const ring = new THREE.Mesh(this._ringGeo, mat);
       ring.position.set(x, y + 0.5 + i * 1.6, z);
       this.root.add(ring);
-      this.effects.push({ mesh: ring, life: 0.78, maxLife: 0.78, startScale: 0.8, endScale: 10.5 + i * 3, rise: 2.8 });
+      this.rings.push({ mesh: ring, mat, startScale: 1.0, endScale: 11.5 + i * 3, life: 0.78, maxLife: 0.78 });
     }
+    this._spawnFlashLight(x, y + 3, z, 0x38bdf8, 25, 36, 0.5);
   }
 
   spawnTargetMarker(x, y, z, radius = 10, color = "#ff4d6d", duration = 2.0) {
-    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.78, side: THREE.DoubleSide });
+    const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.8, side: THREE.DoubleSide });
     const ring = new THREE.Mesh(this._ringGeo, mat);
     ring.position.set(x, y + 0.25, z);
     ring.scale.setScalar(radius);
@@ -201,147 +250,160 @@ export class Vfx3D {
   }
 
   spawnFighterJet(targetX, targetZ, yaw = 0) {
-    // Detailed Swept-Wing Supersonic 3D Fighter Jet (matching mockup!)
+    // Crisp Light-Grey Swept-Wing F-15/F-18 Military Strike Fighter Jet + Visible Falling Bombs!
     const jet = new THREE.Group();
     const bodyMat = new THREE.MeshStandardMaterial({
-      color: "#c5d1df",
+      color: "#c8d2dc",
       map: this._armorTex,
-      roughness: 0.44,
-      metalness: 0.18,
+      roughness: 0.34,
+      metalness: 0.48,
       flatShading: true,
     });
-    const wingMat = new THREE.MeshStandardMaterial({ color: "#76869b", roughness: 0.48, metalness: 0.18, flatShading: true });
-    const cockMat = new THREE.MeshStandardMaterial({ color: "#38bdf8", emissive: "#0284c7", emissiveIntensity: 0.7, roughness: 0.15 });
-    const burnerMat = new THREE.MeshBasicMaterial({ color: "#ff9f1c" });
+    const trimMat = new THREE.MeshStandardMaterial({ color: "#7f8c99", roughness: 0.42, metalness: 0.42, flatShading: true });
+    const cockMat = new THREE.MeshStandardMaterial({ color: "#1e3a5f", roughness: 0.12, metalness: 0.85, flatShading: true });
+    const burnerMat = new THREE.MeshBasicMaterial({ color: "#ffae33" });
 
-    // Pointed fuselage
-    const nose = new THREE.Mesh(new THREE.ConeGeometry(1.0, 4.8, 6), bodyMat);
+    // Sharp faceted nose cone & fuselage
+    const nose = new THREE.Mesh(new THREE.ConeGeometry(0.95, 5.2, 6), bodyMat);
     nose.rotation.x = -Math.PI / 2;
-    nose.position.z = -5.6;
+    nose.position.z = -5.8;
     jet.add(nose);
 
-    const fuse = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.15, 7.2, 6), bodyMat);
-    fuse.rotation.x = Math.PI / 2;
-    fuse.position.z = 0.2;
+    const fuse = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.35, 7.6), bodyMat);
+    fuse.position.z = 0.3;
     jet.add(fuse);
 
-    // Swept delta wings (left & right)
+    // Swept main delta wings + intakes + twin angled vertical stabilizers + twin afterburners
     for (const sx of [-1, 1]) {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.24, 3.2), wingMat);
-      wing.position.set(sx * 3.1, -0.1, 0.8);
-      wing.rotation.y = sx * -0.42;
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.22, 3.4), bodyMat);
+      wing.position.set(sx * 3.2, -0.05, 0.9);
+      wing.rotation.y = sx * -0.44;
       jet.add(wing);
 
-      // Twin angled vertical tail stabilizers
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.3, 1.9), wingMat);
-      fin.position.set(sx * 1.15, 1.25, 3.2);
-      fin.rotation.z = sx * -0.22;
+      const tailWing = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.18, 1.6), trimMat);
+      tailWing.position.set(sx * 1.9, -0.05, 3.8);
+      tailWing.rotation.y = sx * -0.3;
+      jet.add(tailWing);
+
+      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.35, 2.0), trimMat);
+      fin.position.set(sx * 1.05, 1.25, 3.3);
+      fin.rotation.z = sx * -0.24;
       jet.add(fin);
 
-      // Twin glowing afterburners
-      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.45, 3.2, 6), burnerMat);
-      flame.rotation.x = Math.PI / 2;
-      flame.position.set(sx * 0.55, -0.05, 5.4);
-      jet.add(flame);
+      const intake = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.85, 2.4), trimMat);
+      intake.position.set(sx * 1.25, -0.15, -1.6);
+      jet.add(intake);
 
-      // Under-wing bombs
-      const bomb = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.45, 6), wingMat);
-      bomb.rotation.x = Math.PI / 2;
-      bomb.position.set(sx * 2.4, -0.55, 0.5);
+      const flame = new THREE.Mesh(new THREE.ConeGeometry(0.42, 3.4, 6), burnerMat);
+      flame.rotation.x = Math.PI / 2;
+      flame.position.set(sx * 0.55, -0.05, 5.5);
+      jet.add(flame);
+    }
+
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.68, 2.6), cockMat);
+    canopy.position.set(0, 0.85, -2.1);
+    jet.add(canopy);
+
+    // Visible 3D faceted bombs dropping beneath the jet (like Mockup #3!)
+    const bombMat = new THREE.MeshStandardMaterial({ color: "#3d463a", roughness: 0.45, metalness: 0.4, flatShading: true });
+    for (let b = 0; b < 2; b++) {
+      const bomb = new THREE.Group();
+      const bBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.24, 1.75, 7), bombMat);
+      bBody.rotation.z = Math.PI / 2;
+      bomb.add(bBody);
+      const bTip = new THREE.Mesh(new THREE.ConeGeometry(0.32, 0.6, 7), bombMat);
+      bTip.rotation.z = -Math.PI / 2;
+      bTip.position.x = 1.1;
+      bomb.add(bTip);
+      bomb.position.set(0, -3.2 - b * 2.6, 0.4 + b * 0.8);
+      bomb.rotation.z = -0.35;
       jet.add(bomb);
     }
 
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.68, 2.3), cockMat);
-    canopy.position.set(0, 0.78, -2.0);
-    jet.add(canopy);
-
     const dirX = Math.sin(yaw);
     const dirZ = Math.cos(yaw);
-    jet.position.set(targetX - dirX * 95, 30, targetZ - dirZ * 95);
+    jet.position.set(targetX - dirX * 55, 24, targetZ - dirZ * 55);
     jet.rotation.y = Math.atan2(-dirX, -dirZ);
     this.root.add(jet);
 
-    this.jets.push({ mesh: jet, vx: dirX * 86, vz: dirZ * 86, life: 2.8 });
+    this.jets.push({ mesh: jet, vx: dirX * 58, vz: dirZ * 58, life: 3.2 });
   }
 
   spawnMushroomCloud(x, y, z) {
-    // Towering Multi-Layered Volumetric-Style 3D Tactical Nuke Mushroom Cloud!
+    // BLAZING INCANDESCENT Tactical Nuke Mushroom Cloud (radiant molten orange/white-hot stem & cap, ZERO dull grey blob!)
+    this._spawnFlashLight(x, y + 18, z, 0xffaa33, 85, 160, 2.5);
+
     const group = new THREE.Group();
     group.position.set(x, y, z);
 
-    const stemMat = new THREE.MeshStandardMaterial({
-      color: "#ff9f1c",
-      emissive: "#ff4500",
-      emissiveIntensity: 1.15,
-      transparent: true,
-      opacity: 0.94,
-      flatShading: true,
-    });
-    const capMat = new THREE.MeshStandardMaterial({
-      color: "#ff5400",
-      emissive: "#ff7b00",
-      emissiveIntensity: 1.3,
-      transparent: true,
-      opacity: 0.96,
-      flatShading: true,
-    });
-    const coreMat = new THREE.MeshBasicMaterial({ color: "#fff7cc", transparent: true, opacity: 0.95 });
-    const smokeMat = new THREE.MeshStandardMaterial({
-      color: "#383430",
-      roughness: 0.95,
-      transparent: true,
-      opacity: 0.82,
-      flatShading: true,
-    });
+    const stemMat = new THREE.MeshBasicMaterial({ color: "#ff9924", transparent: true, opacity: 0.92 });
+    const coreMat = new THREE.MeshBasicMaterial({ color: "#fff8d6", transparent: true, opacity: 0.96 });
+    const capMat = new THREE.MeshBasicMaterial({ color: "#ff5c1a", transparent: true, opacity: 0.92 });
 
-    const stem = new THREE.Mesh(new THREE.CylinderGeometry(3.4, 6.2, 26, 12), stemMat);
-    stem.position.y = 13;
+    // Glowing molten stem
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 6.0, 24, 12), stemMat);
+    stem.position.y = 12;
     group.add(stem);
 
-    // Multi-lobe fiery mushroom cap
-    const capCenter = new THREE.Mesh(new THREE.IcosahedronGeometry(12.5, 1), coreMat);
-    capCenter.scale.set(1.3, 0.65, 1.3);
-    capCenter.position.y = 27;
-    group.add(capCenter);
+    // Incandescent white-hot inner stem & cap
+    const innerStem = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 3.6, 22, 10), coreMat);
+    innerStem.position.y = 11.5;
+    group.add(innerStem);
 
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const lobe = new THREE.Mesh(new THREE.IcosahedronGeometry(8.5, 1), i % 2 === 0 ? capMat : stemMat);
-      lobe.position.set(Math.cos(a) * 9.5, 25.5 + (i % 2) * 1.8, Math.sin(a) * 9.5);
+    const capCore = new THREE.Mesh(new THREE.IcosahedronGeometry(11.5, 1), coreMat);
+    capCore.scale.set(1.35, 0.62, 1.35);
+    capCore.position.y = 24.5;
+    group.add(capCore);
+
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2;
+      const lobe = new THREE.Mesh(new THREE.IcosahedronGeometry(7.8, 1), i % 2 === 0 ? capMat : stemMat);
+      lobe.position.set(Math.cos(a) * 9.5, 24.0 + (i % 2) * 1.6, Math.sin(a) * 9.5);
       lobe.scale.set(1.15, 0.72, 1.15);
       group.add(lobe);
-
-      // Dark billowing smoke rim around top
-      const smLobe = new THREE.Mesh(new THREE.IcosahedronGeometry(6.8, 1), smokeMat);
-      smLobe.position.set(Math.cos(a + 0.5) * 12.5, 29.5, Math.sin(a + 0.5) * 12.5);
-      group.add(smLobe);
     }
 
-    const collar = new THREE.Mesh(new THREE.TorusGeometry(8.0, 2.0, 8, 20), stemMat);
+    const collar = new THREE.Mesh(new THREE.TorusGeometry(8.5, 1.8, 8, 22), stemMat);
     collar.rotation.x = Math.PI / 2;
-    collar.position.y = 15;
+    collar.position.y = 14.5;
     group.add(collar);
 
-    group.scale.setScalar(0.5);
+    // Additive radiant glow sprites wrapping the mushroom cap & base!
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      this._spawnSprite({
+        tex: this.tex.fireTex,
+        x: x + Math.cos(a) * 8,
+        y: y + 22,
+        z: z + Math.sin(a) * 8,
+        vy: 3.5,
+        startScale: 18,
+        endScale: 36,
+        life: 2.6,
+        additive: true,
+        color: 0xffb733,
+        opacity: 0.9,
+      });
+    }
+
+    group.scale.setScalar(0.55);
     this.root.add(group);
 
-    // Massive expanding shockwave ring
-    const ring = new THREE.Mesh(
-      this._ringGeo,
-      new THREE.MeshBasicMaterial({ color: "#fff3b0", transparent: true, opacity: 0.96, side: THREE.DoubleSide })
-    );
+    // Massive expanding incandescent ground shockwave ring
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: "#fff3b0",
+      transparent: true,
+      opacity: 0.96,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const ring = new THREE.Mesh(this._ringGeo, ringMat);
     ring.position.set(x, y + 0.7, z);
     this.root.add(ring);
-    this.effects.push({ mesh: ring, life: 1.6, maxLife: 1.6, startScale: 3.0, endScale: 52.0, rise: 0.35 });
+    this.rings.push({ mesh: ring, mat: ringMat, startScale: 3.0, endScale: 58.0, life: 1.8, maxLife: 1.8 });
 
-    this.nukes.push({
-      group,
-      mats: [stemMat, capMat, coreMat, smokeMat],
-      life: 5.5,
-      maxLife: 5.5,
-      x,
-      z,
-    });
+    this.nukes.push({ group, mats: [stemMat, coreMat, capMat], life: 5.5, maxLife: 5.5, x, z });
   }
 
   update(dt, getGroundY) {
@@ -361,7 +423,6 @@ export class Vfx3D {
       d.mesh.rotation.x += d.rx * dt;
       d.mesh.rotation.y += d.ry * dt;
       d.mesh.rotation.z += d.rz * dt;
-
       const gy = getGroundY ? getGroundY(d.mesh.position.x, d.mesh.position.z) : 0;
       if (d.mesh.position.y < gy + 0.25) {
         d.mesh.position.y = gy + 0.25;
@@ -372,20 +433,47 @@ export class Vfx3D {
       if (d.life < 0.45) d.mesh.scale.multiplyScalar(0.91);
     }
 
-    for (let i = this.effects.length - 1; i >= 0; i--) {
-      const e = this.effects[i];
-      e.life -= dt;
-      if (e.life <= 0) {
-        this.root.remove(e.mesh);
-        e.mesh.material.dispose();
-        this.effects.splice(i, 1);
+    for (let i = this.sprites.length - 1; i >= 0; i--) {
+      const s = this.sprites[i];
+      s.life -= dt;
+      if (s.life <= 0) {
+        this.root.remove(s.sp);
+        s.mat.dispose();
+        this.sprites.splice(i, 1);
         continue;
       }
-      const p = 1 - e.life / e.maxLife;
-      const sc = e.startScale + (e.endScale - e.startScale) * (1 - Math.pow(1 - p, 2));
-      e.mesh.scale.setScalar(sc);
-      e.mesh.position.y += e.rise * dt;
-      e.mesh.material.opacity = Math.max(0, (1 - p) * 0.94);
+      const p = 1 - s.life / s.maxLife;
+      const sc = s.startScale + (s.endScale - s.startScale) * (1 - Math.pow(1 - p, 2));
+      s.sp.scale.setScalar(sc);
+      s.sp.position.x += s.vx * dt;
+      s.sp.position.y += s.vy * dt;
+      s.sp.position.z += s.vz * dt;
+      s.mat.opacity = Math.max(0, s.baseOpacity * (1 - p * p));
+    }
+
+    for (let i = this.rings.length - 1; i >= 0; i--) {
+      const r = this.rings[i];
+      r.life -= dt;
+      if (r.life <= 0) {
+        this.root.remove(r.mesh);
+        r.mat.dispose();
+        this.rings.splice(i, 1);
+        continue;
+      }
+      const p = 1 - r.life / r.maxLife;
+      r.mesh.scale.setScalar(r.startScale + (r.endScale - r.startScale) * (1 - Math.pow(1 - p, 2)));
+      r.mat.opacity = Math.max(0, (1 - p) * 0.92);
+    }
+
+    for (let i = this.lights.length - 1; i >= 0; i--) {
+      const l = this.lights[i];
+      l.life -= dt;
+      if (l.life <= 0) {
+        this.root.remove(l.light);
+        this.lights.splice(i, 1);
+        continue;
+      }
+      l.light.intensity = l.maxIntensity * (l.life / l.maxLife);
     }
 
     for (let i = this.beams.length - 1; i >= 0; i--) {
@@ -410,7 +498,9 @@ export class Vfx3D {
         this.targetMarkers.splice(i, 1);
         continue;
       }
-      m.mesh.scale.setScalar(m.baseScale * (0.92 + Math.sin(m.life * 16) * 0.08));
+      const pulse = 1 + Math.sin((1 - m.life / m.maxLife) * Math.PI * 10) * 0.08;
+      m.mesh.scale.setScalar(m.baseScale * pulse);
+      m.mesh.material.opacity = Math.min(0.85, (m.life / m.maxLife) * 1.2);
     }
 
     for (let i = this.jets.length - 1; i >= 0; i--) {
@@ -435,10 +525,10 @@ export class Vfx3D {
         continue;
       }
       const p = 1 - n.life / n.maxLife;
-      const grow = p < 0.16 ? 0.5 + (p / 0.16) * 0.85 : 1.35 + (p - 0.16) * 0.35;
+      const grow = p < 0.16 ? 0.55 + (p / 0.16) * 0.85 : 1.40 + (p - 0.16) * 0.35;
       n.group.scale.setScalar(grow);
-      n.group.rotation.y += dt * 0.3;
-      const op = p > 0.68 ? Math.max(0, 1 - (p - 0.68) / 0.32) : 0.94;
+      n.group.rotation.y += dt * 0.28;
+      const op = p > 0.68 ? Math.max(0, 1 - (p - 0.68) / 0.32) : 0.95;
       for (const m of n.mats) m.opacity = op;
     }
   }

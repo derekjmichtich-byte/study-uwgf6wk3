@@ -2,6 +2,7 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { SoundEngine } from "./audio.js";
 import { ParkArena3D, ARENA_SIZE, ARENA_HALF, PLAY_LIMIT } from "./3d-arena.js";
+import { createSunlitEnvironment } from "./3d-textures.js";
 import { FIGHTERS, FIGHTER_ORDER, createFighterMesh } from "./3d-fighters.js";
 import { Vfx3D } from "./3d-vfx.js";
 import { ParkNet3DClient } from "./3d-net.js";
@@ -39,18 +40,20 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.18;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#8fd3ff");
-scene.fog = new THREE.FogExp2("#bfe5ff", 0.0018);
+scene.fog = new THREE.FogExp2("#9ad2f5", 0.0014);
+scene.environment = createSunlitEnvironment(renderer);
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 750);
+const camera = new THREE.PerspectiveCamera(54, window.innerWidth / window.innerHeight, 0.2, 780);
 
-const hemiLight = new THREE.HemisphereLight("#d9f2ff", "#3e6b3f", 0.92);
+const hemiLight = new THREE.HemisphereLight("#7ec8ff", "#5d7d3a", 1.15);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight("#fff4d6", 1.48);
+const sunLight = new THREE.DirectionalLight("#fff2d6", 3.1);
 sunLight.position.set(58, 86, 44);
 sunLight.castShadow = true;
 sunLight.shadow.mapSize.set(2048, 2048);
@@ -62,6 +65,7 @@ sunLight.shadow.camera.right = dCam;
 sunLight.shadow.camera.top = dCam;
 sunLight.shadow.camera.bottom = -dCam;
 sunLight.shadow.bias = -0.0005;
+sunLight.shadow.normalBias = 0.03;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -994,8 +998,8 @@ async function startOnlineMatch(kind, customCode = "") {
     let code = customCode.trim().toUpperCase();
     let isPublic = false;
     if (kind === "quick") {
-      const res = await net.quickPlay("fountain");
-      if (!res.ok) throw new Error(res.error || "Quick Play failed");
+      const res = await net.matchmakePublic("fountain", 15);
+      if (!res.ok) throw new Error(res.error || "Matchmaking failed");
       code = res.code;
       isPublic = true;
     } else if (kind === "create") {
@@ -1025,7 +1029,7 @@ function finishLocalMatch(winner) {
   if (document.pointerLockElement) document.exitPointerLock();
   const self = state.actors.get(state.selfId);
   $("victoryTitle").textContent = winner.isSelf ? "🏆 3D PARK VICTORY!" : `💥 ${winner.name} WINS!`;
-  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v1.2.0`;
+  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v1.3.0`;
   $("statKOs").textContent = String(self ? self.kills : 0);
   $("statCraters").textContent = String(arena.craterCount);
   $("statProps").textContent = `${arena.getDestroyedPropCount()}/${arena.props.length}`;
@@ -1274,7 +1278,7 @@ const camLookSmooth = new THREE.Vector3(0, 2, 0);
 function updateCamera(self, dt) {
   if (!self) return;
   const scoped = state.scoped && self.fighterId === "deadeye";
-  const targetFov = scoped ? 26 : 64;
+  const targetFov = scoped ? 24 : 54;
   camera.fov += (targetFov - camera.fov) * Math.min(1, 14 * dt);
   camera.updateProjectionMatrix();
   $("scopeOverlay").classList.toggle("hidden", !scoped);
@@ -1282,9 +1286,10 @@ function updateCamera(self, dt) {
   const sinY = Math.sin(self.yaw);
   const cosY = Math.cos(self.yaw);
 
-  const backDist = self.isMech ? 12.2 : (scoped ? 1.8 : 5.3);
-  const rightOff = self.isMech ? 2.6 : (scoped ? 0.5 : 1.38);
-  const heightOff = self.isMech ? 6.0 : (scoped ? 2.3 : 2.72);
+  const backDist = self.isMech ? 7.8 : (scoped ? 1.45 : 2.08);
+  // Negative rightOff shifts camera to hero's left, framing hero + full sniper rifle cleanly in the bottom-right foreground (Mockup #3!)
+  const rightOff = self.isMech ? -1.6 : (scoped ? -0.42 : -1.32);
+  const heightOff = self.isMech ? 6.2 : (scoped ? 2.12 : 2.10);
 
   const desiredX = self.x + sinY * backDist + cosY * rightOff;
   const desiredZ = self.z + cosY * backDist - sinY * rightOff;
@@ -1489,7 +1494,7 @@ function animate(ts) {
       }
 
       a.meshCtrl.root.position.set(a.x, a.y, a.z);
-      a.meshCtrl.root.rotation.y = a.yaw;
+      a.meshCtrl.root.rotation.y = a.isSelf && !a.isMech ? a.yaw - 0.24 : a.yaw;
       a.meshCtrl.animate(dt, Math.hypot(a.vx, a.vz), a.isGrounded, a.recoil, a.pitch);
     }
 
