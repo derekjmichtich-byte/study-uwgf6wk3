@@ -604,7 +604,7 @@ class VoxelDriveGame {
 
     // Faceted blocky blue hills / mountains matching Drive Mad's sky-blue horizon!
     const hillColors = [0x59b0f2, 0x4ca3e8, 0x71c1f7, 0x3f95dc];
-    for (let i = -3; i < 24; i++) {
+    for (let i = -3; i < 34; i++) { // extended so hills cover the longer tracks
       const w = 14 + (Math.abs(i * 17) % 14);
       const h = 10 + (Math.abs(i * 23) % 18);
       const depth = 12 + (Math.abs(i * 11) % 10);
@@ -1311,7 +1311,7 @@ class VoxelDriveGame {
     // Drift voxel clouds gently
     for (const c of this.clouds) {
       c.mesh.position.x += c.speed * dt;
-      if (c.mesh.position.x > 340) c.mesh.position.x = -50;
+      if (c.mesh.position.x > 470) c.mesh.position.x = -50;
     }
 
     if (!this.paused && !this.inMenu) {
@@ -1543,8 +1543,8 @@ class VoxelDriveGame {
         });
         localStorage.setItem(BUG_KEY, JSON.stringify(list.slice(0, 50)));
         const sent = list[0];
-        if (window.BoringHubFeedback) window.BoringHubFeedback.send({ gameId: "voxel-drive", version: "1.1.0", category: sent.type, message: sent.note, level: sent.level, at: sent.at });
-        else fetch("https://feedback.boring-hub.workers.dev/api/bug-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gameId: "voxel-drive", version: "1.1.0", message: sent.note }) }).catch(() => {});
+        if (window.BoringHubFeedback) window.BoringHubFeedback.send({ gameId: "voxel-drive", version: "1.2.0", category: sent.type, message: sent.note, level: sent.level, at: sent.at });
+        else fetch("https://feedback.boring-hub.workers.dev/api/bug-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gameId: "voxel-drive", version: "1.2.0", message: sent.note }) }).catch(() => {});
       } catch (_) {}
       document.getElementById("bugThanks").classList.remove("hidden");
       document.getElementById("bugNote").value = "";
@@ -1591,7 +1591,7 @@ class VoxelDriveGame {
 
   _exposeQAHooks() {
     const api = {
-      version: "1.1.0",
+      version: "1.2.0",
       levelCount: LEVELS.length,
       trucks: TRUCKS.map((t) => t.id),
       loadLevel: (numOrIdx) => {
@@ -1643,7 +1643,7 @@ class VoxelDriveGame {
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "1.1.0",
+      version: "1.2.0",
       bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };
