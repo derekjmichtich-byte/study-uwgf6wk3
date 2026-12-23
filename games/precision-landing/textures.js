@@ -292,6 +292,21 @@ export function createSkyAndEnv(renderer, preset = "daylight") {
       exposure: 1.05,
     },
   };
+  // v2.0.0 Free Flight "Night Lights" preset (unused by Landing Missions)
+  configs.night = {
+    top: new THREE.Color("#01030a"),
+    mid: new THREE.Color("#07122a"),
+    horizon: new THREE.Color("#1b2c4a"),
+    sunColor: new THREE.Color("#9fb6e8"),
+    sunDir: new THREE.Vector3(-0.35, 0.62, 0.7).normalize(),
+    fogColor: new THREE.Color("#0a1426"),
+    fogDensity: 0.0002,
+    sunIntensity: 0.55,
+    hemiSky: 0x2a3d66,
+    hemiGround: 0x0a0f1a,
+    hemiIntensity: 0.55,
+    exposure: 1.0,
+  };
   const cfg = configs[preset] || configs.daylight;
 
   const skyGeo = new THREE.SphereGeometry(6000, 32, 24);
@@ -349,11 +364,12 @@ export function createSkyAndEnv(renderer, preset = "daylight") {
 }
 
 export function createOceanMaterial(preset = "daylight") {
-  const isStorm = preset === "storm";
+  const isNight = preset === "night";
+  const isStorm = preset === "storm" || isNight;
   const isSunset = preset === "sunset";
-  const deep = new THREE.Color(isStorm ? "#05101f" : isSunset ? "#0a1d36" : "#07284a");
-  const shallow = new THREE.Color(isStorm ? "#0e223b" : isSunset ? "#1c4366" : "#0f5c8a");
-  const sunCol = new THREE.Color(isStorm ? "#7fa6d6" : isSunset ? "#ffaa5c" : "#fff4d9");
+  const deep = new THREE.Color(isNight ? "#020814" : isStorm ? "#05101f" : isSunset ? "#0a1d36" : "#07284a");
+  const shallow = new THREE.Color(isNight ? "#071a30" : isStorm ? "#0e223b" : isSunset ? "#1c4366" : "#0f5c8a");
+  const sunCol = new THREE.Color(isNight ? "#8fa8d8" : isStorm ? "#7fa6d6" : isSunset ? "#ffaa5c" : "#fff4d9");
   const sunDir = isSunset
     ? new THREE.Vector3(0.32, 0.14, -0.94).normalize()
     : isStorm

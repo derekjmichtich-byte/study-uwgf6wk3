@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Touchdown Pro — Aviation Precision Landing Sim</title>
+<title>Touchdown Pro v2.0.0 — Precision Landing + Free Flight Simulator</title>
 <meta name="description" content="Photorealistic WebGL2 PBR aviation landing simulator: 747, F/A-18, B-2 Stealth, AH-64 Apache, V-22 Osprey, NASA Space Shuttle across carriers, canyons, storms, and bush strips.">
 <meta name="theme-color" content="#070d19">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈️</text></svg>">
@@ -465,6 +465,47 @@
     .telemetry-strip { max-width: calc(100vw - 16px); gap: 5px; padding: 4px 8px; }
     .telem-item { min-width: 40px; }
   }
+
+  /* ===== v2.0.0 Free Flight Simulator ===== */
+  .mode-tabs {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px;
+    padding: 5px; border-radius: 16px; background: rgba(6, 12, 24, 0.7); border: 1px solid var(--border);
+  }
+  .mode-tab {
+    min-height: 50px; border-radius: 12px; border: 1px solid transparent; cursor: pointer;
+    background: transparent; color: var(--muted); font: 850 14px/1.1 var(--font);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  }
+  .mode-tab small { font: 700 10px/1 var(--mono); letter-spacing: .06em; opacity: .8; }
+  .mode-tab.active { color: #fff; border-color: var(--cyan); background: linear-gradient(135deg, rgba(2, 132, 199, 0.55), rgba(37, 99, 235, 0.45)); box-shadow: 0 6px 18px rgba(37, 99, 235, 0.35); }
+  .ff-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 8px; }
+  @media (max-width: 460px) { .ff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .mode-tab { font-size: 13px; } }
+  .ff-card {
+    text-align: left; padding: 10px 11px; border-radius: 14px; min-height: 64px;
+    border: 1px solid var(--border); background: rgba(16, 28, 52, 0.65);
+    color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+  }
+  .ff-card.selected { border-color: #34d399; background: rgba(16, 120, 90, 0.26); box-shadow: 0 0 0 1px #34d399; }
+  .ff-card .ff-name { font-size: 13px; font-weight: 800; }
+  .ff-card .ff-desc { font-size: 11px; color: var(--muted); line-height: 1.25; }
+  .ff-hidden { display: none !important; }
+  .ff-grade {
+    position: fixed; left: 50%; top: 30%; transform: translateX(-50%) translateY(-8px);
+    z-index: 12; pointer-events: none; display: flex; align-items: center; gap: 10px;
+    padding: 10px 16px; border-radius: 16px; max-width: 92vw;
+    background: rgba(6, 20, 16, 0.86); border: 1px solid rgba(56, 255, 140, 0.55);
+    box-shadow: 0 10px 30px rgba(0,0,0,.5); opacity: 0; transition: opacity .2s ease, transform .2s ease;
+  }
+  .ff-grade.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  .ffg-medal { font-size: 32px; line-height: 1; }
+  .ffg-title { font: 850 14px/1.2 var(--font); color: #fff; }
+  .ffg-sub { font: 700 11px/1.3 var(--mono); color: var(--hud); margin-top: 2px; }
+  .ff-pause-panel { max-width: 520px; }
+  .ff-tp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+  .ff-tp-grid button { min-height: 46px; }
+  body.ff-active .callout-banner { top: calc(max(8px, env(safe-area-inset-top)) + 108px); }
+  body.touch-ui.ff-active .callout-banner { top: calc(max(8px, env(safe-area-inset-top)) + 146px); }
+  body.ff-active #btnRestart { color: var(--amber); }
 </style>
 </head>
 <body>
@@ -550,20 +591,58 @@
       <div class="brand-row">
         <div class="brand-ico">✈️</div>
         <div>
-          <h1 id="menuTitle">Touchdown Pro <span style="font-size:12px;color:var(--cyan);font-family:var(--mono)">v1.0.0</span></h1>
-          <div class="sub">WebGL2 PBR Aviation Precision Landing Sim · 6 Iconic Aircraft</div>
+          <h1 id="menuTitle">Touchdown Pro <span style="font-size:12px;color:var(--cyan);font-family:var(--mono)">v2.0.0</span></h1>
+          <div class="sub">WebGL2 PBR Aviation Sim · Precision Landing + ✈️ Free Flight · 6 Aircraft</div>
         </div>
       </div>
       <button type="button" class="hud-btn qual-ultra" id="btnMenuQual">ULTRA PBR</button>
     </div>
 
+    <div class="mode-tabs" role="tablist" aria-label="Game mode">
+      <button type="button" class="mode-tab active" id="tabLanding" role="tab" aria-selected="true">🛬 Landing Missions<small>5 MISSIONS + DAILY</small></button>
+      <button type="button" class="mode-tab" id="tabFree" role="tab" aria-selected="false">✈️ Free Flight Sim<small>NEW · OPEN WORLD 360°</small></button>
+    </div>
+
     <div class="sec-title"><span>1. Select Aircraft (Fly Any Craft on Any Mission)</span><span id="craftSpecHint" style="color:var(--muted)">Carrier Fighter</span></div>
     <div class="craft-grid" id="craftGrid"></div>
 
+    <div id="landingSection">
     <div class="sec-title"><span>2. Select Mission or Daily Challenge</span><span id="dailyDateLbl" style="color:#c084fc"></span></div>
     <div class="mission-grid" id="missionGrid"></div>
+    </div>
 
-    <div class="sec-title"><span>3. Flight Options</span><span style="color:var(--muted)">Auto-saved</span></div>
+    <div id="freeSection" class="ff-hidden">
+      <div class="sec-title"><span>2. Start Location / Spawn</span><span style="color:var(--muted)">4 airfields to explore</span></div>
+      <div class="ff-grid" id="ffSpawnGrid"></div>
+      <div class="sec-title"><span>3. Time of Day / Weather &amp; Sky Rings</span></div>
+      <div class="ff-grid" id="ffWeatherGrid"></div>
+      <div class="opts-grid" style="margin-top:8px;">
+        <div class="opt-box">
+          <label>Sky Rings &amp; Canyon Fly-Throughs</label>
+          <button type="button" class="toggle-btn on" id="optFfRings">ON · Golden Rings</button>
+        </div>
+        <div class="opt-box" id="ffShuttleBox">
+          <label for="optFfShuttle">Space Shuttle Power</label>
+          <select id="optFfShuttle">
+            <option value="glide">Unpowered Glide</option>
+            <option value="rocket">Rocket-Boosted (toggle in flight: T)</option>
+          </select>
+        </div>
+        <div class="opt-box" id="ffTiltBox">
+          <label for="optFfTilt">V-22 Nacelle Tilt</label>
+          <select id="optFfTilt">
+            <option value="auto">Auto (hover ↔ cruise)</option>
+            <option value="manual">Manual (T key / TILT button)</option>
+          </select>
+        </div>
+      </div>
+      <div class="ff-card" style="margin-top:8px;cursor:default;">
+        <div class="ff-name">🗺️ Open-World Archipelago · 16 km × 16 km</div>
+        <div class="ff-desc">Fly freely between Coastal Int'l Airport, USS Horizon carrier, Pine Ridge mountain strip &amp; Red Rock canyon mesas with rock-arch fly-throughs. Take off, land, and touch-and-go at any airfield.</div>
+      </div>
+    </div>
+
+    <div class="sec-title"><span id="optsTitle">3. Flight Options</span><span style="color:var(--muted)">Auto-saved</span></div>
     <div class="opts-grid">
       <div class="opt-box">
         <label for="optCamera">Camera View (C)</label>
@@ -633,6 +712,36 @@
       <button type="button" class="btn-sec" id="btnNextMission">Next →</button>
       <button type="button" class="btn-sec" id="btnShare">📤 Share</button>
       <button type="button" class="btn-sec" id="btnDebriefMenu">Hangar</button>
+    </div>
+  </div>
+</div>
+
+<!-- Free Flight Landing Grade Banner -->
+<div class="ff-grade" id="ffGrade" aria-live="polite"></div>
+
+<!-- Free Flight Pause Overlay -->
+<div class="overlay hidden" id="ffPauseOverlay" role="dialog" aria-modal="true" aria-labelledby="ffPauseTitle">
+  <div class="card-panel ff-pause-panel">
+    <div class="panel-head" style="margin-bottom:8px;padding-bottom:8px;">
+      <h2 id="ffPauseTitle" style="margin:0;font-size:20px;">⏸ Free Flight Paused</h2>
+      <button type="button" class="hud-btn" id="btnFfResumeX" aria-label="Resume">×</button>
+    </div>
+    <div id="ffPauseStats" style="font:700 12px/1.4 var(--mono);color:var(--cyan);margin-bottom:6px;"></div>
+    <div class="sec-title"><span>Teleport to Airfield / Reset</span></div>
+    <div class="ff-tp-grid">
+      <button type="button" class="btn-sec" data-fftp="coastal">🛫 Coastal Int'l Runway</button>
+      <button type="button" class="btn-sec" data-fftp="carrier">⚓ USS Horizon Catapult</button>
+      <button type="button" class="btn-sec" data-fftp="pine">🏔️ Pine Ridge Strip</button>
+      <button type="button" class="btn-sec" data-fftp="redrock">🏜️ Red Rock Mesa Strip</button>
+      <button type="button" class="btn-sec" data-fftp="air">🌤️ Air Start · 3,000 ft</button>
+      <button type="button" class="btn-sec" id="btnFfRings">◯ Toggle Sky Rings</button>
+    </div>
+    <div class="sec-title"><span>Controls</span></div>
+    <div style="font:600 12px/1.5 var(--mono);color:var(--muted);">W/S Pitch · A/D Roll · Q/E Rudder · Shift/Ctrl or R Throttle · G Gear · F Flaps · B Brakes · T Osprey Tilt / Shuttle Rocket · C Camera · M Mute · Esc Pause</div>
+    <div class="action-row">
+      <button type="button" class="btn-primary" id="btnFfResume">▶ Resume Flight</button>
+      <button type="button" class="btn-sec" id="btnFfHangar">Hangar</button>
+      <button type="button" class="btn-sec" id="btnFfBug">🐞 Report Bug</button>
     </div>
   </div>
 </div>

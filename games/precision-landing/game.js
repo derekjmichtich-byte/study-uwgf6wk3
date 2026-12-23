@@ -2,8 +2,10 @@ import * as THREE from "./vendor/three.module.min.js";
 import { createSkyAndEnv } from "./textures.js";
 import { AIRCRAFT_LIST, getAircraftSpec, buildAircraftModel } from "./aircraft.js";
 import { MISSIONS, getMission, buildWorld } from "./worlds.js";
+import { createFreeFlight } from "./freeflight.js";
+import { FF_SPAWNS, FF_WEATHERS } from "./freeflight-world.js";
 
-const GAME_VERSION = "1.0.0";
+const GAME_VERSION = "2.0.0";
 const STORAGE_OPTS = "touchdownPro_opts_v1";
 const STORAGE_SCORES = "touchdownPro_scores_v1";
 
@@ -22,6 +24,12 @@ const defaultOpts = {
   invertPitch: false,
   quality: IS_MOBILE ? "high" : "ultra",
   muted: false,
+  mode: "landing",
+  ffSpawn: "coastal",
+  ffWeather: "daylight",
+  ffRings: true,
+  ffShuttle: "glide",
+  ffAutoTilt: true,
 };
 
 let opts = { ...defaultOpts };
@@ -222,6 +230,7 @@ function applyQuality(q) {
   }
   $("optQuality").value = q;
   saveOpts();
+  if (FF && FF.isShown()) FF.rebuildForQuality();
 }
 
 function resize() {
@@ -246,6 +255,8 @@ let activeCraft = getAircraftSpec(opts.aircraft);
 let activeWeather = "daylight";
 let activeWindKts = 10;
 let windDirSign = 1; // +1 blows right (+X), -1 blows left (-X)
+let FF = null; // Free Flight Simulator runtime (v2.0.0)
+let ffSession = false; // a Free Flight session is running or paused
 
 // Flight Physics State
 const sim = {
@@ -299,6 +310,10 @@ function showToast(msg) {
 
 // Load mission + aircraft into WebGL scene
 function loadSession(launchImmediately = false) {
+  if (opts.mode === "freeflight" && FF) {
+    loadFreeFlightPreview();
+    return;
+  }
   const useDaily = opts.daily;
   activeMission = getMission(useDaily ? DAILY.mission : opts.mission);
   activeCraft = getAircraftSpec(useDaily ? DAILY.aircraft : opts.aircraft);
@@ -416,6 +431,10 @@ function resetFlight(startFlying = true) {
 }
 
 function updateHudLabels() {
+  if (opts.mode === "freeflight" && FF) { updateFFHudLabels(); syncMobileSwitches(); return; }
+  $("btnRestart").textContent = "↻";
+  $("btnRestart").title = "Instant Restart (R)";
+  $("keysHint").textContent = "W/S Pitch · A/D Roll · Shift/Ctrl Throttle · F Flaps · G Gear · B Brake · T Osprey Tilt · C Cam · R Restart";
   const dailyTag = opts.daily ? "★ DAILY · " : "";
   $("hudMissionName").textContent = dailyTag + activeMission.name;
   $("hudCraftName").textContent = `${activeCraft.short} · ${opts.assist === "pro" ? "PRO +15%" : "ASSIST"}`;
@@ -430,6 +449,10 @@ function updateHudLabels() {
 }
 
 function syncMobileSwitches() {
+  if (FF && FF.isShown() && (FF.ff.active || FF.ff.preview)) {
+    syncFFSwitches();
+    return;
+  }
   const gBtn = $("swGear");
   gBtn.classList.toggle("on", sim.gearDown);
   gBtn.classList.toggle("danger", !sim.gearDown);
@@ -461,8 +484,34 @@ function syncMobileSwitches() {
   $("thrPct").textContent = pct + "%";
 }
 
+function syncFFSwitches() {
+  const f = FF.ff;
+  const c = getAircraftSpec(opts.aircraft);
+  const gBtn = $("swGear");
+  gBtn.classList.toggle("on", f.gearDown);
+  gBtn.classList.toggle("danger", !f.gearDown);
+  gBtn.firstElementChild.textContent = f.gearDown ? "GEAR ↓" : "GEAR ↑";
+  const fBtn = $("swFlaps");
+  fBtn.classList.toggle("on", f.flaps === 2);
+  fBtn.classList.toggle("amber", f.flaps === 1);
+  fBtn.firstElementChild.textContent = c.isGlider ? "SBRK " + f.flaps * 50 + "%" : "FLAP " + [0, 15, 30][f.flaps];
+  const bBtn = $("swBrake");
+  bBtn.classList.toggle("danger", f.brakes);
+  bBtn.firstElementChild.textContent = f.brakes ? "BRK ON" : "BRAKE";
+  const tBtn = $("swTilt");
+  tBtn.classList.toggle("hidden", !(c.isTiltrotor || c.isGlider));
+  tBtn.classList.toggle("on", c.isGlider ? f.rocket : f.tiltTarget === 90);
+  tBtn.classList.toggle("amber", c.isTiltrotor && f.tiltTarget === 45);
+  tBtn.firstElementChild.textContent = c.isGlider ? (f.rocket ? "ROCKET ON" : "ROCKET") : "TILT " + f.tiltTarget + "°";
+  const pct = Math.round(f.throttle * 100);
+  $("thrFill").style.height = pct + "%";
+  $("thrKnob").style.bottom = pct + "%";
+  $("thrPct").textContent = pct + "%";
+}
+
 // Actions
 function toggleGear() {
+  if (ffSession) { FF.toggleGear(); return; }
   if (sim.onGround) return;
   sim.gearDown = !sim.gearDown;
   AudioSys.beep(sim.gearDown ? 520 : 380, 0.1, "triangle", 0.08);
@@ -471,6 +520,7 @@ function toggleGear() {
 }
 
 function cycleFlaps() {
+  if (ffSession) { FF.cycleFlaps(); return; }
   sim.flapsStage = (sim.flapsStage + 1) % 3;
   AudioSys.beep(440 + sim.flapsStage * 110, 0.08, "sine", 0.07);
   const lbl = activeCraft.isGlider
@@ -481,6 +531,7 @@ function cycleFlaps() {
 }
 
 function toggleTilt() {
+  if (ffSession) { FF.toggleTiltOrRocket(); return; }
   if (!activeCraft.isTiltrotor) return;
   const steps = [0, 45, 90];
   const idx = (steps.indexOf(sim.tiltTarget) + 1) % steps.length;
@@ -492,6 +543,7 @@ function toggleTilt() {
 }
 
 function toggleCamera() {
+  if (ffSession) { FF.cycleCamera(); return; }
   opts.camera = opts.camera === "chase" ? "cockpit" : "chase";
   $("optCamera").value = opts.camera;
   saveOpts();
@@ -933,24 +985,32 @@ function stepPhysics(dt) {
 function animateAircraftVisuals(dt) {
   if (!craftObj) return;
   const { root, anim } = craftObj;
-  root.position.set(sim.x, sim.y, sim.z);
-  root.rotation.order = "YXZ";
-  root.rotation.set(sim.pitch, sim.yaw, sim.roll);
+  const inFF = !!(FF && FF.isShown());
+  const gearDown = inFF ? FF.ff.gearDown : sim.gearDown;
+  const flapsStage = inFF ? FF.ff.flaps : sim.flapsStage;
+  const throttle = inFF ? FF.ff.throttle : sim.throttle;
+  const onGround = inFF ? FF.ff.onGround : sim.onGround;
+  const tiltDeg = inFF ? FF.ff.tiltDeg : sim.tiltDeg;
+  if (!inFF) {
+    root.position.set(sim.x, sim.y, sim.z);
+    root.rotation.order = "YXZ";
+    root.rotation.set(sim.pitch, sim.yaw, sim.roll);
+  }
 
   // Gear retract/deploy animation
-  const gTarget = sim.gearDown ? 1 : 0;
+  const gTarget = gearDown ? 1 : 0;
   sim.gearAnim += (gTarget - sim.gearAnim) * Math.min(1, dt * 6);
   anim.gearGroup.scale.y = Math.max(0.01, sim.gearAnim);
   anim.gearGroup.visible = sim.gearAnim > 0.05;
 
   // Flaps deflection
   for (const fl of anim.flaps) {
-    fl.rotation.x = sim.flapsStage * 0.28;
+    fl.rotation.x = flapsStage * 0.28;
   }
 
   // Shuttle split-rudder speedbrake
   if (anim.speedbrakeL && anim.speedbrakeR) {
-    const open = (sim.flapsStage * 0.35 + sim.throttle * 0.65) * 0.45;
+    const open = (flapsStage * 0.35 + throttle * 0.65) * 0.45;
     anim.speedbrakeL.rotation.y = open;
     anim.speedbrakeR.rotation.y = -open;
   }
@@ -960,28 +1020,28 @@ function animateAircraftVisuals(dt) {
     r.mesh.rotation[r.axis] += r.speed * dt;
   }
   for (const f of anim.fans) {
-    f.rotation.z += (12 + sim.throttle * 28) * dt;
+    f.rotation.z += (12 + throttle * 28) * dt;
   }
 
   // F/A-18 Afterburners
   for (const ab of anim.afterburners) {
-    const active = sim.throttle > 0.72 && !sim.onGround;
+    const active = throttle > 0.72 && (!onGround || (inFF && FF.ff.catapult === "firing"));
     ab.visible = active;
     if (active) {
       const pulse = 0.85 + Math.random() * 0.35;
-      ab.scale.set(1, (sim.throttle - 0.65) * 3.2 * pulse, 1);
+      ab.scale.set(1, (throttle - 0.65) * 3.2 * pulse, 1);
     }
   }
 
   // F/A-18 Tailhook
   if (anim.tailhook) {
-    const deploy = activeMission.isCarrier && sim.gearDown ? 0.65 : 0.05;
+    const deploy = inFF ? (gearDown && !onGround ? 0.65 : FF.ff.hookDown ? 0.65 : 0.05) : activeMission.isCarrier && sim.gearDown ? 0.65 : 0.05;
     anim.tailhook.rotation.x += (deploy - anim.tailhook.rotation.x) * Math.min(1, dt * 5);
   }
 
   // V-22 Osprey Nacelles (0 deg = forward, 90 deg = upright VTOL)
   for (const nac of anim.nacelles) {
-    nac.rotation.x = (sim.tiltDeg * Math.PI) / 180;
+    nac.rotation.x = (tiltDeg * Math.PI) / 180;
   }
 
   // Strobe flash
@@ -990,9 +1050,11 @@ function animateAircraftVisuals(dt) {
   }
 
   // Sun shadow frustum tracks aircraft
-  const sunOff = skyObj ? skyObj.cfg.sunDir.clone().multiplyScalar(140) : new THREE.Vector3(60, 80, -90);
-  sunLight.position.set(sim.x + sunOff.x, sim.y + sunOff.y, sim.z + sunOff.z);
-  sunLight.target.position.set(sim.x, sim.y, sim.z);
+  const skyRef = inFF && FF.ff.sky ? FF.ff.sky : skyObj;
+  const px = inFF ? FF.ff.pos.x : sim.x, py = inFF ? FF.ff.pos.y : sim.y, pz = inFF ? FF.ff.pos.z : sim.z;
+  const sunOff = skyRef ? skyRef.cfg.sunDir.clone().multiplyScalar(140) : new THREE.Vector3(60, 80, -90);
+  sunLight.position.set(px + sunOff.x, py + sunOff.y, pz + sunOff.z);
+  sunLight.target.position.set(px, py, pz);
   sunLight.target.updateMatrixWorld();
 }
 
@@ -1217,11 +1279,13 @@ $("optInvert").addEventListener("click", () => {
   syncOptionsUI();
 });
 
-$("btnLaunch").addEventListener("click", () => loadSession(true));
+$("btnLaunch").addEventListener("click", () => {
+  if (opts.mode === "freeflight") launchFreeFlight();
+  else loadSession(true);
+});
 $("btnMenu").addEventListener("click", () => {
-  sim.phase = "menu";
-  $("debriefOverlay").classList.add("hidden");
-  $("menuOverlay").classList.remove("hidden");
+  if (ffSession) { FF.setPaused(true); return; }
+  openHangar();
 });
 $("btnCam").addEventListener("click", toggleCamera);
 $("swCamMob").addEventListener("click", toggleCamera);
@@ -1229,10 +1293,14 @@ $("swGear").addEventListener("click", toggleGear);
 $("swFlaps").addEventListener("click", cycleFlaps);
 $("swTilt").addEventListener("click", toggleTilt);
 $("swBrake").addEventListener("click", () => {
+  if (ffSession) { FF.toggleBrake(); return; }
   sim.brakes = !sim.brakes;
   syncMobileSwitches();
 });
-$("btnRestart").addEventListener("click", () => resetFlight(true));
+$("btnRestart").addEventListener("click", () => {
+  if (ffSession) { FF.setPaused(!FF.ff.paused); return; }
+  resetFlight(true);
+});
 $("btnRetry").addEventListener("click", () => resetFlight(true));
 $("btnDebriefMenu").addEventListener("click", () => {
   $("debriefOverlay").classList.add("hidden");
@@ -1318,6 +1386,18 @@ window.addEventListener("storage", syncAdFree);
 window.addEventListener("keydown", (e) => {
   if (e.target && (e.target.tagName === "TEXTAREA" || e.target.tagName === "INPUT" || e.target.tagName === "SELECT")) return;
   keys[e.code] = true;
+  if (ffSession) {
+    if (e.code === "Escape" || e.code === "KeyP") { FF.setPaused(!FF.ff.paused); return; }
+    if (FF.ff.paused) return;
+    if (e.code === "KeyG") toggleGear();
+    if (e.code === "KeyF") cycleFlaps();
+    if (e.code === "KeyT") toggleTilt();
+    if (e.code === "KeyC") toggleCamera();
+    if (e.code === "KeyB") FF.toggleBrake();
+    if (e.code === "KeyM") { opts.muted = !opts.muted; saveOpts(); updateHudLabels(); }
+    if (["Space", "ControlLeft", "ControlRight", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+    return;
+  }
   if (e.code === "KeyG") toggleGear();
   if (e.code === "KeyF") cycleFlaps();
   if (e.code === "KeyT") toggleTilt();
@@ -1372,6 +1452,7 @@ let thrPid = null;
 function updateThrottlePointer(clientY) {
   const r = thrTrack.getBoundingClientRect();
   const norm = THREE.MathUtils.clamp(1 - (clientY - r.top) / r.height, 0, 1);
+  if (ffSession) { FF.ff.throttle = norm; syncMobileSwitches(); return; }
   sim.throttle = norm;
   syncMobileSwitches();
 }
@@ -1461,16 +1542,262 @@ function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min(0.05, (now - lastT) / 1000);
   lastT = now;
+  if (FF && FF.isShown()) {
+    FF.step(dt);
+    animateAircraftVisuals(dt);
+    if (sim.calloutTimer > 0 && (!FF.ff.active || FF.ff.paused)) {
+      sim.calloutTimer -= dt;
+      if (sim.calloutTimer <= 0) $("calloutText").classList.remove("show");
+    }
+    FF.tickFps(dt);
+    FF.updateCamera(dt);
+    renderer.render(scene, camera);
+    hudCtx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+    FF.drawHud(hudCtx, window.innerWidth, window.innerHeight);
+    return;
+  }
   stepPhysics(dt);
   updateCamera(dt);
   renderer.render(scene, camera);
   drawHudOverlay();
 }
 
+// ============================================================================
+// v2.0.0 Free Flight Simulator integration
+// ============================================================================
+function setLandingWorldVisible(v) {
+  if (skyObj) skyObj.skyMesh.visible = v;
+  if (worldObj) worldObj.group.visible = v;
+}
+
+function applySkyLights(cfg) {
+  hemiLight.color.setHex(cfg.hemiSky);
+  hemiLight.groundColor.setHex(cfg.hemiGround);
+  hemiLight.intensity = cfg.hemiIntensity;
+  sunLight.color.copy(cfg.sunColor);
+  sunLight.intensity = cfg.sunIntensity;
+}
+
+function ensureCraft(id) {
+  if (craftObj && craftObj.id === id) return;
+  if (craftObj) scene.remove(craftObj.root);
+  craftObj = buildAircraftModel(id);
+  craftObj.id = id;
+  scene.add(craftObj.root);
+}
+
+function loadFreeFlightPreview() {
+  activeCraft = getAircraftSpec(opts.aircraft);
+  setLandingWorldVisible(false);
+  ensureCraft(activeCraft.id);
+  if (craftObj.anim.dragChute) craftObj.anim.dragChute.visible = false;
+  sim.phase = "menu";
+  FF.enterPreview(opts.ffWeather || "daylight", opts.quality);
+  $("debriefOverlay").classList.add("hidden");
+  updateHudLabels();
+}
+
+function updateFFHudLabels() {
+  const spawn = FF_SPAWNS.find((x) => x.id === opts.ffSpawn) || FF_SPAWNS[0];
+  const wx = FF_WEATHERS.find((x) => x.id === opts.ffWeather) || FF_WEATHERS[0];
+  $("hudMissionName").textContent = ffSession ? "✈️ FREE FLIGHT · " + (FF.ff.spawnAf ? "" : "") + "Open World" : "✈️ Free Flight Sim · " + spawn.name.replace(/ \(.*\)/, "");
+  $("hudCraftName").textContent = activeCraft.short + " · " + (opts.assist === "pro" ? "PRO MANUAL" : "ASSIST") + " · " + wx.name;
+  const wk = FF && FF.ff.active ? Math.round(FF.ff.windKts) : opts.ffWeather === "storm" ? 18 : 4;
+  $("windText").textContent = wk + " kt";
+  $("windArrow").textContent = "↙";
+  if (FF) $("btnCam").textContent = FF.ff.cam === "cockpit" ? "HUD" : FF.ff.cam === "wing" ? "WING" : "CHASE";
+  $("btnMute").textContent = opts.muted ? "🔇" : "🔊";
+  $("thrTag").textContent = activeCraft.isHeli ? "COLL" : activeCraft.isGlider ? (FF && FF.ff.rocket ? "RKT" : "SBRK") : "THR";
+  $("btnRestart").textContent = "⏸";
+  $("btnRestart").title = "Pause / Teleport (Esc)";
+  $("keysHint").textContent = "W/S Pitch · A/D Roll · Q/E Rudder · Shift/Ctrl or R Throttle · F Flaps · G Gear · B Brake · T Tilt/Rocket · C Cam · Esc Pause";
+}
+
+function launchFreeFlight(spawnId) {
+  opts.mode = "freeflight";
+  if (spawnId) opts.ffSpawn = spawnId;
+  saveOpts();
+  activeCraft = getAircraftSpec(opts.aircraft);
+  setLandingWorldVisible(false);
+  ensureCraft(activeCraft.id);
+  $("menuOverlay").classList.add("hidden");
+  $("debriefOverlay").classList.add("hidden");
+  ffSession = true;
+  AudioSys.resume();
+  FF.start(opts.ffSpawn);
+  if (activeCraft.isGlider && opts.ffShuttle === "rocket") FF.ff.rocket = true;
+  updateHudLabels();
+  syncMobileSwitches();
+}
+
+function openHangar() {
+  $("debriefOverlay").classList.add("hidden");
+  $("menuOverlay").classList.remove("hidden");
+  if (ffSession) {
+    ffSession = false;
+    FF.setPausedSafe && FF.setPausedSafe(false);
+  }
+  if (opts.mode === "freeflight") {
+    loadFreeFlightPreview();
+  } else {
+    sim.phase = "menu";
+    if (FF && FF.isShown()) { FF.exit(); setLandingWorldVisible(true); loadSession(false); }
+  }
+  syncModeUI();
+}
+
+function renderFFCards() {
+  const sg = $("ffSpawnGrid");
+  sg.innerHTML = "";
+  for (const sp of FF_SPAWNS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ff-card" + (opts.ffSpawn === sp.id ? " selected" : "");
+    b.dataset.spawn = sp.id;
+    b.innerHTML = '<div class="ff-name">' + sp.icon + " " + sp.name + '</div><div class="ff-desc">' + sp.desc + "</div>";
+    b.addEventListener("click", () => { opts.ffSpawn = sp.id; saveOpts(); renderFFCards(); if (opts.mode === "freeflight") loadFreeFlightPreview(); });
+    sg.appendChild(b);
+  }
+  const wg = $("ffWeatherGrid");
+  wg.innerHTML = "";
+  for (const w of FF_WEATHERS) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "ff-card" + (opts.ffWeather === w.id ? " selected" : "");
+    b.dataset.weather = w.id;
+    b.innerHTML = '<div class="ff-name">' + w.icon + " " + w.name + '</div><div class="ff-desc">' + ({ daylight: "Bright blue skies, calm air.", sunset: "Warm golden-hour light over the islands.", night: "Illuminated runway edge lights, carrier deck lights & beacons.", storm: "Dark storm clouds, rain, lightning & gusty crosswind." })[w.id] + "</div>";
+    b.addEventListener("click", () => { opts.ffWeather = w.id; saveOpts(); renderFFCards(); if (opts.mode === "freeflight") loadFreeFlightPreview(); });
+    wg.appendChild(b);
+  }
+  const rb = $("optFfRings");
+  rb.classList.toggle("on", opts.ffRings !== false);
+  rb.textContent = opts.ffRings !== false ? "ON · Golden Rings" : "OFF · Pure Free Flight";
+  $("optFfShuttle").value = opts.ffShuttle || "glide";
+  $("optFfTilt").value = opts.ffAutoTilt === false ? "manual" : "auto";
+}
+
+function syncModeUI() {
+  const free = opts.mode === "freeflight";
+  $("tabLanding").classList.toggle("active", !free);
+  $("tabFree").classList.toggle("active", free);
+  $("tabLanding").setAttribute("aria-selected", String(!free));
+  $("tabFree").setAttribute("aria-selected", String(free));
+  $("landingSection").classList.toggle("ff-hidden", free);
+  $("freeSection").classList.toggle("ff-hidden", !free);
+  $("optsTitle").textContent = free ? "4. Flight Options" : "3. Flight Options";
+  $("optWeather").closest(".opt-box").classList.toggle("ff-hidden", free);
+  $("optWind").closest(".opt-box").classList.toggle("ff-hidden", free);
+  $("btnLaunch").textContent = free ? "✈ START FREE FLIGHT" : "▶ LAUNCH APPROACH";
+  renderFFCards();
+  updateHudLabels();
+}
+
+function switchMode(mode) {
+  if (ffSession) ffSession = false;
+  opts.mode = mode;
+  opts.daily = mode === "freeflight" ? false : opts.daily;
+  saveOpts();
+  if (mode === "freeflight") {
+    loadFreeFlightPreview();
+  } else {
+    if (FF && FF.isShown()) FF.exit();
+    setLandingWorldVisible(true);
+    if (craftObj) craftObj.root.visible = true;
+    loadSession(false);
+  }
+  renderCraftCards();
+  renderMissionCards();
+  syncModeUI();
+}
+
+FF = createFreeFlight({
+  scene, camera, renderer, opts, keys, touchCtrl, audio: AudioSys, $, showCallout, saveOpts,
+  getCraft: () => activeCraft,
+  getCraftObj: () => craftObj,
+  syncSwitches: () => syncMobileSwitches(),
+  spawnSmoke,
+  getQaCtrl: () => qaOverrideCtrl,
+  applySkyLights,
+  isMobile: IS_MOBILE,
+});
+FF.isShown = () => FF.ff.loaded;
+
+$("tabLanding").addEventListener("click", () => switchMode("landing"));
+$("tabFree").addEventListener("click", () => switchMode("freeflight"));
+$("optFfRings").addEventListener("click", () => { opts.ffRings = !(opts.ffRings !== false); saveOpts(); renderFFCards(); if (FF.ff.world) FF.ff.world.ringGroup.visible = opts.ffRings; });
+$("optFfShuttle").addEventListener("change", (e) => { opts.ffShuttle = e.target.value; saveOpts(); });
+$("optFfTilt").addEventListener("change", (e) => { opts.ffAutoTilt = e.target.value !== "manual"; saveOpts(); });
+
+function ffResume() { FF.setPaused(false); }
+$("btnFfResume").addEventListener("click", ffResume);
+$("btnFfResumeX").addEventListener("click", ffResume);
+$("btnFfHangar").addEventListener("click", () => { $("ffPauseOverlay").classList.add("hidden"); openHangar(); });
+$("btnFfBug").addEventListener("click", () => $("bugOverlay").classList.remove("hidden"));
+$("btnFfRings").addEventListener("click", () => FF.toggleRings());
+document.querySelectorAll("[data-fftp]").forEach((b) => b.addEventListener("click", () => {
+  FF.teleport(b.dataset.fftp);
+  FF.setPaused(false);
+}));
+
 // Boot
 renderCraftCards();
 renderMissionCards();
 syncOptionsUI();
 resize();
-loadSession(false);
+if (opts.mode === "freeflight") loadFreeFlightPreview();
+else loadSession(false);
+syncModeUI();
 requestAnimationFrame(loop);
+
+// QA hooks for deterministic Free Flight testing
+window.__TOUCHDOWN_PRO_QA__ = {
+  version: GAME_VERSION,
+  getMode: () => ({ menuMode: opts.mode, ffSession, landingPhase: sim.phase }),
+  getState: () => FF.getState(),
+  getLandingState: () => window.__LANDING_QA__.getState(),
+  setMode: (m) => { switchMode(m === "freeflight" ? "freeflight" : "landing"); return opts.mode; },
+  startFreeFlight: (o = {}) => {
+    if (o.aircraft) { opts.aircraft = o.aircraft; }
+    if (o.spawn) opts.ffSpawn = o.spawn;
+    if (o.weather) opts.ffWeather = o.weather;
+    if (o.assist) opts.assist = o.assist;
+    if (typeof o.rings === "boolean") opts.ffRings = o.rings;
+    if (o.quality) applyQuality(o.quality);
+    saveOpts();
+    renderCraftCards();
+    syncModeUI();
+    launchFreeFlight(opts.ffSpawn);
+    if (o.camera) { while (FF.ff.cam !== o.camera) FF.cycleCamera(); }
+    return FF.getState();
+  },
+  setControls: (c) => { qaOverrideCtrl = c; },
+  advance: (seconds, step = 1 / 60) => {
+    let t = 0;
+    while (t < seconds - 1e-9) {
+      const dt = Math.min(step, seconds - t);
+      if (FF && FF.isShown()) { FF.step(dt); animateAircraftVisuals(dt); FF.updateCamera(dt); }
+      else { stepPhysics(dt); updateCamera(dt); }
+      t += dt;
+    }
+    renderer.render(scene, camera);
+    if (FF && FF.isShown()) { hudCtx.clearRect(0, 0, window.innerWidth, window.innerHeight); FF.drawHud(hudCtx, window.innerWidth, window.innerHeight); }
+    else drawHudOverlay();
+    return FF && FF.isShown() ? FF.getState() : window.__LANDING_QA__.getState();
+  },
+  setThrottle: (t) => { FF.ff.throttle = t; FF.updateThrottleUI(); },
+  teleport: (id) => { FF.teleport(id); return FF.getState(); },
+  setPaused: (p) => FF.setPaused(p),
+  setCamera: (m) => { while (FF.ff.cam !== m) FF.cycleCamera(); },
+  setPose: (x, y, z, hdg = 0, pitchDeg = 0, kts = null) => {
+    const f = FF.ff;
+    f.pos.set(x, y, z);
+    f.q.setFromEuler(new THREE.Euler(pitchDeg * Math.PI / 180, -hdg * Math.PI / 180, 0, "YXZ"));
+    const sp = (kts == null ? f.speed / 0.514444 : kts) * 0.514444;
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(f.q);
+    f.vel.copy(fwd).multiplyScalar(sp);
+    f.speed = sp;
+    f.onGround = false;
+    return FF.getState();
+  },
+  startLanding: (m, a, extra) => { if (ffSession || opts.mode === "freeflight") switchMode("landing"); $("menuOverlay").classList.add("hidden"); return window.__LANDING_QA__.startMission(m, a, extra); },
+};
