@@ -9,6 +9,12 @@ const BOOST_REGEN_DELAY = 0.35;
 const BOOST_MAX_MULT = 1.38; // +38% effective max speed
 const BOOST_FLIP_BONUS = 30;
 
+// Log obstacle three-band speed physics (m/s; 1 m/s = 3.6 km/h)
+export const LOG_MIN_SPEED = 11.0; // ~40 km/h — below this, log physically blocks/stalls the truck
+export const LOG_MAX_SPEED = 21.5; // ~77 km/h — above this, violent flip kick + structural damage
+const LOG_COOLDOWN = 0.52;
+const LOG_STALL_COOLDOWN = 0.45;
+
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
@@ -95,6 +101,10 @@ export class VoxelPhysics {
       vrot: 0,
       smashed: false,
       active: true,
+      zOffset: o.zOffset || 0,
+      lastHitTime: -10,
+      lastStallTime: -10,
+      shake: 0,
     }));
 
     // Special spline traversal state (loop-the-loop or 3D spiral)
@@ -120,6 +130,12 @@ export class VoxelPhysics {
     this.boost = 100;
     this.isBoosting = false;
     this.boostRegenDelay = 0;
+
+    // Structural damage (0..100) & log hop rhythm state
+    this.damage = 0;
+    this.logHopStreak = 0;
+    this.lastLogHopTime = -10;
+    this.logHopAssistTimer = 0;
   }
 
   // Query highest terrain surface under (x, yRef, z)
@@ -174,11 +190,17 @@ export class VoxelPhysics {
     // 3. Static logs & hurdles (act as driveable bumps!)
     for (const o of this.obstacles) {
       if (o.type === "log") {
+        if (Math.abs(z - (o.zOffset || 0)) > 2.4) continue;
         const dx = x - o.x;
+        // When approaching too slowly on the leading face, _stepLogImpacts physically arrests the tire
+        // instead of letting the suspension smoothly climb over the log.
+        if (dx < 0 && this.chassis.vx >= -0.5 && this.chassis.vx < LOG_MIN_SPEED && (this.elapsed - o.lastHitTime > LOG_COOLDOWN)) {
+          continue;
+        }
         if (Math.abs(dx) < o.r) {
-          const sy = o.y + Math.sqrt(Math.max(0, o.r * o.r - dx * dx)) * 0.72;
+          const sy = o.y + Math.sqrt(Math.max(0, o.r * o.r - dx * dx)) * 0.65;
           if (sy <= yRef + 2.2 && (!best || sy > best.y)) {
-            best = { y: sy, nx: dx / o.r * 0.4, ny: 0.92, type: "log", tileId: null, seesaw: null };
+            best = { y: sy, nx: dx / o.r * 0.35, ny: 0.94, type: "log", tileId: null, seesaw: null };
           }
         }
       } else if (o.type === "hurdle") {
@@ -237,6 +259,7 @@ export class VoxelPhysics {
         this._stepSpline(subDt, gas, brake, boosting);
       } else {
         this._stepRigid(subDt, gas, brake, boosting);
+        this._stepLogImpacts(subDt);
       }
       this._stepTiles(subDt);
       this._stepObstacles(subDt);
@@ -255,6 +278,7 @@ export class VoxelPhysics {
   _stepRigid(dt, gas, brake, boosting = false) {
     const ch = this.chassis;
     const tr = this.truck;
+    if (this.logHopAssistTimer > 0) this.logHopAssistTimer = Math.max(0, this.logHopAssistTimer - dt);
     const cosA = Math.cos(ch.angle);
     const sinA = Math.sin(ch.angle);
 
@@ -311,7 +335,8 @@ export class VoxelPhysics {
           const vt = vxMount * tx + vyMount * ty;
 
           // Drive & braking force per wheel
-          const perWheelEngine = tr.engineForce / this.wheels.length;
+          const dmgFactor = 1 - this.damage * 0.0022;
+          const perWheelEngine = (tr.engineForce * dmgFactor) / this.wheels.length;
           let driveF = 0;
           const effMax = boosting ? tr.maxSpeed * BOOST_MAX_MULT : tr.maxSpeed;
           if (gas && vt < effMax) {
@@ -409,6 +434,11 @@ export class VoxelPhysics {
           const err = normalizeAngle(flightAng - ch.angle);
           torque += err * tr.mass * 26 - ch.angVel * tr.mass * 7;
         }
+      } else if (this.logHopAssistTimer > 0) {
+        // Gentle leveling after a sweet-spot log hop so the truck lands cleanly on all wheels
+        torque += (-ch.angle * tr.mass * 16 - ch.angVel * tr.mass * 4.5);
+        if (gas) torque += tr.airTorque * 0.35;
+        if (brake) torque -= tr.airTorque * 0.55;
       } else {
         if (gas) torque += tr.airTorque;
         if (brake) torque -= tr.airTorque;
@@ -637,10 +667,132 @@ export class VoxelPhysics {
     }
   }
 
+  _stepLogImpacts(dt) {
+    if (this.state === "crashed" || this.state === "finished" || this.splineMode) return;
+    const ch = this.chassis;
+    const tr = this.truck;
+    const cosA = Math.cos(ch.angle);
+    const sinA = Math.sin(ch.angle);
+
+    // Leading wheel world position
+    const frontAxleX = tr.axles[tr.axles.length - 1];
+    const frontX = ch.x + frontAxleX * cosA;
+    const lowestWheelBottom = ch.y - tr.suspRest - tr.wheelRadius;
+
+    for (const o of this.obstacles) {
+      if (o.type !== "log") continue;
+      if (Math.abs(ch.z - (o.zOffset || 0)) > 2.4) continue;
+
+      // Vertical proximity check: tire must be low enough to strike the log
+      const logTop = o.y + o.r;
+      if (lowestWheelBottom > logTop + 0.16 || ch.y < o.y - 1.5) continue;
+
+      // Horizontal contact window between leading tire and log
+      const contactLeft = o.x - o.r - tr.wheelRadius * 0.85;
+      const contactRight = o.x + o.r * 0.45;
+      if (frontX < contactLeft || frontX > contactRight) continue;
+
+      // Only trigger on forward travel into the log
+      if (ch.vx <= 0.15) continue;
+
+      // Skip if we just hopped/slammed this same log (prevents rear axle double-kick)
+      if (this.elapsed - o.lastHitTime < LOG_COOLDOWN) continue;
+
+      const spd = ch.vx;
+      const kmh = Math.round(spd * 3.6);
+
+      if (spd < LOG_MIN_SPEED) {
+        // BAND 1: TOO SLOW — log physically stops/blocks the truck with firm tire rebound
+        const stopFrontX = o.x - o.r - tr.wheelRadius * 0.78;
+        if (frontX > stopFrontX) {
+          ch.x -= (frontX - stopFrontX);
+        }
+        ch.vx = -Math.max(1.2, Math.min(2.6, spd * 0.28));
+        ch.vy = Math.max(ch.vy, 0.9);
+        ch.angVel = clamp(ch.angVel + 0.85, -7.5, 7.5);
+        o.shake = 0.09;
+        o.vrot = -2.5;
+        this.logHopStreak = 0;
+
+        if (this.elapsed - o.lastStallTime > LOG_STALL_COOLDOWN) {
+          o.lastStallTime = this.elapsed;
+          this.onEvent("log_stall", {
+            x: o.x,
+            y: o.y,
+            z: o.zOffset || 0,
+            kmh,
+            minKmh: Math.round(LOG_MIN_SPEED * 3.6),
+            maxKmh: Math.round(LOG_MAX_SPEED * 3.6),
+          });
+        }
+      } else if (spd <= LOG_MAX_SPEED) {
+        // BAND 2: SWEET SPOT — crisp, controlled air/hop over the log
+        o.lastHitTime = this.elapsed;
+        const hopVy = 7.4 + (spd - LOG_MIN_SPEED) * 0.22;
+        ch.vy = Math.max(ch.vy, hopVy);
+        ch.vx = spd * 0.96; // gentle scrub keeps multi-log rhythm locked in the sweet spot
+        ch.angVel = clamp(ch.angVel * 0.25 + 1.05, -1.6, 2.0);
+        this.logHopAssistTimer = 0.48;
+        o.shake = 0.14;
+        o.vrot = -6.5;
+
+        if (this.elapsed - this.lastLogHopTime < 2.2) {
+          this.logHopStreak++;
+        } else {
+          this.logHopStreak = 1;
+        }
+        this.lastLogHopTime = this.elapsed;
+
+        this.onEvent("log_hop", {
+          x: o.x,
+          y: o.y,
+          z: o.zOffset || 0,
+          kmh,
+          streak: this.logHopStreak,
+        });
+      } else {
+        // BAND 3: TOO FAST — violent pitch/flip kick + visible structural damage
+        o.lastHitTime = this.elapsed;
+        const excess = spd - LOG_MAX_SPEED;
+        ch.vy = Math.max(ch.vy, 9.6 + excess * 0.36);
+        ch.angVel = clamp(ch.angVel + 5.6 + excess * 0.38, -7.5, 7.5);
+        ch.vx = spd * 0.58;
+        this.logHopAssistTimer = 0;
+        this.logHopStreak = 0;
+
+        const dmg = Math.round(38 + excess * 4.8);
+        this.damage = clamp(this.damage + dmg, 0, 100);
+        o.shake = 0.24;
+        o.vrot = -15;
+
+        this.onEvent("log_slam", {
+          x: o.x,
+          y: o.y,
+          z: o.zOffset || 0,
+          kmh,
+          damageAdded: dmg,
+          totalDamage: this.damage,
+          maxKmh: Math.round(LOG_MAX_SPEED * 3.6),
+        });
+
+        if (this.damage >= 100) {
+          this._triggerCrash("Smashed axle on a log! Too fast!");
+        }
+      }
+    }
+  }
+
   _stepObstacles(dt) {
     const ch = this.chassis;
     for (const o of this.obstacles) {
-      if (o.type === "crate") {
+      if (o.type === "log") {
+        if (o.shake > 0.001) o.shake *= Math.pow(0.001, dt);
+        else o.shake = 0;
+        if (Math.abs(o.vrot) > 0.01) {
+          o.rot += o.vrot * dt;
+          o.vrot *= Math.pow(0.02, dt);
+        }
+      } else if (o.type === "crate") {
         // Simple dynamic crate collision with truck
         const dx = o.x - ch.x;
         const dy = o.y - ch.y;

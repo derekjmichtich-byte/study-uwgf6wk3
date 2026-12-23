@@ -301,6 +301,26 @@ class VoxelAudio {
     this.beep(310, 0.05, "square", 0.06, 0);
   }
 
+  playLogStall() {
+    // Dull hollow timber thud
+    this.beep(115, 0.09, "triangle", 0.13, 0);
+    this.beep(72, 0.12, "sine", 0.14, 0.02);
+  }
+
+  playLogHop(streak = 1) {
+    // Crisp wood pop + springy upward hop chirp
+    const pitch = Math.min(540, 290 + (streak - 1) * 55);
+    this.beep(185, 0.07, "triangle", 0.13, 0);
+    this.beep(pitch, 0.11, "sine", 0.11, 0.03);
+  }
+
+  playLogSlam() {
+    // Harsh timber splinter + metallic axle crunch
+    this.beep(165, 0.14, "sawtooth", 0.17, 0);
+    this.beep(92, 0.22, "square", 0.15, 0.03);
+    this.beep(260, 0.08, "sawtooth", 0.12, 0.06);
+  }
+
   playCrash() {
     this.beep(130, 0.18, "sawtooth", 0.16, 0);
     this.beep(70, 0.28, "square", 0.14, 0.06);
@@ -512,6 +532,9 @@ class VoxelDriveGame {
     this.input = { gas: false, brake: false, boost: false };
     this.boostFlameTimer = 0;
     this.fovPunch = 0;
+    this.camShake = 0;
+    this.damageSmokeAccum = 0;
+    this.logEvents = [];
     this.paused = false;
     this.inMenu = true;
     this.particles = [];
@@ -815,12 +838,19 @@ class VoxelDriveGame {
     for (let i = 0; i < level.obstacles.length; i++) {
       const o = level.obstacles[i];
       if (o.type === "log") {
-        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(o.r, o.r, trackW * 0.94, 8), logMat);
-        mesh.rotation.x = Math.PI / 2;
-        mesh.position.set(o.x, o.y, 0);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        this.worldGroup.add(mesh);
+        const logGroup = new THREE.Group();
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(o.r, o.r, trackW * 0.94, 10), logMat);
+        cyl.rotation.x = Math.PI / 2;
+        cyl.castShadow = true;
+        cyl.receiveShadow = true;
+        logGroup.add(cyl);
+        const coreMat = new THREE.MeshStandardMaterial({ color: 0xd6a670, roughness: 0.8 });
+        const core = new THREE.Mesh(new THREE.CylinderGeometry(o.r * 0.68, o.r * 0.68, trackW * 0.955, 8), coreMat);
+        core.rotation.x = Math.PI / 2;
+        logGroup.add(core);
+        logGroup.position.set(o.x, o.y, o.zOffset || 0);
+        this.worldGroup.add(logGroup);
+        this.obstacleMeshes.set(i, logGroup);
       } else if (o.type === "hurdle") {
         const mesh = new THREE.Mesh(new THREE.BoxGeometry(o.w, o.h, trackW * 0.94), hurdleMat);
         mesh.position.set(o.x, o.y + o.h * 0.5, 0);
@@ -1024,6 +1054,36 @@ class VoxelDriveGame {
     }
   }
 
+  _spawnDamageSmoke(dt) {
+    if (!this.physics || this.physics.damage <= 0 || this.physics.state !== "playing") return;
+    const rate = 6 + (this.physics.damage / 100) * 14;
+    this.damageSmokeAccum += dt * rate;
+    const ch = this.physics.chassis;
+    const cosA = Math.cos(ch.angle);
+    const sinA = Math.sin(ch.angle);
+    const hoodX = ch.x + cosA * 1.1;
+    const hoodY = ch.y + sinA * 1.1 + 0.45;
+    while (this.damageSmokeAccum >= 1) {
+      this.damageSmokeAccum -= 1;
+      const isSpark = this.physics.damage >= 55 && Math.random() < 0.3;
+      const color = isSpark ? 0xf97316 : (this.physics.damage >= 65 ? 0x334155 : 0x64748b);
+      const geo = new THREE.BoxGeometry(isSpark ? 0.16 : 0.34, isSpark ? 0.16 : 0.34, isSpark ? 0.16 : 0.34);
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: isSpark ? 0.3 : 0.95, emissive: isSpark ? 0xf97316 : 0x000000, emissiveIntensity: isSpark ? 0.8 : 0 });
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(hoodX + (Math.random() - 0.5) * 0.4, hoodY, ch.z + (Math.random() - 0.5) * 0.6);
+      this.particleGroup.add(m);
+      this.particles.push({
+        mesh: m,
+        vx: ch.vx * 0.25 + (Math.random() - 0.5) * 2.2,
+        vy: isSpark ? 3.5 + Math.random() * 3.5 : 2.2 + Math.random() * 1.8,
+        vz: (Math.random() - 0.5) * 1.8,
+        vr: (Math.random() - 0.5) * 8,
+        life: isSpark ? 0.32 : 0.55 + Math.random() * 0.25,
+        gravity: isSpark ? 16 : -2.5,
+      });
+    }
+  }
+
   loadLevel(idx, keepMenu = false) {
     this.currentLevelIdx = Math.max(0, Math.min(idx, LEVELS.length - 1));
     this.save.lastLevelIdx = this.currentLevelIdx;
@@ -1051,6 +1111,11 @@ class VoxelDriveGame {
     document.getElementById("hudFlips").textContent = "0";
     document.getElementById("hudSpeed").textContent = "0";
     document.getElementById("hudTime").textContent = "0.0s";
+    this.camShake = 0;
+    this.damageSmokeAccum = 0;
+    this.logEvents = [];
+    const dmgEl = document.getElementById("hudDamage");
+    if (dmgEl) { dmgEl.classList.add("hidden"); dmgEl.classList.remove("crit"); }
 
     document.getElementById("resultOverlay").classList.add("hidden");
     document.getElementById("crashOverlay").classList.add("hidden");
@@ -1093,6 +1158,26 @@ class VoxelDriveGame {
     } else if (ev === "land") {
       this.audio.playLand();
       this._spawnParticles(ch.x, ch.y - 0.8, ch.z, 0x86efac, 8, 5);
+    } else if (ev === "log_stall") {
+      this.logEvents.push({ ev, ...data });
+      this.audio.playLogStall();
+      this.camShake = Math.max(this.camShake, 0.18);
+      this._spawnParticles(data.x, data.y + 0.3, data.z ?? ch.z, 0xa16207, 7, 4.5);
+      this._showBanner("🪵 TOO SLOW!", `${data.kmh} km/h — build to ${data.minKmh}–${data.maxKmh} km/h to hop!`);
+    } else if (ev === "log_hop") {
+      this.logEvents.push({ ev, ...data });
+      this.audio.playLogHop(data.streak || 1);
+      this._spawnParticles(data.x, data.y + 0.35, data.z ?? ch.z, 0xd97706, 9, 6.5);
+      this._spawnParticles(data.x, data.y + 0.45, data.z ?? ch.z, 0xfef08a, 5, 5.5);
+      const title = (data.streak || 1) >= 2 ? `🪵 RHYTHM HOP ×${data.streak}!` : "🪵 CLEAN HOP!";
+      this._showBanner(title, `${data.kmh} km/h · Sweet-spot air!`);
+    } else if (ev === "log_slam") {
+      this.logEvents.push({ ev, ...data });
+      this.audio.playLogSlam();
+      this.camShake = Math.max(this.camShake, 0.58);
+      this._spawnParticles(data.x, data.y + 0.4, data.z ?? ch.z, 0xf97316, 16, 11);
+      this._spawnParticles(data.x, data.y + 0.4, data.z ?? ch.z, 0x92400e, 12, 9);
+      this._showBanner("💥 TOO FAST! LOG SLAM!", `${data.kmh} km/h · Truck Damage: ${data.totalDamage}%`);
     } else if (ev === "tile_crack") {
       this.audio.playCrack();
     } else if (ev === "speed_warn") {
@@ -1197,12 +1282,19 @@ class VoxelDriveGame {
       if (m) m.rotation.z = ss.angle;
     }
 
-    // Sync dynamic obstacles (crates, boulders)
+    // Sync dynamic obstacles (logs, crates, boulders)
     for (const o of this.physics.obstacles) {
       const m = this.obstacleMeshes.get(o.id);
       if (!m) continue;
-      m.position.set(o.x, o.y, 0);
-      m.rotation.z = o.rot;
+      if (o.type === "log") {
+        const jx = o.shake ? (Math.random() - 0.5) * o.shake : 0;
+        const jy = o.shake ? (Math.random() - 0.5) * o.shake * 0.6 : 0;
+        m.position.set(o.x + jx, o.y + jy, o.zOffset || 0);
+        m.rotation.z = o.rot;
+      } else {
+        m.position.set(o.x, o.y, o.zOffset || 0);
+        m.rotation.z = o.rot;
+      }
     }
   }
 
@@ -1236,6 +1328,11 @@ class VoxelDriveGame {
     this.camPos.lerp(desiredPos, alpha);
     this.camLook.lerp(desiredLook, alpha);
     this.camera.position.copy(this.camPos);
+    if (this.camShake > 0.005) {
+      this.camera.position.x += (Math.random() - 0.5) * this.camShake * 1.4;
+      this.camera.position.y += (Math.random() - 0.5) * this.camShake * 1.2;
+      this.camShake = Math.max(0, this.camShake - dt * 2.4);
+    }
     this.camera.lookAt(this.camLook);
 
     // Subtle dynamic FOV punch while boosting
@@ -1277,6 +1374,16 @@ class VoxelDriveGame {
     document.getElementById("hudSpeed").textContent = String(p.currentSpeedKmh);
     document.getElementById("hudFlips").textContent = String(p.flips);
     document.getElementById("hudTime").textContent = p.elapsed.toFixed(1) + "s";
+    const dmgEl = document.getElementById("hudDamage");
+    if (dmgEl) {
+      if (p.damage > 0) {
+        dmgEl.classList.remove("hidden");
+        dmgEl.classList.toggle("crit", p.damage >= 65);
+        dmgEl.textContent = `🔧 DMG ${Math.round(p.damage)}%`;
+      } else {
+        dmgEl.classList.add("hidden");
+      }
+    }
 
     const bFill = document.getElementById("boostFill");
     if (bFill) {
@@ -1322,6 +1429,7 @@ class VoxelDriveGame {
       this.audio.updateEngine(spdRatio, this.input.gas, this.physics.state === "playing");
       this.audio.updateBoost(this.physics.isBoosting, spdRatio);
       this._spawnBoostFlames(dt);
+      this._spawnDamageSmoke(dt);
     } else {
       this.audio.updateEngine(0, false, false);
       this.audio.updateBoost(false, 0);
@@ -1543,8 +1651,8 @@ class VoxelDriveGame {
         });
         localStorage.setItem(BUG_KEY, JSON.stringify(list.slice(0, 50)));
         const sent = list[0];
-        if (window.BoringHubFeedback) window.BoringHubFeedback.send({ gameId: "voxel-drive", version: "1.2.0", category: sent.type, message: sent.note, level: sent.level, at: sent.at });
-        else fetch("https://feedback.boring-hub.workers.dev/api/bug-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gameId: "voxel-drive", version: "1.2.0", message: sent.note }) }).catch(() => {});
+        if (window.BoringHubFeedback) window.BoringHubFeedback.send({ gameId: "voxel-drive", version: "1.3.0", category: sent.type, message: sent.note, level: sent.level, at: sent.at });
+        else fetch("https://feedback.boring-hub.workers.dev/api/bug-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gameId: "voxel-drive", version: "1.3.0", message: sent.note }) }).catch(() => {});
       } catch (_) {}
       document.getElementById("bugThanks").classList.remove("hidden");
       document.getElementById("bugNote").value = "";
@@ -1591,7 +1699,7 @@ class VoxelDriveGame {
 
   _exposeQAHooks() {
     const api = {
-      version: "1.2.0",
+      version: "1.3.0",
       levelCount: LEVELS.length,
       trucks: TRUCKS.map((t) => t.id),
       loadLevel: (numOrIdx) => {
@@ -1628,6 +1736,14 @@ class VoxelDriveGame {
         y: Number(this.physics.chassis.y.toFixed(2)),
         z: Number(this.physics.chassis.z.toFixed(2)),
         speedKmh: this.physics.currentSpeedKmh,
+        vx: Number(this.physics.chassis.vx.toFixed(2)),
+        vy: Number(this.physics.chassis.vy.toFixed(2)),
+        angle: Number(this.physics.chassis.angle.toFixed(3)),
+        angVel: Number(this.physics.chassis.angVel.toFixed(2)),
+        damage: this.physics.damage,
+        logHopStreak: this.physics.logHopStreak,
+        crashReason: this.physics.crashReason,
+        logEvents: this.logEvents.slice(-12),
         boost: Number(this.physics.boost.toFixed(1)),
         isBoosting: this.physics.isBoosting,
         flips: this.physics.flips,
@@ -1643,7 +1759,7 @@ class VoxelDriveGame {
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "1.2.0",
+      version: "1.3.0",
       bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };

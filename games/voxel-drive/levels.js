@@ -185,9 +185,7 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 88, y: 0.35, r: 0.35 },
-      { type: "log", x: 135, y: 0.36, r: 0.36 },
-      { type: "log", x: 152, y: 0.35, r: 0.35 },
+      { type: "log", x: 86, y: 0.36, r: 0.36 },
     ],
     loops: [],
     spirals: [],
@@ -222,12 +220,12 @@ export const LEVELS = [
       // Longer-levels extension: extra straight
       seg(98, 0, 120, 0, "grass"),
       seg(120, 0, 131, 0, "grass"),
-      // Longer-levels extension: bonus canyon jump (same shape as Gap 1)
-      seg(131, 0, 139, 0, "grass"),
-      ...kicker(139, 0, 12, 3.8, 5, "ramp"),
-      // Bonus gap: 151 -> 163
-      seg(163, -0.5, 173, 0, "grass"),
-      seg(173, 0, 187, 0, "grass"),
+      // Longer-levels extension: straight + rolling hill
+      seg(131, 0, 137, 0, "grass"),
+      ...hill(137, 0, 18, 2.2, 8, "grass"),
+      seg(155, 0, 163, 0, "grass"),
+      // Longer-levels extension: extra straight
+      seg(163, 0, 187, 0, "grass"),
       seg(187, 0, 192, 0, "grass"),
       ...kicker(192, 0, 14, 4.8, 6, "ramp"),
       // Gap 2: 206 -> 222 (16m mega jump!)
@@ -241,7 +239,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 109, y: 0.35, r: 0.35 },
       { type: "crate", x: 124, y: 0.6, size: 1.1 },
       { type: "crate", x: 125.2, y: 0.6, size: 1.1 },
       { type: "crate", x: 124.6, y: 1.7, size: 1.1 },
@@ -294,20 +291,20 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 74, y: 0.35, r: 0.35 },
-      { type: "log", x: 137, y: 0.36, r: 0.36 },
-      { type: "log", x: 177, y: 0.35, r: 0.35 },
-      { type: "log", x: 52, y: 0.38, r: 0.38 },
-      { type: "log", x: 55, y: 0.38, r: 0.38 },
-      { type: "log", x: 58, y: 0.38, r: 0.38 },
-      { type: "crate", x: 89, y: 0.55, size: 1.05 },
-      { type: "crate", x: 90.1, y: 0.55, size: 1.05 },
-      { type: "crate", x: 89.5, y: 1.65, size: 1.05 },
+      // Timed 3-log rhythm section (14m spacing matches sweet-spot ~55-65 km/h hop arc + settle)
+      { type: "log", x: 50, y: 0.38, r: 0.38 },
+      { type: "log", x: 64, y: 0.38, r: 0.38 },
+      { type: "log", x: 78, y: 0.38, r: 0.38 },
+      { type: "crate", x: 92, y: 0.55, size: 1.05 },
+      { type: "crate", x: 93.1, y: 0.55, size: 1.05 },
+      { type: "crate", x: 92.5, y: 1.65, size: 1.05 },
       { type: "hurdle", x: 119, y: 0, w: 1.8, h: 0.85 },
-      { type: "crate", x: 155, y: 0.55, size: 1.05 },
-      { type: "crate", x: 156.1, y: 0.55, size: 1.05 },
-      { type: "crate", x: 155.5, y: 1.65, size: 1.05 },
-      { type: "log", x: 164, y: 0.42, r: 0.42 },
+      { type: "crate", x: 138, y: 0.55, size: 1.05 },
+      { type: "crate", x: 139.1, y: 0.55, size: 1.05 },
+      { type: "crate", x: 138.5, y: 1.65, size: 1.05 },
+      // Timed 2-log rhythm pair (14m spacing) with clean 16m landing before kicker
+      { type: "log", x: 154, y: 0.40, r: 0.40 },
+      { type: "log", x: 168, y: 0.40, r: 0.40 },
       { type: "crate", x: 206, y: 0.55, size: 1.05 },
       { type: "crate", x: 207.1, y: 0.55, size: 1.05 },
     ],
@@ -360,9 +357,10 @@ export const LEVELS = [
       { id: "ss2", x: 130.5, y: 0.6, length: 20.0, maxAngle: 0.36, stiffness: 1.6 },
     ],
     obstacles: [
-      { type: "log", x: 93, y: 0.35, r: 0.35 },
-      { type: "log", x: 162, y: 1.36, r: 0.36 },
-      { type: "log", x: 108, y: 0.34, r: 0.34 },
+      { type: "log", x: 96, y: 0.36, r: 0.36 },
+      // Timed 2-log rhythm pair on post-seesaw ridge (14m spacing)
+      { type: "log", x: 158, y: 1.36, r: 0.36 },
+      { type: "log", x: 172, y: 1.36, r: 0.36 },
     ],
     loops: [],
     spirals: [],
@@ -411,7 +409,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 142, y: -1.44, r: 0.36 },
     ],
     loops: [],
     spirals: [],
@@ -459,7 +456,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 123, y: -4.14, r: 0.36 },
     ],
     loops: [],
     spirals: [],
@@ -505,8 +501,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 85, y: 0.36, r: 0.36 },
-      { type: "log", x: 141, y: 0.35, r: 0.35 },
     ],
     loops: [
       { id: "loop1", entryX: 114, entryY: 0, radius: 9.5, zShift: -3.8, minSpeed: 11.5 },
@@ -551,8 +545,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 25, y: 0.36, r: 0.36 },
-      { type: "log", x: 100, y: 7.55, r: 0.35 },
       { type: "crate", x: 84, y: 7.75, size: 1.0 },
       { type: "crate", x: 85.1, y: 7.75, size: 1.0 },
     ],
@@ -600,8 +592,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 23, y: 10.35, r: 0.35 },
-      { type: "log", x: 117, y: -1.64, r: 0.36 },
     ],
     loops: [],
     spirals: [],
@@ -648,8 +638,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 81, y: 0.36, r: 0.36 },
-      { type: "log", x: 135, y: 10.35, r: 0.35 },
     ],
     loops: [],
     spirals: [
@@ -704,7 +692,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 115, y: 0.35, r: 0.35 },
       { type: "boulder", x: 138, y: 1.2, r: 0.85, vx: -2.2 },
       { type: "crate", x: 130, y: 0.55, size: 1.05 },
       { type: "crate", x: 131.1, y: 0.55, size: 1.05 },
@@ -770,10 +757,6 @@ export const LEVELS = [
       { id: "ss_fin", x: 68, y: 0.1, length: 18.0, maxAngle: 0.34, stiffness: 1.7 },
     ],
     obstacles: [
-      { type: "log", x: 99, y: 0.36, r: 0.36 },
-      { type: "log", x: 139, y: 0.35, r: 0.35 },
-      { type: "log", x: 191, y: 0.35, r: 0.35 },
-      { type: "log", x: 335, y: -3.15, r: 0.35 },
       { type: "crate", x: 118, y: 0.55, size: 1.05 },
       { type: "crate", x: 119.1, y: 0.55, size: 1.05 },
       { type: "crate", x: 118.5, y: 1.65, size: 1.05 },
@@ -827,12 +810,13 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 95, y: 0.35, r: 0.35 },
-      { type: "log", x: 167, y: 0.36, r: 0.36 },
-      { type: "log", x: 52, y: 0.36, r: 0.36 },
+      { type: "log", x: 49, y: 0.36, r: 0.36 },
       { type: "boulder", x: 112, y: 1.2, r: 0.85, vx: -2.0 },
       { type: "crate", x: 120, y: 0.55, size: 1.05 },
       { type: "crate", x: 121.1, y: 0.55, size: 1.05 },
+      // Timed 2-log rhythm pair (14m spacing) leading into boulder & crates
+      { type: "log", x: 158, y: 0.36, r: 0.36 },
+      { type: "log", x: 172, y: 0.36, r: 0.36 },
       { type: "boulder", x: 186, y: 1.2, r: 0.9, vx: -2.4 },
       { type: "crate", x: 192, y: 0.55, size: 1.05 },
       { type: "crate", x: 193.1, y: 0.55, size: 1.05 },
@@ -888,9 +872,6 @@ export const LEVELS = [
       { id: "ss_can2", x: 116, y: 0.1, length: 18.0, maxAngle: 0.34, stiffness: 1.7 },
     ],
     obstacles: [
-      { type: "log", x: 25, y: 0.36, r: 0.36 },
-      { type: "log", x: 87, y: 0.35, r: 0.35 },
-      { type: "log", x: 144, y: 0.35, r: 0.35 },
       { type: "crate", x: 242, y: 0.55, size: 1.05 },
       { type: "crate", x: 243.1, y: 0.55, size: 1.05 },
     ],
@@ -939,12 +920,10 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 23, y: 0.36, r: 0.36 },
-      { type: "log", x: 87, y: 5.95, r: 0.35 },
-      { type: "log", x: 137, y: 5.95, r: 0.35 },
+      { type: "log", x: 26, y: 0.36, r: 0.36 },
       { type: "crate", x: 98, y: 6.15, size: 1.05 },
       { type: "crate", x: 99.1, y: 6.15, size: 1.05 },
-      { type: "log", x: 196, y: 3.95, r: 0.36 },
+      { type: "log", x: 200, y: 3.96, r: 0.36, zOffset: -3.8 },
     ],
     loops: [
       { id: "loop_stair", entryX: 108, entryY: 5.6, radius: 9.5, zShift: -3.8, minSpeed: 11.5 },
@@ -999,9 +978,6 @@ export const LEVELS = [
     ],
     seesaws: [],
     obstacles: [
-      { type: "log", x: 99, y: 0.35, r: 0.35 },
-      { type: "log", x: 145, y: 10.35, r: 0.35 },
-      { type: "log", x: 209, y: 10.36, r: 0.36 },
       { type: "crate", x: 86, y: 0.55, size: 1.05 },
       { type: "crate", x: 87.1, y: 0.55, size: 1.05 },
     ],
@@ -1079,14 +1055,12 @@ export const LEVELS = [
       { id: "ss_cup", x: 64, y: 0.1, length: 18.0, maxAngle: 0.34, stiffness: 1.7 },
     ],
     obstacles: [
-      { type: "log", x: 93, y: 0.35, r: 0.35 },
-      { type: "log", x: 149, y: 0.35, r: 0.35 },
-      { type: "log", x: 221, y: -3.14, r: 0.36 },
-      { type: "log", x: 285, y: -3.15, r: 0.35 },
       { type: "crate", x: 106, y: 0.55, size: 1.05 },
       { type: "crate", x: 107.1, y: 0.55, size: 1.05 },
       { type: "crate", x: 106.5, y: 1.65, size: 1.05 },
-      { type: "log", x: 274, y: -3.15, r: 0.36 },
+      // Timed 2-log rhythm pair (14m spacing) on lower straight
+      { type: "log", x: 274, y: -3.14, r: 0.36, zOffset: -3.8 },
+      { type: "log", x: 288, y: -3.14, r: 0.36, zOffset: -3.8 },
     ],
     loops: [
       { id: "loop_cup", entryX: 120, entryY: 0, radius: 9.5, zShift: -3.8, minSpeed: 11.5 },
