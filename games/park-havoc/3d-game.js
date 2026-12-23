@@ -1029,7 +1029,7 @@ function finishLocalMatch(winner) {
   if (document.pointerLockElement) document.exitPointerLock();
   const self = state.actors.get(state.selfId);
   $("victoryTitle").textContent = winner.isSelf ? "🏆 3D PARK VICTORY!" : `💥 ${winner.name} WINS!`;
-  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v1.3.0`;
+  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v1.3.1`;
   $("statKOs").textContent = String(self ? self.kills : 0);
   $("statCraters").textContent = String(arena.craterCount);
   $("statProps").textContent = `${arena.getDestroyedPropCount()}/${arena.props.length}`;
@@ -1271,6 +1271,48 @@ function updateProjectiles(dt) {
   }
 }
 
+
+// ---- v1.3.1 Adjustable Camera Zoom (HUD -/+ pill, mouse wheel, -/= keys, Setup slider) ----
+const CAM_ZOOM_MIN = 0.7;
+const CAM_ZOOM_MAX = 1.8;
+const CAM_ZOOM_STEP = 0.1;
+const CAM_ZOOM_KEY = "parkHavoc3d_camZoom";
+function clampCamZoom(v) { return Math.max(CAM_ZOOM_MIN, Math.min(CAM_ZOOM_MAX, Math.round(v * 100) / 100)); }
+let camZoom = 1.0;
+try {
+  const saved = parseFloat(localStorage.getItem(CAM_ZOOM_KEY));
+  if (Number.isFinite(saved)) camZoom = clampCamZoom(saved);
+} catch (e) { /* storage unavailable */ }
+let camZoomSmooth = camZoom;
+
+function camZoomLabel() {
+  if (camZoom <= 0.8) return "Close";
+  if (camZoom < 1.25) return "Medium";
+  if (camZoom < 1.6) return "Far";
+  return "Wide";
+}
+let camZoomToastTimer = 0;
+function setCamZoom(v, announce = true) {
+  camZoom = clampCamZoom(v);
+  try { localStorage.setItem(CAM_ZOOM_KEY, String(camZoom)); } catch (e) { /* ignore */ }
+  syncCamZoomUi();
+  if (announce && state.running) {
+    showBanner(`📷 Camera: ${camZoomLabel()} · ${Math.round(camZoom * 100)}%`, 1100);
+  }
+}
+function syncCamZoomUi() {
+  const pct = `${Math.round(camZoom * 100)}%`;
+  const lbl = $("camZoomLabel");
+  if (lbl) { lbl.textContent = pct; lbl.title = `Camera distance: ${camZoomLabel()} (${pct})`; }
+  const slider = $("inpCamZoom");
+  if (slider && Number(slider.value) !== camZoom) slider.value = String(camZoom);
+  const sval = $("camZoomSetupVal");
+  if (sval) sval.textContent = `${camZoomLabel()} · ${pct}`;
+  const out = $("btnZoomOut"), inn = $("btnZoomIn");
+  if (out) out.disabled = camZoom >= CAM_ZOOM_MAX - 0.001;
+  if (inn) inn.disabled = camZoom <= CAM_ZOOM_MIN - 0.001;
+}
+
 // ---- Over-the-Shoulder Third-Person Chase Camera ----
 const camPosSmooth = new THREE.Vector3(0, 6, 12);
 const camLookSmooth = new THREE.Vector3(0, 2, 0);
@@ -1278,7 +1320,10 @@ const camLookSmooth = new THREE.Vector3(0, 2, 0);
 function updateCamera(self, dt) {
   if (!self) return;
   const scoped = state.scoped && self.fighterId === "deadeye";
-  const targetFov = scoped ? 24 : 54;
+  // v1.3.1: zoomed-out, adjustable third-person camera
+  camZoomSmooth += (camZoom - camZoomSmooth) * Math.min(1, 12 * dt);
+  const portrait = camera.aspect < 0.85;
+  const targetFov = scoped ? (portrait ? 30 : 24) : (portrait ? 64 : 61);
   camera.fov += (targetFov - camera.fov) * Math.min(1, 14 * dt);
   camera.updateProjectionMatrix();
   $("scopeOverlay").classList.toggle("hidden", !scoped);
@@ -1286,10 +1331,24 @@ function updateCamera(self, dt) {
   const sinY = Math.sin(self.yaw);
   const cosY = Math.cos(self.yaw);
 
-  const backDist = self.isMech ? 7.8 : (scoped ? 1.45 : 2.08);
-  // Negative rightOff shifts camera to hero's left, framing hero + full sniper rifle cleanly in the bottom-right foreground (Mockup #3!)
-  const rightOff = self.isMech ? -1.6 : (scoped ? -0.42 : -1.32);
-  const heightOff = self.isMech ? 6.2 : (scoped ? 2.12 : 2.10);
+  let backDist, rightOff, heightOff;
+  if (self.isMech) {
+    backDist = (portrait ? 11.0 : 10.2) * camZoomSmooth;
+    rightOff = portrait ? -1.0 : -1.9;
+    heightOff = 7.0 + (camZoomSmooth - 1) * 1.4;
+  } else if (scoped) {
+    backDist = 1.55;
+    rightOff = portrait ? -0.3 : -0.42;
+    heightOff = 2.12;
+  } else if (portrait) {
+    backDist = 5.2 * camZoomSmooth;
+    rightOff = -0.58;
+    heightOff = 2.5 + (camZoomSmooth - 1) * 0.5;
+  } else {
+    backDist = 4.45 * camZoomSmooth;
+    rightOff = -1.0;
+    heightOff = 2.4 + (camZoomSmooth - 1) * 0.5;
+  }
 
   const desiredX = self.x + sinY * backDist + cosY * rightOff;
   const desiredZ = self.z + cosY * backDist - sinY * rightOff;
@@ -1547,6 +1606,8 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "Digit4" || e.code === "KeyR" || e.code === "KeyF") triggerActorMove(self, 3);
   else if (e.code === "KeyT" || e.code === "ShiftLeft" || e.code === "ShiftRight") toggleMechFor(self);
   else if (e.code === "KeyZ") state.scoped = !state.scoped;
+  else if (e.code === "Minus" || e.code === "NumpadSubtract") setCamZoom(camZoom + CAM_ZOOM_STEP);
+  else if (e.code === "Equal" || e.code === "NumpadAdd") setCamZoom(camZoom - CAM_ZOOM_STEP);
   else if (e.code === "KeyM") {
     const muted = audio.toggleMute();
     $("btnMute").textContent = muted ? "🔇" : "🔊";
@@ -1772,6 +1833,22 @@ $("btnTouchJump").addEventListener("click", () => {
   }
 });
 $("btnTouchScope").addEventListener("click", () => { state.scoped = !state.scoped; });
+// v1.3.1 camera zoom controls
+canvas.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const dir = e.deltaY > 0 ? 1 : -1; // wheel down = pull camera back
+  setCamZoom(camZoom + dir * CAM_ZOOM_STEP);
+}, { passive: false });
+$("btnZoomOut").addEventListener("click", (e) => { e.stopPropagation(); setCamZoom(camZoom + CAM_ZOOM_STEP); });
+$("btnZoomIn").addEventListener("click", (e) => { e.stopPropagation(); setCamZoom(camZoom - CAM_ZOOM_STEP); });
+$("camZoomLabel").addEventListener("click", (e) => {
+  e.stopPropagation();
+  // Tap the % label to cycle Medium -> Far -> Wide -> Close -> Medium
+  const next = camZoom < 0.95 ? 1.0 : camZoom < 1.25 ? 1.4 : camZoom < 1.6 ? 1.8 : 0.7;
+  setCamZoom(next);
+});
+$("inpCamZoom").addEventListener("input", (e) => setCamZoom(parseFloat(e.target.value), false));
+syncCamZoomUi();
 
 // Victory Buttons & Share Card
 $("btnRematch").addEventListener("click", () => startOfflineMatch());
@@ -1816,6 +1893,8 @@ $("bugForm").addEventListener("submit", async (e) => {
 
 // ---- QA & Diagnostics Hook ----
 window.__PARK3D__ = {
+  getCamZoom: () => camZoom,
+  setCamZoom: (v) => setCamZoom(v, false),
   getState: () => {
     const self = state.actors.get(state.selfId);
     return {

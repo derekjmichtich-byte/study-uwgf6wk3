@@ -301,6 +301,32 @@ textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
   #joystickZone { width: 92px; height: 92px; margin-bottom: 58px; }
   .touch-actions { margin-bottom: 58px; }
 }
+
+/* v1.3.1 Camera Zoom pill */
+.zoom-pill {
+  position: absolute; right: max(10px, env(safe-area-inset-right)); top: 204px; z-index: 21;
+  display: flex; align-items: center; gap: 2px; padding: 2px;
+  border-radius: 14px; border: 1px solid var(--panel-border);
+  background: var(--panel); backdrop-filter: blur(8px); pointer-events: auto;
+}
+.zoom-pill button {
+  min-width: 44px; min-height: 44px; border: 0; border-radius: 11px;
+  background: transparent; color: var(--text); font-weight: 900; font-size: 20px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.zoom-pill button:hover { background: rgba(255,255,255,0.12); }
+.zoom-pill button:disabled { opacity: 0.38; cursor: default; }
+.zoom-pill .zoom-val { font-size: 11px; min-width: 46px; letter-spacing: 0.02em; color: #bbf7d0; }
+.cam-zoom-row { display: flex; align-items: center; gap: 12px; }
+.cam-zoom-row input[type="range"] { flex: 1; min-height: 44px; accent-color: #38bdf8; cursor: pointer; }
+.cam-zoom-val { min-width: 104px; text-align: right; font-weight: 800; font-size: 13px; color: #bbf7d0; }
+@media (max-width: 760px), (pointer: coarse) {
+  .zoom-pill { top: auto; bottom: 206px; right: max(8px, env(safe-area-inset-right)); flex-direction: column-reverse; }
+  .zoom-pill .zoom-val { min-width: 44px; }
+}
+@media (max-width: 420px) {
+  .zoom-pill { bottom: 262px; }
+}
 </style>
 </head>
 <body>
@@ -348,6 +374,13 @@ textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
   <div class="kill-feed" id="killFeed"></div>
   <div id="bannerToast" role="status" aria-live="polite"></div>
 
+  <!-- v1.3.1 Camera Zoom control -->
+  <div class="zoom-pill" id="camZoomPill" role="group" aria-label="Camera Zoom">
+    <button type="button" id="btnZoomIn" aria-label="Zoom camera in" title="Zoom in (+ / wheel up)">+</button>
+    <button type="button" class="zoom-val" id="camZoomLabel" aria-label="Camera zoom level (tap to cycle)" title="Camera distance">100%</button>
+    <button type="button" id="btnZoomOut" aria-label="Zoom camera out" title="Zoom out (− / wheel down)">−</button>
+  </div>
+
   <!-- Bottom HUD -->
   <div class="bottom-hud">
     <div id="joystickZone" aria-label="Move Joystick">
@@ -379,7 +412,7 @@ textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
       <div class="modal-head">
         <div>
           <h1 class="brand-title" id="setupTitle">🌳 PARK HAVOC 3D</h1>
-          <p class="brand-sub">Third-Person Destructible Park Shooter · 6× Giant Park (320×320m) · Online 16P 3D FFA · v1.3.0</p>
+          <p class="brand-sub">Third-Person Destructible Park Shooter · 6× Giant Park (320×320m) · Online 16P 3D FFA · v1.3.1</p>
         </div>
         <span class="adfree-badge hidden" id="adFreeBadge">✨ Ad-Free</span>
       </div>
@@ -410,6 +443,14 @@ textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
             <option value="normal" selected>Normal</option>
             <option value="pro">Pro</option>
           </select>
+        </div>
+      </div>
+
+      <div class="setup-section">
+        <label class="setup-label" for="inpCamZoom">📷 Camera Distance</label>
+        <div class="cam-zoom-row">
+          <input type="range" id="inpCamZoom" min="0.7" max="1.8" step="0.05" value="1" aria-label="Camera distance">
+          <span class="cam-zoom-val" id="camZoomSetupVal">Medium · 100%</span>
         </div>
       </div>
 
