@@ -77,6 +77,8 @@ export function createFreeFlight(ctx) {
     spawnAf: "coastal",
     catapult: "none",
     catTimer: 0,
+    takeoffFromCat: false,
+    groundTime: 1,
     rocket: false,
     time: 0,
     vs: 0,
@@ -250,6 +252,8 @@ export function createFreeFlight(ctx) {
     ff.flaps = c.isGlider ? 0 : 1;
     ff.brakes = false;
     ff.catapult = "none";
+    ff.takeoffFromCat = false;
+    ff.groundTime = 1;
     ff.stalled = false;
     ff.airTime = 0;
     ff.tiltTarget = c.isTiltrotor ? 90 : 0;
@@ -399,6 +403,8 @@ export function createFreeFlight(ctx) {
     ff.vel.set(0, 0, 0); ff.speed = 0; ff.vFwd = 0; ff.velFwdDot = 1;
     ff.onGround = true; ff.gearDown = true;
     ff.catapult = a.carrier && !c.isHeli && !c.isTiltrotor ? "armed" : "none";
+    ff.takeoffFromCat = false;
+    ff.groundTime = 1;
     ff.throttle = c.isHeli ? 0.2 : 0;
     ff.spawnAf = a.id;
     ff.tiltTarget = c.isTiltrotor ? 90 : 0; ff.tiltDeg = ff.tiltTarget;
@@ -642,11 +648,13 @@ export function createFreeFlight(ctx) {
   function stepGround(dt, inp, c, s, vb) {
     const a = s.af;
     let hdg = headingOf(ff.q);
+    ff.groundTime += dt;
 
     if (ff.catapult === "armed") {
       if (ff.throttle > 0.92) {
         ff.catapult = "firing";
         ff.catTimer = 0;
+        ff.takeoffFromCat = true;
         ff.speed = 0;
         showCallout("CATAPULT LAUNCH!", "good", 1.6);
         audio.beep(180, 0.4, "sawtooth", 0.12);
@@ -670,7 +678,7 @@ export function createFreeFlight(ctx) {
     if (!s.onRunway) dec += s.terrain < 0 ? 0 : 3.5;
 
     if (ff.catapult !== "armed") ff.speed += (acc - dec) * dt;
-    ff.speed = Math.max(0, ff.speed);
+    ff.speed = clamp(ff.speed, 0, c.maxKts * KT);
 
     // Steering: D / right roll or E rudder turns right (+hdg)
     const steer = clamp(inp.roll * 0.85 + inp.yaw * -1, -1, 1);
@@ -691,24 +699,27 @@ export function createFreeFlight(ctx) {
     ff.pos.z += fz * ff.speed * dt;
 
     let liftOff = false;
+    let catBowLaunch = false;
     if (c.isHeli) {
-      if (ff.throttle > 0.53) liftOff = true;
+      if (ff.throttle > 0.53 && ff.groundTime >= 0.35) liftOff = true;
     } else if (c.isTiltrotor && vb > 0.6) {
-      if (ff.throttle > 0.55) liftOff = true;
-    } else if (kts >= vr && pull > 0.15 && pitch > 0.04) {
+      if (ff.throttle > 0.55 && ff.groundTime >= 0.35) liftOff = true;
+    } else if (kts >= vr && pull > 0.15 && pitch > 0.04 && (power >= 0.35 || ff.catapult === "firing") && ff.groundTime >= 0.5) {
       liftOff = true;
-    } else if (kts >= vr * 1.3) {
+    } else if (a && a.carrier && ff.takeoffFromCat && kts >= vr && afLocal(a, ff.pos.x, ff.pos.z).u >= a.len / 2 - 15) {
       liftOff = true;
-    } else if (a && a.carrier && ff.catapult === "none" && kts >= vr && ff.speed > 0 && ff.takeoffFromCat) {
-      liftOff = true;
+      catBowLaunch = true;
     }
 
     const surf = surfaceAt(ff.pos.x, ff.pos.z);
     ff.pos.y = surf.h + c.gearHeight;
 
     if (liftOff) {
+      if (catBowLaunch) setQuatFromHeading(hdg, Math.max(pitch, 0.12));
       ff.onGround = false;
       ff.airTime = 0;
+      ff.takeoffFromCat = false;
+      ff.catapult = "none";
       ff.takeoffs++;
       _f.set(0, 0, -1).applyQuaternion(ff.q);
       ff.vel.copy(_f).multiplyScalar(Math.max(ff.speed, isVtol ? 0 : vr * KT));
@@ -907,6 +918,8 @@ export function createFreeFlight(ctx) {
       if (!surf.onRunway && horiz > 45 && !vtol) { crashRecover("OFF-FIELD CRASH"); return; }
 
       ff.onGround = true;
+      ff.groundTime = 0;
+      ff.takeoffFromCat = false;
       ff.speed = horiz;
       ff.vel.set(ff.vel.x, 0, ff.vel.z);
       const hdg = horiz > 3 ? (Math.atan2(ff.vel.x, -ff.vel.z) / D2R + 360) % 360 : headingOf(ff.q);
@@ -1178,7 +1191,22 @@ export function createFreeFlight(ctx) {
     const flags = [];
     if (ff.stalled && !ff.onGround) flags.push(["STALL · LOWER NOSE", "#ff4d5e"]);
     if (!ff.gearDown && ff.agl < 120 && ff.vs < -1) flags.push(["GEAR UP", "#ff4d5e"]);
-    if (ff.catapult === "armed") flags.push(["CATAPULT ARMED · FULL THROTTLE", "#fbbf24"]);
+    if (ff.catapult === "armed") {
+      flags.push(["CATAPULT ARMED · FULL THROTTLE", "#fbbf24"]);
+    } else if (ff.onGround) {
+      const vbHud = vtolBlend();
+      const isVtolHud = c.isHeli || (c.isTiltrotor && vbHud > 0.6);
+      const vrHud = Math.max(c.stallKts * 1.12, 38);
+      const ktsHud = ff.speed / KT;
+      const pwrHud = c.isGlider ? (ff.rocket ? ff.throttle : 0) : ff.throttle;
+      if (!isVtolHud && ktsHud >= vrHud * 0.9 && (pwrHud >= 0.35 || ff.catapult === "firing")) {
+        flags.push([mobile ? "ROTATE! PULL BACK ON YOKE" : "ROTATE! PULL BACK (S / ↓)", "#34d399"]);
+      } else if (ff.speed < 2 && ff.throttle < 0.05) {
+        if (isVtolHud) flags.push(["READY · RAISE THROTTLE > 55% TO LIFT OFF", "#7dd3fc"]);
+        else if (c.isGlider && !ff.rocket) flags.push(["PRESS T FOR ROCKET BOOST", "#fbbf24"]);
+        else flags.push([mobile ? "RUNWAY READY · RAISE THROTTLE · PULL YOKE" : "RUNWAY READY · SHIFT THROTTLE · S/↓ ROTATE", "#7dd3fc"]);
+      }
+    }
     if (c.isGlider) flags.push([ff.rocket ? "ROCKET BOOST" : "UNPOWERED GLIDE", ff.rocket ? "#fb923c" : "#93c5fd"]);
     if (c.isTiltrotor) flags.push(["NACELLES " + Math.round(ff.tiltDeg) + "°", "#7dd3fc"]);
     if (flags.length) {
