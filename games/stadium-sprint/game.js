@@ -2023,6 +2023,7 @@ document.getElementById('bugForm').addEventListener('submit', (e) => {
     timestamp: new Date().toISOString(), note, source: 'game'
   });
   saveJSON(BUG_KEY, list);
+  try { const sent = list[list.length - 1]; if (window.BoringHubFeedback) window.BoringHubFeedback.send(sent); else fetch('https://feedback.boring-hub.workers.dev/api/bug-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sent) }).catch(() => {}); } catch (_) {}
   closeBugModal();
   showToast('Report saved! Thank you.');
 });
@@ -2085,7 +2086,7 @@ const qaApi = {
 };
 window.__STADIUM_QA__ = qaApi;
 window.BoringHubHooks = {
-  gameId: 'stadium-sprint', version: VERSION,
+  gameId: 'stadium-sprint', version: VERSION, bugReportEndpoint: 'https://feedback.boring-hub.workers.dev/api/bug-report',
   getState: qaApi.getState, isAdFreeActive, syncAdFree: updateAdBadge
 };
 

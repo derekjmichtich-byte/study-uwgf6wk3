@@ -974,6 +974,7 @@ function wireEvents() {
     const item = { game: 'chess-chaos', version: '1.0.0', text, at: new Date().toISOString() };
     reports.push(item);
     store.set(STORE_KEYS.bugReports, reports);
+    try { if (window.BoringHubFeedback) window.BoringHubFeedback.send({ gameId: 'chess-chaos', version: item.version, category: 'bug', message: text, mode, at: item.at }); else fetch('https://feedback.boring-hub.workers.dev/api/bug-report', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ gameId: 'chess-chaos', version: item.version, message: text }) }).catch(() => {}); } catch (_) {}
     callHook('onBugReport', item);
     $('bugText').value = '';
     $('bugModal').classList.remove('open');

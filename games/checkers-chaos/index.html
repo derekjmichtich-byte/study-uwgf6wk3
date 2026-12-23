@@ -2042,8 +2042,9 @@
     };
     var q = bugQueue(); q.push(payload); store.set(BUG_KEY, q);
     console.info('[BoringHub:BugReport]', payload);
-    var ep = window.BoringHubHooks && window.BoringHubHooks.bugReportEndpoint;
-    if (ep && window.fetch) { try { fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(function () {}); } catch (e) {} }
+    var ep = (window.BoringHubHooks && window.BoringHubHooks.bugReportEndpoint) || 'https://feedback.boring-hub.workers.dev/api/bug-report';
+    if (window.BoringHubFeedback) { try { window.BoringHubFeedback.send(payload); } catch (e) {} }
+    else if (ep && window.fetch) { try { fetch(ep, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }).catch(function () {}); } catch (e) {} }
     callHook('onBugReport', payload);
     sfx.click();
     $('bugFormWrap').classList.add('hidden'); $('bugThanks').classList.remove('hidden');
@@ -2652,7 +2653,7 @@
   var hooks = window.BoringHubHooks && typeof window.BoringHubHooks === 'object' ? window.BoringHubHooks : {};
   hooks.gameId = GAME_ID;
   hooks.version = VERSION;
-  hooks.bugReportEndpoint = hooks.bugReportEndpoint || null;
+  hooks.bugReportEndpoint = hooks.bugReportEndpoint || 'https://feedback.boring-hub.workers.dev/api/bug-report';
   Object.defineProperty(hooks, 'adFreeUntil', { get: function () { return adFreeUntil; }, configurable: true, enumerable: true });
   if (!('isHubPass' in hooks)) hooks.isHubPass = false;
   hooks.getBugReports = function () { return bugQueue(); };
@@ -2725,5 +2726,6 @@
   })();
 })();
 </script>
+<script src="./feedback-client.js"></script>
 </body>
 </html>

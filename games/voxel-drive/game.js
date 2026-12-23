@@ -1542,6 +1542,9 @@ class VoxelDriveGame {
           at: new Date().toISOString(),
         });
         localStorage.setItem(BUG_KEY, JSON.stringify(list.slice(0, 50)));
+        const sent = list[0];
+        if (window.BoringHubFeedback) window.BoringHubFeedback.send({ gameId: "voxel-drive", version: "1.1.0", category: sent.type, message: sent.note, level: sent.level, at: sent.at });
+        else fetch("https://feedback.boring-hub.workers.dev/api/bug-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gameId: "voxel-drive", version: "1.1.0", message: sent.note }) }).catch(() => {});
       } catch (_) {}
       document.getElementById("bugThanks").classList.remove("hidden");
       document.getElementById("bugNote").value = "";
@@ -1641,6 +1644,7 @@ class VoxelDriveGame {
     window.BoringHubHooks = {
       gameId: "voxel-drive",
       version: "1.1.0",
+      bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };
   }
