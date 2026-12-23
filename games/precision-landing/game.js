@@ -5,7 +5,7 @@ import { MISSIONS, getMission, buildWorld } from "./worlds.js";
 import { createFreeFlight } from "./freeflight.js";
 import { FF_SPAWNS, FF_WEATHERS } from "./freeflight-world.js";
 
-const GAME_VERSION = "2.0.0";
+const GAME_VERSION = "3.0.0";
 const STORAGE_OPTS = "touchdownPro_opts_v1";
 const STORAGE_SCORES = "touchdownPro_scores_v1";
 
@@ -1025,7 +1025,7 @@ function animateAircraftVisuals(dt) {
 
   // F/A-18 Afterburners
   for (const ab of anim.afterburners) {
-    const active = throttle > 0.72 && (!onGround || (inFF && FF.ff.catapult === "firing"));
+    const active = throttle > 0.72 && (!onGround || inFF);
     ab.visible = active;
     if (active) {
       const pulse = 0.85 + Math.random() * 0.35;
@@ -1600,7 +1600,7 @@ function loadFreeFlightPreview() {
 function updateFFHudLabels() {
   const spawn = FF_SPAWNS.find((x) => x.id === opts.ffSpawn) || FF_SPAWNS[0];
   const wx = FF_WEATHERS.find((x) => x.id === opts.ffWeather) || FF_WEATHERS[0];
-  $("hudMissionName").textContent = ffSession ? "✈️ FREE FLIGHT · " + (FF.ff.spawnAf ? "" : "") + "Open World" : "✈️ Free Flight Sim · " + spawn.name.replace(/ \(.*\)/, "");
+  $("hudMissionName").textContent = ffSession ? "✈️ FREE FLIGHT" : "✈️ Free Flight · " + spawn.name.replace(/ \(.*\)/, "");
   $("hudCraftName").textContent = activeCraft.short + " · " + (opts.assist === "pro" ? "PRO MANUAL" : "ASSIST") + " · " + wx.name;
   const wk = FF && FF.ff.active ? Math.round(FF.ff.windKts) : opts.ffWeather === "storm" ? 18 : 4;
   $("windText").textContent = wk + " kt";
@@ -1771,7 +1771,7 @@ window.__TOUCHDOWN_PRO_QA__ = {
     return FF.getState();
   },
   setControls: (c) => { qaOverrideCtrl = c; },
-  advance: (seconds, step = 1 / 60) => {
+  advance: (seconds, step = 1 / 60, doRender = true) => {
     let t = 0;
     while (t < seconds - 1e-9) {
       const dt = Math.min(step, seconds - t);
@@ -1779,9 +1779,11 @@ window.__TOUCHDOWN_PRO_QA__ = {
       else { stepPhysics(dt); updateCamera(dt); }
       t += dt;
     }
-    renderer.render(scene, camera);
-    if (FF && FF.isShown()) { hudCtx.clearRect(0, 0, window.innerWidth, window.innerHeight); FF.drawHud(hudCtx, window.innerWidth, window.innerHeight); }
-    else drawHudOverlay();
+    if (doRender) {
+      renderer.render(scene, camera);
+      if (FF && FF.isShown()) { hudCtx.clearRect(0, 0, window.innerWidth, window.innerHeight); FF.drawHud(hudCtx, window.innerWidth, window.innerHeight); }
+      else drawHudOverlay();
+    }
     return FF && FF.isShown() ? FF.getState() : window.__LANDING_QA__.getState();
   },
   setThrottle: (t) => { FF.ff.throttle = t; FF.updateThrottleUI(); },

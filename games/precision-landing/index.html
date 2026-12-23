@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Touchdown Pro v2.0.0 — Precision Landing + Free Flight Simulator</title>
+<title>Touchdown Pro v3.0.0 — Realistic Flight + World Wonders</title>
 <meta name="description" content="Photorealistic WebGL2 PBR aviation landing simulator: 747, F/A-18, B-2 Stealth, AH-64 Apache, V-22 Osprey, NASA Space Shuttle across carriers, canyons, storms, and bush strips.">
 <meta name="theme-color" content="#070d19">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>✈️</text></svg>">
@@ -466,7 +466,14 @@
     .telem-item { min-width: 40px; }
   }
 
-  /* ===== v2.0.0 Free Flight Simulator ===== */
+  /* ===== v3.0.0 Free Flight Simulator ===== */
+  @media (max-width: 560px) {
+    body.ff-active #hudMissionName { font-size: 10.5px !important; letter-spacing: -0.02em !important; }
+    body.ff-active #hudCraftName { font-size: 9px !important; }
+    body.ff-active .mission-pill { padding: 4px 6px !important; max-width: none !important; }
+    body.touch-ui.ff-active .callout-banner { top: calc(max(8px, env(safe-area-inset-top)) + 206px) !important; }
+    body.touch-ui.ff-active .callout-text { font-size: 12px !important; padding: 5px 10px !important; }
+  }
   .mode-tabs {
     display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px;
     padding: 5px; border-radius: 16px; background: rgba(6, 12, 24, 0.7); border: 1px solid var(--border);
@@ -591,8 +598,8 @@
       <div class="brand-row">
         <div class="brand-ico">✈️</div>
         <div>
-          <h1 id="menuTitle">Touchdown Pro <span style="font-size:12px;color:var(--cyan);font-family:var(--mono)">v2.0.0</span></h1>
-          <div class="sub">WebGL2 PBR Aviation Sim · Precision Landing + ✈️ Free Flight · 6 Aircraft</div>
+          <h1 id="menuTitle">Touchdown Pro <span style="font-size:12px;color:var(--cyan);font-family:var(--mono)">v3.0.0</span></h1>
+          <div class="sub">WebGL2 PBR Aviation Sim · Realistic Flight + 🌍 8 World Wonders · 6 Aircraft</div>
         </div>
       </div>
       <button type="button" class="hud-btn qual-ultra" id="btnMenuQual">ULTRA PBR</button>
@@ -600,7 +607,7 @@
 
     <div class="mode-tabs" role="tablist" aria-label="Game mode">
       <button type="button" class="mode-tab active" id="tabLanding" role="tab" aria-selected="true">🛬 Landing Missions<small>5 MISSIONS + DAILY</small></button>
-      <button type="button" class="mode-tab" id="tabFree" role="tab" aria-selected="false">✈️ Free Flight Sim<small>NEW · OPEN WORLD 360°</small></button>
+      <button type="button" class="mode-tab" id="tabFree" role="tab" aria-selected="false">✈️ Free Flight Sim<small>v3.0 · 8 WORLD WONDERS</small></button>
     </div>
 
     <div class="sec-title"><span>1. Select Aircraft (Fly Any Craft on Any Mission)</span><span id="craftSpecHint" style="color:var(--muted)">Carrier Fighter</span></div>
@@ -735,6 +742,17 @@
       <button type="button" class="btn-sec" data-fftp="redrock">🏜️ Red Rock Mesa Strip</button>
       <button type="button" class="btn-sec" data-fftp="air">🌤️ Air Start · 3,000 ft</button>
       <button type="button" class="btn-sec" id="btnFfRings">◯ Toggle Sky Rings</button>
+    </div>
+    <div class="sec-title"><span>Jump to World Wonder (8 Landmarks)</span></div>
+    <div class="ff-tp-grid">
+      <button type="button" class="btn-sec" data-fftp="wonder:goldengate">🌉 Golden Gate Bridge</button>
+      <button type="button" class="btn-sec" data-fftp="wonder:liberty">🗽 Statue of Liberty</button>
+      <button type="button" class="btn-sec" data-fftp="wonder:eiffel">🗼 Eiffel Tower</button>
+      <button type="button" class="btn-sec" data-fftp="wonder:pyramids">🔺 Pyramids &amp; Sphinx</button>
+      <button type="button" class="btn-sec" data-fftp="wonder:colosseum">🏛️ Roman Colosseum</button>
+      <button type="button" class="btn-sec" data-fftp="wonder:taj">🕌 Taj Mahal</button>
+      <button type="button" class="btn-sec" data-fftp="wonder:redeemer">✝️ Christ the Redeemer</button>
+      <button type="button" class="btn-sec" data-fftp="wonder:greatwall">🧱 Great Wall of China</button>
     </div>
     <div class="sec-title"><span>Controls</span></div>
     <div style="font:600 12px/1.5 var(--mono);color:var(--muted);">W/S Pitch · A/D Roll · Q/E Rudder · Shift/Ctrl or R Throttle · G Gear · F Flaps · B Brakes · T Osprey Tilt / Shuttle Rocket · C Camera · M Mute · Esc Pause</div>

@@ -250,32 +250,36 @@ export function createThermalTileTexture() {
 export function createSkyAndEnv(renderer, preset = "daylight") {
   const configs = {
     daylight: {
-      top: new THREE.Color("#134696"),
-      mid: new THREE.Color("#529be0"),
-      horizon: new THREE.Color("#c9e4fa"),
-      sunColor: new THREE.Color("#fff5e0"),
+      top: new THREE.Color("#0e3c8c"),
+      mid: new THREE.Color("#4594e3"),
+      horizon: new THREE.Color("#d5ecff"),
+      sunColor: new THREE.Color("#fff6e3"),
       sunDir: new THREE.Vector3(0.48, 0.42, -0.77).normalize(),
-      fogColor: new THREE.Color("#b4d5f2"),
-      fogDensity: 0.00018,
-      sunIntensity: 3.1,
-      hemiSky: 0x8ec5ff,
-      hemiGround: 0x3b4d3f,
-      hemiIntensity: 1.05,
-      exposure: 1.06,
+      fogColor: new THREE.Color("#bad9f5"),
+      fogDensity: 0.00015,
+      sunIntensity: 3.3,
+      hemiSky: 0x99ceff,
+      hemiGround: 0x3f5442,
+      hemiIntensity: 1.12,
+      exposure: 1.08,
+      isNight: 0.0,
+      isSunset: 0.0,
     },
     sunset: {
-      top: new THREE.Color("#18214a"),
-      mid: new THREE.Color("#9e4444"),
-      horizon: new THREE.Color("#ff9b47"),
-      sunColor: new THREE.Color("#ffbe78"),
+      top: new THREE.Color("#141b47"),
+      mid: new THREE.Color("#a83e58"),
+      horizon: new THREE.Color("#ff9d47"),
+      sunColor: new THREE.Color("#ffc57a"),
       sunDir: new THREE.Vector3(0.32, 0.14, -0.94).normalize(),
-      fogColor: new THREE.Color("#d98055"),
-      fogDensity: 0.00023,
-      sunIntensity: 3.4,
-      hemiSky: 0xffa66b,
-      hemiGround: 0x3a231c,
-      hemiIntensity: 0.92,
-      exposure: 1.08,
+      fogColor: new THREE.Color("#de8559"),
+      fogDensity: 0.00019,
+      sunIntensity: 3.6,
+      hemiSky: 0xffad73,
+      hemiGround: 0x3d241c,
+      hemiIntensity: 0.98,
+      exposure: 1.1,
+      isNight: 0.0,
+      isSunset: 1.0,
     },
     storm: {
       top: new THREE.Color("#060b16"),
@@ -284,32 +288,35 @@ export function createSkyAndEnv(renderer, preset = "daylight") {
       sunColor: new THREE.Color("#9cb8e8"),
       sunDir: new THREE.Vector3(-0.3, 0.35, -0.88).normalize(),
       fogColor: new THREE.Color("#142033"),
-      fogDensity: 0.00046,
-      sunIntensity: 0.95,
+      fogDensity: 0.00042,
+      sunIntensity: 1.0,
       hemiSky: 0x425b85,
       hemiGround: 0x0b101a,
-      hemiIntensity: 0.75,
+      hemiIntensity: 0.78,
       exposure: 1.05,
+      isNight: 0.25,
+      isSunset: 0.0,
     },
-  };
-  // v2.0.0 Free Flight "Night Lights" preset (unused by Landing Missions)
-  configs.night = {
-    top: new THREE.Color("#01030a"),
-    mid: new THREE.Color("#07122a"),
-    horizon: new THREE.Color("#1b2c4a"),
-    sunColor: new THREE.Color("#9fb6e8"),
-    sunDir: new THREE.Vector3(-0.35, 0.62, 0.7).normalize(),
-    fogColor: new THREE.Color("#0a1426"),
-    fogDensity: 0.0002,
-    sunIntensity: 0.55,
-    hemiSky: 0x2a3d66,
-    hemiGround: 0x0a0f1a,
-    hemiIntensity: 0.55,
-    exposure: 1.0,
+    night: {
+      top: new THREE.Color("#01030b"),
+      mid: new THREE.Color("#081633"),
+      horizon: new THREE.Color("#1d3257"),
+      sunColor: new THREE.Color("#b4c9f2"),
+      sunDir: new THREE.Vector3(-0.35, 0.62, 0.7).normalize(),
+      fogColor: new THREE.Color("#0b162b"),
+      fogDensity: 0.00017,
+      sunIntensity: 0.65,
+      hemiSky: 0x304775,
+      hemiGround: 0x0b101c,
+      hemiIntensity: 0.62,
+      exposure: 1.04,
+      isNight: 1.0,
+      isSunset: 0.0,
+    },
   };
   const cfg = configs[preset] || configs.daylight;
 
-  const skyGeo = new THREE.SphereGeometry(6000, 32, 24);
+  const skyGeo = new THREE.SphereGeometry(6000, 40, 28);
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthWrite: false,
@@ -320,12 +327,14 @@ export function createSkyAndEnv(renderer, preset = "daylight") {
       uSunDir: { value: cfg.sunDir },
       uSunColor: { value: cfg.sunColor },
       uLightning: { value: 0.0 },
+      uIsNight: { value: cfg.isNight },
+      uIsSunset: { value: cfg.isSunset },
     },
     vertexShader: `
-      varying vec3 vWorldPos;
+      varying vec3 vLocalDir;
       void main() {
+        vLocalDir = normalize(position);
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        vWorldPos = wp.xyz;
         gl_Position = projectionMatrix * viewMatrix * wp;
       }
     `,
@@ -336,15 +345,51 @@ export function createSkyAndEnv(renderer, preset = "daylight") {
       uniform vec3 uSunDir;
       uniform vec3 uSunColor;
       uniform float uLightning;
-      varying vec3 vWorldPos;
+      uniform float uIsNight;
+      uniform float uIsSunset;
+      varying vec3 vLocalDir;
+
+      float hash31(vec3 p) {
+        p = fract(p * 0.1031);
+        p += dot(p, p.yzx + 33.33);
+        return fract((p.x + p.y) * p.z);
+      }
+
       void main() {
-        vec3 dir = normalize(vWorldPos);
+        vec3 dir = normalize(vLocalDir);
         float h = clamp(dir.y, 0.0, 1.0);
-        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.24, h));
-        col = mix(col, uTop, smoothstep(0.22, 0.85, h));
+        // Rayleigh-like vertical sky gradient
+        vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.22, h));
+        col = mix(col, uTop, smoothstep(0.20, 0.82, h));
+        // Subtle horizon atmospheric haze band
+        float hBand = exp(-abs(dir.y) * 14.0);
+        col = mix(col, uHorizon * 1.08, hBand * 0.28);
+        // Sunset magenta-gold belt
+        if (uIsSunset > 0.5) {
+          float sBelt = exp(-pow((dir.y - 0.11) * 7.5, 2.0));
+          col += vec3(0.28, 0.07, 0.16) * sBelt * 0.55;
+        }
+        // Mie forward scattering solar halo + crisp solar/lunar disc
         float sunAmt = max(dot(dir, uSunDir), 0.0);
-        col += uSunColor * pow(sunAmt, 14.0) * 0.42;
-        col += uSunColor * pow(sunAmt, 240.0) * 2.2;
+        col += uSunColor * pow(sunAmt, 5.0) * (uIsNight > 0.5 ? 0.09 : 0.26);
+        col += uSunColor * pow(sunAmt, 24.0) * (uIsNight > 0.5 ? 0.18 : 0.48);
+        col += uSunColor * pow(sunAmt, 360.0) * (uIsNight > 0.5 ? 1.4 : 2.8);
+        // Subtle high-altitude cirrus wisps
+        if (dir.y > 0.06 && uIsNight < 0.7) {
+          vec2 uv = dir.xz / (dir.y + 0.18);
+          float wisp = sin(uv.x * 2.4 + uv.y * 1.3) * sin(uv.x * 5.1 - uv.y * 3.7);
+          float cMask = smoothstep(0.45, 0.92, wisp) * smoothstep(0.06, 0.28, dir.y) * (1.0 - smoothstep(0.55, 0.95, dir.y));
+          col = mix(col, mix(uHorizon, uSunColor, 0.35), cMask * 0.18);
+        }
+        // Night starfield
+        if (uIsNight > 0.5 && dir.y > 0.04) {
+          vec3 grid = floor(dir * 260.0);
+          float st = hash31(grid);
+          if (st > 0.9965) {
+            float bright = (st - 0.9965) / 0.0035;
+            col += vec3(0.85, 0.92, 1.0) * bright * smoothstep(0.04, 0.25, dir.y) * 1.1;
+          }
+        }
         col += vec3(0.55, 0.68, 0.95) * uLightning * 0.45;
         gl_FragColor = vec4(col, 1.0);
       }
@@ -352,12 +397,12 @@ export function createSkyAndEnv(renderer, preset = "daylight") {
   });
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
 
-  // Build PMREM HDR-like environment from a lightweight sky scene
+  // Build PMREM HDR-like environment from sky scene for gleaming PBR reflections
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  const envSky = new THREE.Mesh(new THREE.SphereGeometry(50, 16, 12), skyMat);
+  const envSky = new THREE.Mesh(new THREE.SphereGeometry(50, 24, 16), skyMat);
   envScene.add(envSky);
-  const envRT = pmrem.fromScene(envScene, 0.04);
+  const envRT = pmrem.fromScene(envScene, 0.03);
   pmrem.dispose();
 
   return { skyMesh, skyMat, envMap: envRT.texture, envRT, cfg };
@@ -367,9 +412,11 @@ export function createOceanMaterial(preset = "daylight") {
   const isNight = preset === "night";
   const isStorm = preset === "storm" || isNight;
   const isSunset = preset === "sunset";
-  const deep = new THREE.Color(isNight ? "#020814" : isStorm ? "#05101f" : isSunset ? "#0a1d36" : "#07284a");
-  const shallow = new THREE.Color(isNight ? "#071a30" : isStorm ? "#0e223b" : isSunset ? "#1c4366" : "#0f5c8a");
-  const sunCol = new THREE.Color(isNight ? "#8fa8d8" : isStorm ? "#7fa6d6" : isSunset ? "#ffaa5c" : "#fff4d9");
+  const deep = new THREE.Color(isNight ? "#020814" : isStorm ? "#05101f" : isSunset ? "#091d38" : "#062a52");
+  const shallow = new THREE.Color(isNight ? "#082038" : isStorm ? "#0e2640" : isSunset ? "#1e4b70" : "#0e6b9c");
+  const shoal = new THREE.Color(isNight ? "#0a3047" : isStorm ? "#133b52" : isSunset ? "#286e82" : "#1ca3b8");
+  const sunCol = new THREE.Color(isNight ? "#9ab4e8" : isStorm ? "#7fa6d6" : isSunset ? "#ffb063" : "#fff5db");
+  const fogCol = new THREE.Color(isNight ? "#0b162b" : isStorm ? "#142033" : isSunset ? "#de8559" : "#bad9f5");
   const sunDir = isSunset
     ? new THREE.Vector3(0.32, 0.14, -0.94).normalize()
     : isStorm
@@ -381,7 +428,9 @@ export function createOceanMaterial(preset = "daylight") {
       uTime: { value: 0 },
       uDeep: { value: deep },
       uShallow: { value: shallow },
+      uShoal: { value: shoal },
       uSunCol: { value: sunCol },
+      uFogCol: { value: fogCol },
       uSunDir: { value: sunDir },
       uWaveAmp: { value: isStorm ? 1.55 : 0.72 },
     },
@@ -392,9 +441,10 @@ export function createOceanMaterial(preset = "daylight") {
       varying float vWaveH;
       void main() {
         vec4 wp = modelMatrix * vec4(position, 1.0);
-        float w1 = sin(wp.x * 0.022 + uTime * 1.15) * cos(wp.z * 0.018 + uTime * 0.85);
-        float w2 = sin(wp.x * 0.055 - uTime * 1.7 + wp.z * 0.042) * 0.45;
-        float h = (w1 + w2) * uWaveAmp;
+        float w1 = sin(wp.x * 0.020 + uTime * 1.15) * cos(wp.z * 0.017 + uTime * 0.85);
+        float w2 = sin(wp.x * 0.052 - uTime * 1.65 + wp.z * 0.039) * 0.48;
+        float w3 = cos(wp.x * 0.11 + wp.z * 0.095 + uTime * 2.1) * 0.18;
+        float h = (w1 + w2 + w3) * uWaveAmp;
         wp.y += h;
         vWaveH = h;
         vWorldPos = wp.xyz;
@@ -405,28 +455,40 @@ export function createOceanMaterial(preset = "daylight") {
       uniform float uTime;
       uniform vec3 uDeep;
       uniform vec3 uShallow;
+      uniform vec3 uShoal;
       uniform vec3 uSunCol;
+      uniform vec3 uFogCol;
       uniform vec3 uSunDir;
       varying vec3 vWorldPos;
       varying float vWaveH;
       void main() {
         vec3 V = normalize(cameraPosition - vWorldPos);
-        // Procedural multi-scale wave normal
-        float nx = cos(vWorldPos.x * 0.09 + uTime * 1.8) * 0.12 + sin(vWorldPos.z * 0.17 - uTime * 2.3) * 0.08;
-        float nz = sin(vWorldPos.z * 0.11 + uTime * 1.5) * 0.12 + cos(vWorldPos.x * 0.19 + uTime * 2.0) * 0.08;
+        // Multi-octave animated wave normal for crisp sun-glint shimmer
+        float nx = cos(vWorldPos.x * 0.08 + uTime * 1.7) * 0.11
+                 + sin(vWorldPos.z * 0.16 - uTime * 2.2) * 0.075
+                 + cos((vWorldPos.x + vWorldPos.z) * 0.34 + uTime * 2.9) * 0.045;
+        float nz = sin(vWorldPos.z * 0.10 + uTime * 1.5) * 0.11
+                 + cos(vWorldPos.x * 0.18 + uTime * 2.0) * 0.075
+                 + sin((vWorldPos.x - vWorldPos.z) * 0.31 - uTime * 2.6) * 0.045;
         vec3 N = normalize(vec3(nx, 1.0, nz));
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.6);
-        vec3 col = mix(uDeep, uShallow, clamp(0.35 + vWaveH * 0.25 + fresnel * 0.55, 0.0, 1.0));
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.8);
+        // Subtle coastal turquoise shoal variation
+        float shoalNoise = sin(vWorldPos.x * 0.0007) * cos(vWorldPos.z * 0.0007) * 0.5 + 0.5;
+        vec3 waterBase = mix(uDeep, uShallow, clamp(0.32 + vWaveH * 0.25 + fresnel * 0.58, 0.0, 1.0));
+        waterBase = mix(waterBase, uShoal, shoalNoise * 0.22 * (1.0 - fresnel * 0.5));
+        // Sky reflection tint on grazing angles
+        vec3 col = mix(waterBase, mix(uFogCol, uSunCol, 0.25), fresnel * 0.42);
+        // Broad + tight specular sun-glint path
         vec3 H = normalize(uSunDir + V);
-        float spec = pow(max(dot(N, H), 0.0), 96.0);
-        col += uSunCol * spec * 1.55;
+        float ndh = max(dot(N, H), 0.0);
+        col += uSunCol * (pow(ndh, 36.0) * 0.32 + pow(ndh, 180.0) * 1.95);
         // Subtle foam on wave crests
-        float foam = smoothstep(0.65, 1.15, vWaveH);
-        col = mix(col, vec3(0.84, 0.91, 0.97), foam * 0.22);
+        float foam = smoothstep(0.68, 1.18, vWaveH);
+        col = mix(col, vec3(0.88, 0.94, 0.98), foam * 0.24);
         // Distance atmospheric blend
         float dist = length(cameraPosition - vWorldPos);
-        float fogF = 1.0 - exp(-pow(dist * 0.00022, 2.0));
-        col = mix(col, mix(uShallow, uSunCol, 0.35), clamp(fogF, 0.0, 0.85));
+        float fogF = 1.0 - exp(-pow(dist * 0.00014, 2.0));
+        col = mix(col, uFogCol, clamp(fogF, 0.0, 0.92));
         gl_FragColor = vec4(col, 1.0);
       }
     `,

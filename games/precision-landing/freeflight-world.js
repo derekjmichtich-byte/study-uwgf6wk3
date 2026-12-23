@@ -1,8 +1,9 @@
 import * as THREE from "./vendor/three.module.min.js";
 import { createRunwayTextures, createOceanMaterial } from "./textures.js";
+import { LANDMARKS, buildLandmarks } from "./landmarks.js";
 
 // ============================================================================
-// Touchdown Pro v2.0.0 — Free Flight Simulator
+// Touchdown Pro v3.0.0 — Free Flight Simulator + World Wonders
 // Unified ~16 km x 16 km open-world archipelago + 360° flight physics.
 // ============================================================================
 
@@ -36,8 +37,8 @@ export const AIRFIELDS = [
 
 function afFrame(a) {
   const h = a.hdg * D2R;
-  a.fx = -Math.sin(h); a.fz = -Math.cos(h);
-  a.rx = Math.cos(h); a.rz = -Math.sin(h);
+  a.fx = Math.sin(h); a.fz = -Math.cos(h);
+  a.rx = Math.cos(h); a.rz = Math.sin(h);
 }
 AIRFIELDS.forEach(afFrame);
 const AF = Object.fromEntries(AIRFIELDS.map((a) => [a.id, a]));
@@ -86,28 +87,55 @@ export function rawTerrainHeight(x, z) {
   const n = fbm(x * 0.00055, z * 0.00055);
   const n2 = fbm(x * 0.0021 + 40, z * 0.0021 - 20);
   let h = -34 + n * 8;
-  // West / southwest mainland with coastal airport
-  const main = bump(x, z, -3100, 300, 3700);
-  h = Math.max(h, -34 + main * (46 + n * 30));
-  // Northern isles
-  h = Math.max(h, -34 + bump(x, z, 200, -6500, 1900) * (70 + n * 60));
+  // West / southwest mainland with coastal airport (carve open bay channel under Golden Gate Bridge!)
+  const main = bump(x, z, -3100, 1500, 3200);
+  h = Math.max(h, -34 + main * (46 + n * 28));
+  // Golden Gate West & East headlands flanking the bay span at (-2600, -300)
+  h = Math.max(h, -34 + bump(x, z, -3850, -350, 950) * (115 + n * 65));
+  h = Math.max(h, -34 + bump(x, z, -1350, -350, 750) * (95 + n * 50));
+  // Liberty Island in the harbor
+  h = Math.max(h, -34 + bump(x, z, -1150, 850, 260) * 44);
+  // Roman Colosseum Mediterranean coastal bluff
+  h = Math.max(h, -34 + bump(x, z, -4400, -850, 720) * (96 + n * 40));
+  // Eiffel Tower Parisian central island
+  h = Math.max(h, -34 + bump(x, z, 300, -300, 950) * (58 + n * 32));
+  // Taj Mahal serene marble island
+  h = Math.max(h, -34 + bump(x, z, 1950, 750, 520) * 46);
+  // Great Wall northern mountain ridge
+  const gw = bump(x, z, 200, -6100, 2200);
+  if (gw > 0) {
+    const ridge = Math.pow(1 - Math.abs(n2 * 2 - 1), 1.4);
+    h = Math.max(h, -34 + gw * (110 + ridge * 240 + n * 70));
+  }
+  // Outer scenic isles
   h = Math.max(h, -34 + bump(x, z, 5200, -6400, 1500) * (90 + n * 50));
   h = Math.max(h, -34 + bump(x, z, -6800, -1200, 1300) * (80 + n * 60));
-  // Pine Ridge alpine massif
+  // Pine Ridge alpine massif + Christ the Redeemer summit peak at (-3650, -4450)
   const pine = bump(x, z, -3500, -3900, 2900);
   if (pine > 0) {
     const ridge = Math.pow(1 - Math.abs(n2 * 2 - 1), 1.6);
     h = Math.max(h, -34 + pine * (120 + ridge * 760 + n * 120));
   }
-  // Red Rock mesas
+  const rioPeak = bump(x, z, -3650, -4450, 820);
+  if (rioPeak > 0) {
+    h = Math.max(h, -34 + rioPeak * 740);
+  }
+  // Red Rock mesas + Pyramids of Giza sandstone plateau at (3250, -1650)
   const red = bump(x, z, 3700, -3500, 3000);
   if (red > 0) {
     const m = fbm(x * 0.0011 + 90, z * 0.0011 + 33);
     const plateau = smooth01(0.42, 0.5, m) * 215;
     h = Math.max(h, -34 + red * (60 + plateau + n2 * 40 + m * 60));
   }
-  // small central isle
-  h = Math.max(h, -34 + bump(x, z, 300, -300, 900) * (40 + n * 30));
+  const giza = bump(x, z, 3250, -1650, 1250);
+  if (giza > 0) {
+    h = Math.max(h, -34 + giza * (92 + n * 24));
+  }
+  // Carve deep turquoise bay channel directly beneath Golden Gate main span
+  const ggChan = bump(x, z, -2600, -300, 620);
+  if (ggChan > 0.25) {
+    h = lerp(h, -26, smooth01(0.25, 0.65, ggChan));
+  }
   return h;
 }
 
@@ -128,6 +156,21 @@ export function surfaceAt(x, z) {
       terrain = lerp(terrain, a.elev - 0.35, t);
       if (au <= a.len / 2 + 6 && av <= a.wid / 2 + 4) { _surf.af = a; _surf.onRunway = true; }
       else if (!_surf.af && au <= hu && av <= hv) { _surf.af = a; }
+    }
+  }
+  // Gentle level pads for World Wonders so structures sit flush on terrain
+  const pads = [
+    [-1150, 850, 85, 6],
+    [300, -300, 125, 18],
+    [1950, 750, 260, 8],
+    [-4400, -850, 165, 42],
+    [3250, -1650, 480, 56],
+  ];
+  for (const [px, pz, pr, ph] of pads) {
+    const d = Math.hypot(x - px, z - pz);
+    if (d < pr + 130) {
+      const t = 1 - smooth01(pr, pr + 130, d);
+      terrain = lerp(terrain, ph, t);
     }
   }
   _surf.terrain = terrain;
@@ -247,6 +290,9 @@ export function buildFreeFlightWorld(weather, quality, maxAniso = 8) {
     for (const a of AIRFIELDS) {
       const { u, v } = localUV(a, x, z);
       if (Math.abs(u) < a.len / 2 + 120 && Math.abs(v) < a.wid / 2 + 110) nearAf = true;
+    }
+    for (const lm of LANDMARKS) {
+      if (Math.hypot(x - lm.x, z - lm.z) < 340) nearAf = true;
     }
     if (nearAf) continue;
     if (rnd() > 0.35 + alpine * 0.65) continue;
@@ -619,20 +665,100 @@ export function buildFreeFlightWorld(weather, quality, maxAniso = 8) {
     beacons.push({ mesh: bc, phase: 0.7 });
   }
 
-  // ---- Clouds ----
+  // ---- Desert Palms (instanced near Pyramids / beaches) ----
   {
-    const cMat = new THREE.MeshStandardMaterial({ color: isStorm ? 0x1e2b42 : weather === "night" ? 0x2a3650 : 0xf4f8ff, roughness: 0.95, transparent: true, opacity: isStorm ? 0.85 : 0.62, depthWrite: false });
-    const geo = new THREE.IcosahedronGeometry(1, 1);
-    const n = perf ? 40 : 90;
-    const clouds = new THREE.Group();
+    const palmCount = perf ? 90 : 240;
+    const pTrunkGeo = new THREE.CylinderGeometry(0.35, 0.7, 11, 6);
+    const pTrunkMat = new THREE.MeshStandardMaterial({ color: 0x6b4e31, roughness: 0.95 });
+    const pCrownGeo = new THREE.ConeGeometry(4.8, 3.6, 7);
+    const pCrownMat = new THREE.MeshStandardMaterial({ color: 0x2c6e38, roughness: 0.85 });
+    const pTrunkIM = new THREE.InstancedMesh(pTrunkGeo, pTrunkMat, palmCount);
+    const pCrownIM = new THREE.InstancedMesh(pCrownGeo, pCrownMat, palmCount);
+    let sd = 5151;
+    const rp = () => { sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0; return sd / 4294967296; };
+    let pi = 0, guard = 0;
+    while (pi < palmCount && guard < palmCount * 16) {
+      guard++;
+      const nearGiza = rp() < 0.45;
+      const x = nearGiza ? 3250 + (rp() - 0.5) * 2000 : (rp() - 0.5) * 12000;
+      const z = nearGiza ? -1650 + (rp() - 0.5) * 2000 : (rp() - 0.5) * 12000;
+      const h = surfaceAt(x, z).terrain;
+      if (!nearGiza && (h < 1.8 || h > 16)) continue;
+      if (nearGiza && (h < 14 || h > 85)) continue;
+      let skip = false;
+      for (const a of AIRFIELDS) {
+        const { u, v } = localUV(a, x, z);
+        if (Math.abs(u) < a.len / 2 + 100 && Math.abs(v) < a.wid / 2 + 90) skip = true;
+      }
+      for (const lm of LANDMARKS) if (Math.hypot(x - lm.x, z - lm.z) < 280) skip = true;
+      if (skip) continue;
+      const sc = 0.85 + rp() * 0.7;
+      dummy.position.set(x, h + 5 * sc, z);
+      dummy.rotation.set((rp() - 0.5) * 0.14, rp() * 6.28, (rp() - 0.5) * 0.14);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      pTrunkIM.setMatrixAt(pi, dummy.matrix);
+      dummy.position.y = h + 10.6 * sc;
+      dummy.scale.set(sc * 1.15, sc * 0.85, sc * 1.15);
+      dummy.updateMatrix();
+      pCrownIM.setMatrixAt(pi, dummy.matrix);
+      pi++;
+    }
+    pTrunkIM.count = pi; pCrownIM.count = pi;
+    group.add(pTrunkIM, pCrownIM);
+  }
+
+  // ---- Iconic World Wonders & Monuments (8 Landmarks) ----
+  const { group: landmarkGroup, landmarks } = buildLandmarks(weather, quality, surfaceAt, beacons);
+  group.add(landmarkGroup);
+
+  // ---- Multi-Puff Volumetric-Style Cumulus Clouds (Instanced) ----
+  {
+    const topCol = isStorm ? 0x26354f : weather === "night" ? 0x25324d : weather === "sunset" ? 0xffd7b0 : 0xffffff;
+    const baseCol = isStorm ? 0x162033 : weather === "night" ? 0x182238 : weather === "sunset" ? 0xd98773 : 0xd3e4f5;
+    const cTopMat = new THREE.MeshStandardMaterial({
+      color: topCol, roughness: 0.96, metalness: 0.0, transparent: true, opacity: isStorm ? 0.88 : 0.78, depthWrite: false,
+    });
+    const cBaseMat = new THREE.MeshStandardMaterial({
+      color: baseCol, roughness: 0.98, metalness: 0.0, transparent: true, opacity: isStorm ? 0.9 : 0.72, depthWrite: false,
+    });
+    const puffGeo = new THREE.SphereGeometry(1, 10, 8);
+    const clusterCount = perf ? 36 : quality === "high" ? 72 : 105;
+    const puffsPerCluster = perf ? 5 : 7;
+    const topIM = new THREE.InstancedMesh(puffGeo, cTopMat, clusterCount * (puffsPerCluster - 2));
+    const baseIM = new THREE.InstancedMesh(puffGeo, cBaseMat, clusterCount * 2);
     let sd = 99;
     const r4 = () => { sd = (Math.imul(sd, 1664525) + 1013904223) >>> 0; return sd / 4294967296; };
-    for (let i = 0; i < n; i++) {
-      const m = new THREE.Mesh(geo, cMat);
-      m.scale.set(120 + r4() * 260, 30 + r4() * 50, 100 + r4() * 240);
-      m.position.set((r4() - 0.5) * 20000, isStorm ? 700 + r4() * 300 : 1500 + r4() * 700, (r4() - 0.5) * 20000);
-      clouds.add(m);
+    let ti = 0, bi = 0;
+    for (let i = 0; i < clusterCount; i++) {
+      const cx = (r4() - 0.5) * 19500;
+      const cz = (r4() - 0.5) * 19500;
+      const cy = isStorm ? 620 + r4() * 380 : 520 + r4() * 1450;
+      const cScale = 0.75 + r4() * 1.15;
+      // Soft flat-ish shaded cloud base puffs
+      for (let b = 0; b < 2; b++) {
+        dummy.position.set(cx + (b - 0.5) * 110 * cScale, cy - 18 * cScale, cz + (r4() - 0.5) * 70 * cScale);
+        dummy.rotation.set(0, r4() * 6.28, 0);
+        dummy.scale.set((115 + r4() * 85) * cScale, (32 + r4() * 18) * cScale, (95 + r4() * 75) * cScale);
+        dummy.updateMatrix();
+        baseIM.setMatrixAt(bi++, dummy.matrix);
+      }
+      // Billowing sunlit cumulus dome puffs
+      for (let p = 0; p < puffsPerCluster - 2; p++) {
+        const ang = (p / (puffsPerCluster - 2)) * Math.PI * 2 + r4() * 0.6;
+        const rad = (p === 0 ? 0 : 55 + r4() * 75) * cScale;
+        const lift = (p === 0 ? 28 : 4 + r4() * 26) * cScale;
+        dummy.position.set(cx + Math.cos(ang) * rad, cy + lift, cz + Math.sin(ang) * rad);
+        dummy.rotation.set(0, r4() * 6.28, 0);
+        const s = (68 + r4() * 64) * cScale * (p === 0 ? 1.25 : 0.9);
+        dummy.scale.set(s * 1.15, s * 0.68, s);
+        dummy.updateMatrix();
+        topIM.setMatrixAt(ti++, dummy.matrix);
+      }
     }
+    topIM.count = ti; baseIM.count = bi;
+    const clouds = new THREE.Group();
+    clouds.add(baseIM, topIM);
     group.add(clouds);
     anim.clouds = clouds;
   }
@@ -654,43 +780,50 @@ export function buildFreeFlightWorld(weather, quality, maxAniso = 8) {
     anim.rain = rain;
   }
 
-  // ---- Sky rings & canyon fly-throughs ----
+  // ---- Scenic World Wonders Tour Sky Rings ----
   const rings = [];
   const ringGroup = new THREE.Group();
   const goldMat = new THREE.MeshStandardMaterial({ color: 0xffc53d, emissive: 0xffa200, emissiveIntensity: isNight ? 1.6 : 0.9, metalness: 0.6, roughness: 0.3 });
   const nextMat = new THREE.MeshStandardMaterial({ color: 0x7df9ff, emissive: 0x22d3ee, emissiveIntensity: 1.8, metalness: 0.4, roughness: 0.3 });
   const doneMat = new THREE.MeshStandardMaterial({ color: 0x34d399, emissive: 0x10b981, emissiveIntensity: 0.6, transparent: true, opacity: 0.45 });
-  const ringGeo = new THREE.TorusGeometry(34, 3.2, 10, 36);
+  const ringGeo = new THREE.TorusGeometry(36, 3.2, 10, 36);
   const addRing = (x, y, z, tx, tz, kind = "ring") => {
     const m = new THREE.Mesh(ringGeo, goldMat);
     m.position.set(x, y, z);
     m.lookAt(tx, y, tz);
     ringGroup.add(m);
-    rings.push({ mesh: m, x, y, z, kind, passed: false, r: 34 });
+    rings.push({ mesh: m, x, y, z, kind, passed: false, r: 38 });
   };
-  const routes = [
-    ["coastal", "carrier"], ["carrier", "redrock"], ["redrock", "pine"], ["pine", "coastal"],
+
+  // Departure rings straight out from Coastal Int'l RWY 36 toward Golden Gate Bridge!
+  addRing(-2600, 120, 400, -2600, -300);
+  addRing(-2600, 46, -300, -2600, -900); // Right under the Golden Gate Bridge!
+
+  // World Wonders Tour waypoints
+  const lmById = Object.fromEntries(landmarks.map((l) => [l.id, l]));
+  const tour = [
+    { x: -1150, z: 850, y: 215 },     // Statue of Liberty
+    { x: 1950, z: 750, y: 210 },      // Taj Mahal
+    { x: 300, z: -300, y: 375 },      // Eiffel Tower
+    { x: 3250, z: -1650, y: 290 },    // Pyramids of Giza
+    { x: 3400, z: -3100, y: 420 },    // Red Rock Mesa
+    { x: 200, z: -6100, y: 360 },     // Great Wall of China
+    { x: -3650, z: -4450, y: 840 },   // Christ the Redeemer
+    { x: -4400, z: -850, y: 230 },    // Roman Colosseum
   ];
-  for (const [ia, ib] of routes) {
-    const A = AF[ia], B = AF[ib];
-    const dist = Math.hypot(B.x - A.x, B.z - A.z);
-    const n = Math.max(2, Math.round(dist / 1300));
-    for (let k = 1; k < n; k++) {
-      const t = k / n;
-      const x = lerp(A.x, B.x, t), z = lerp(A.z, B.z, t);
-      const s = surfaceAt(x, z);
-      const base = Math.max(s.h, 0);
-      const cruise = Math.max(A.elev, B.elev) + 260 + Math.sin(t * Math.PI) * 160;
-      addRing(x, Math.max(base + 140, cruise), z, B.x, B.z);
+  for (let i = 0; i < tour.length; i++) {
+    const cur = tour[i];
+    const nxt = tour[(i + 1) % tour.length];
+    addRing(cur.x, cur.y, cur.z, nxt.x, nxt.z);
+    // Mid-corridor ring between distant wonders
+    const d = Math.hypot(nxt.x - cur.x, nxt.z - cur.z);
+    if (d > 2600) {
+      const mx = (cur.x + nxt.x) * 0.5, mz = (cur.z + nxt.z) * 0.5;
+      const mh = Math.max(surfaceAt(mx, mz).h + 150, (cur.y + nxt.y) * 0.5 + 40);
+      addRing(mx, mh, mz, nxt.x, nxt.z);
     }
   }
-  // departure rings straight out from Coastal runway 36
-  for (const d of [900, 1900]) {
-    const p = fromUV(AF.coastal, AF.coastal.len / 2 + d, 0);
-    const q = fromUV(AF.coastal, AF.coastal.len / 2 + d + 100, 0);
-    addRing(p.x, AF.coastal.elev + 60 + d * 0.12, p.z, q.x, q.z);
-  }
-  // canyon fly-through arches
+  // Canyon fly-through arches
   for (const ar of ARCHES) {
     const nx = Math.sin(ar.ry), nz = Math.cos(ar.ry);
     addRing(ar.x, ar.centerY, ar.z, ar.x + nx * 100, ar.z + nz * 100, "arch");
@@ -699,5 +832,5 @@ export function buildFreeFlightWorld(weather, quality, maxAniso = 8) {
   }
   group.add(ringGroup);
 
-  return { group, anim, rings, ringGroup, beacons, ringMats: { goldMat, nextMat, doneMat }, papiMeshes };
+  return { group, anim, rings, ringGroup, beacons, landmarks, ringMats: { goldMat, nextMat, doneMat }, papiMeshes };
 }
