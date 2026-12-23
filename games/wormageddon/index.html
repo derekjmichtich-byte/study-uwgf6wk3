@@ -1,0 +1,980 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Wormageddon — Destructible Artillery | Boring Hub</title>
+<style>
+:root {
+  --bg: #0b1322;
+  --panel: rgba(13, 21, 38, 0.88);
+  --panel-solid: #111b31;
+  --panel-border: rgba(148, 184, 240, 0.22);
+  --text: #f3f7ff;
+  --muted: #9eb3d6;
+  --accent: #ff9f1c;
+  --accent2: #ff4d6d;
+  --green: #38d97c;
+  --cyan: #38bdf8;
+  --danger: #ff4757;
+  --radius: 14px;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+  touch-action: none;
+}
+
+#app {
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+#gameCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+/* Top HUD Bar */
+.top-hud {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: max(8px, env(safe-area-inset-top)) 10px 0;
+  pointer-events: none;
+}
+.top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+  min-width: 0;
+}
+.hud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 11px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+button.hud-btn, a.hud-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 11px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  transition: transform 0.1s ease, background 0.15s ease, border-color 0.15s ease;
+}
+button.hud-btn:hover, a.hud-btn:hover {
+  background: rgba(30, 46, 78, 0.95);
+  border-color: rgba(255, 190, 92, 0.55);
+}
+button.hud-btn:active, a.hud-btn:active { transform: scale(0.95); }
+
+/* Center Status: Timer + Wind + Active Worm */
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: auto;
+  min-width: 0;
+}
+.timer-box {
+  min-width: 54px;
+  min-height: 44px;
+  padding: 4px 10px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #1d2b49, #10192e);
+  border: 2px solid #4cc9f0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 19px;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+.timer-box.urgent {
+  border-color: var(--danger);
+  color: #ffccd2;
+  animation: pulseTimer 0.55s infinite alternate;
+}
+@keyframes pulseTimer {
+  from { transform: scale(1); box-shadow: 0 0 0 rgba(255, 71, 87, 0.3); }
+  to { transform: scale(1.06); box-shadow: 0 0 18px rgba(255, 71, 87, 0.7); }
+}
+
+.wind-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-height: 44px;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: var(--panel);
+  border: 1px solid var(--panel-border);
+  backdrop-filter: blur(10px);
+  min-width: 118px;
+}
+.wind-label {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.wind-track {
+  position: relative;
+  height: 10px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.wind-mid {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: rgba(255, 255, 255, 0.5);
+  transform: translateX(-50%);
+}
+.wind-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 99px;
+  transition: left 0.25s ease, width 0.25s ease;
+}
+
+/* Team HP Strip */
+.team-strip {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  pointer-events: none;
+}
+.team-chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(12, 19, 34, 0.82);
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  font-weight: 800;
+  backdrop-filter: blur(6px);
+}
+.team-chip.active {
+  border-color: #ffe066;
+  box-shadow: 0 0 12px rgba(255, 224, 102, 0.45);
+}
+.team-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.team-hp-bar {
+  width: 58px;
+  height: 8px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.team-hp-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.3s ease;
+}
+
+/* Banner Announcements (Turn / Sudden Death / Target Prompt) */
+#bannerToast {
+  position: absolute;
+  top: 102px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: rgba(13, 21, 38, 0.92);
+  border: 1.5px solid rgba(255, 209, 102, 0.55);
+  color: #fff8dc;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#bannerToast.show {
+  opacity: 1;
+}
+#bannerToast.danger {
+  background: rgba(145, 16, 30, 0.95);
+  border-color: #ff99a4;
+  color: #ffffff;
+}
+
+/* Bottom Controls HUD */
+.bottom-hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 20;
+  padding: 6px 10px max(10px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.ctrl-cluster {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+.ctrl-btn {
+  min-width: 46px;
+  min-height: 46px;
+  padding: 0 10px;
+  border-radius: 13px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
+  color: var(--text);
+  font-size: 17px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
+  touch-action: none;
+}
+.ctrl-btn:active, .ctrl-btn.pressed {
+  transform: scale(0.93);
+  background: rgba(45, 72, 118, 0.95);
+  border-color: #ffd166;
+}
+.ctrl-btn.fire-btn {
+  min-width: 96px;
+  min-height: 50px;
+  padding: 0 16px;
+  background: linear-gradient(180deg, #ff7b29, #e63946);
+  border: 2px solid #ffd166;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  box-shadow: 0 6px 20px rgba(230, 57, 70, 0.5);
+}
+.ctrl-btn.weapons-btn {
+  min-height: 50px;
+  padding: 0 13px;
+  background: linear-gradient(180deg, #274472, #182b4d);
+  border: 1.5px solid #60a5fa;
+  font-size: 14px;
+}
+
+.active-weapon-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+}
+.weapon-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(13, 21, 38, 0.88);
+  border: 1px solid rgba(148, 184, 240, 0.3);
+  font-size: 12px;
+  font-weight: 800;
+  max-width: 240px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.fuse-row {
+  display: flex;
+  gap: 4px;
+}
+.fuse-row.hidden { display: none; }
+.fuse-btn {
+  min-width: 34px;
+  min-height: 30px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(16, 25, 46, 0.88);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.fuse-btn.active {
+  background: var(--accent);
+  color: #101622;
+  border-color: #fff2cc;
+}
+
+.power-bar-wrap {
+  width: 140px;
+  height: 10px;
+  border-radius: 99px;
+  background: rgba(0, 0, 0, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.power-bar-wrap.show { opacity: 1; }
+.power-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #38d97c, #ffd166, #ff4757);
+}
+
+/* Weapon Drawer */
+#weaponDrawer {
+  position: absolute;
+  right: 12px;
+  bottom: 72px;
+  z-index: 35;
+  width: min(420px, calc(100vw - 24px));
+  max-height: min(68dvh, 520px);
+  display: flex;
+  flex-direction: column;
+  background: rgba(13, 21, 38, 0.96);
+  border: 1.5px solid rgba(130, 175, 245, 0.35);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(14px);
+  overflow: hidden;
+}
+#weaponDrawer.hidden { display: none; }
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+.drawer-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+}
+.weapon-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 10px 12px;
+  overflow-y: auto;
+}
+.w-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 66px;
+  padding: 7px 5px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  cursor: pointer;
+  text-align: center;
+  transition: transform 0.1s ease, border-color 0.15s ease, background 0.15s ease;
+}
+.w-card:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+.w-card.selected {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: #ffd166;
+  box-shadow: 0 0 12px rgba(255, 159, 28, 0.35);
+}
+.w-card:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.w-icon { font-size: 22px; line-height: 1; }
+.w-name { font-size: 11px; font-weight: 800; line-height: 1.15; }
+.w-ammo {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #ffd166;
+}
+.drawer-desc {
+  padding: 8px 14px 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 12px;
+  color: var(--muted);
+  min-height: 38px;
+}
+
+/* Overlays & Modals */
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  background: rgba(6, 11, 22, 0.78);
+  backdrop-filter: blur(8px);
+}
+.overlay.hidden { display: none; }
+.modal-card {
+  width: min(560px, 100%);
+  max-height: 92dvh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, #16233d, #0e1729);
+  border: 1.5px solid rgba(148, 184, 240, 0.28);
+  border-radius: 20px;
+  padding: 18px 20px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
+}
+.modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.brand-title {
+  margin: 0;
+  font-size: clamp(22px, 4.5vw, 30px);
+  font-weight: 950;
+  letter-spacing: -0.02em;
+  background: linear-gradient(90deg, #ffd166, #ff7b29, #ff4d6d);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.brand-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.adfree-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(56, 217, 124, 0.16);
+  border: 1px solid rgba(56, 217, 124, 0.4);
+  color: #8cf5b5;
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.adfree-badge.hidden { display: none; }
+
+.setup-section {
+  margin-top: 12px;
+}
+.setup-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.seg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.seg-btn {
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.seg-btn.active {
+  background: rgba(255, 159, 28, 0.22);
+  border-color: #ffd166;
+  color: #fff6d6;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 6px;
+}
+.theme-btn {
+  min-height: 58px;
+  padding: 6px 4px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+}
+.theme-btn .t-ic { font-size: 20px; }
+.theme-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: #38bdf8;
+}
+
+.grid-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.setup-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1.5px solid rgba(255, 255, 255, 0.16);
+  background: #0d1629;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.action-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.btn-primary {
+  flex: 1 1 180px;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 13px;
+  border: none;
+  background: linear-gradient(135deg, #ff9f1c, #ff4d6d);
+  color: #fff;
+  font-size: 16px;
+  font-weight: 900;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(255, 77, 109, 0.4);
+}
+.btn-primary:hover { filter: brightness(1.07); }
+.btn-sec {
+  min-height: 46px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 800;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.btn-sec:hover { background: rgba(255, 255, 255, 0.14); }
+
+.controls-hint {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* Victory Stats */
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin: 12px 0;
+}
+.stat-box {
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  text-align: center;
+}
+.stat-val { font-size: 20px; font-weight: 900; color: #ffd166; }
+.stat-lbl { font-size: 11px; color: var(--muted); font-weight: 700; }
+
+/* Bug Modal Form */
+.bug-field {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1.5px solid rgba(255, 255, 255, 0.18);
+  background: #0b1322;
+  color: var(--text);
+  font-size: 14px;
+  font-family: inherit;
+  margin-bottom: 10px;
+}
+textarea.bug-field { min-height: 96px; resize: vertical; }
+
+.toast {
+  position: absolute;
+  bottom: 80px;
+  left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  z-index: 80;
+  padding: 9px 16px;
+  border-radius: 999px;
+  background: #10b981;
+  color: #052e1e;
+  font-size: 13px;
+  font-weight: 900;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Responsive Mobile Polish (360x780 & narrow screens) */
+@media (max-width: 720px) {
+  .hide-sm { display: none !important; }
+  .top-hud { padding: max(6px, env(safe-area-inset-top)) 6px 0; gap: 5px; }
+  .top-row { gap: 4px; justify-content: space-between; }
+  .hud-group { gap: 4px; }
+  button.hud-btn, a.hud-btn { min-width: 44px; min-height: 44px; padding: 0 6px; font-size: 14px; }
+  #btnCenter { display: none; }
+  .status-bar { gap: 4px; }
+  .wind-box { min-width: 76px; max-width: 92px; padding: 4px 6px; }
+  .timer-box { min-width: 44px; font-size: 16px; padding: 4px 6px; }
+  .team-strip { gap: 5px; }
+  .team-chip { padding: 3px 7px; font-size: 11px; }
+  .team-hp-bar { width: 32px; }
+  .bottom-hud {
+    padding: 4px 8px max(8px, env(safe-area-inset-bottom));
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .mobile-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    width: 100%;
+  }
+  .active-weapon-bar {
+    order: -1;
+    width: 100%;
+    flex-direction: row;
+    justify-content: center;
+    gap: 8px;
+  }
+  .ctrl-cluster { gap: 6px; }
+  .move-cluster { width: 100%; justify-content: center; }
+  .fire-cluster { width: 100%; justify-content: center; }
+  .ctrl-btn { min-width: 44px; min-height: 44px; padding: 0 8px; font-size: 15px; }
+  .ctrl-btn.fire-btn { flex: 1; max-width: 190px; min-height: 46px; padding: 0 12px; font-size: 14px; }
+  .ctrl-btn.weapons-btn { min-width: 52px; min-height: 46px; padding: 0 12px; font-size: 15px; }
+  .theme-grid { grid-template-columns: repeat(3, 1fr); }
+  #weaponDrawer { right: 8px; left: 8px; width: auto; bottom: 168px; }
+  #bannerToast { top: 112px; font-size: 12px; padding: 6px 12px; }
+}
+@media (min-width: 721px) {
+  .mobile-row { display: contents; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gameCanvas" aria-label="Wormageddon battlefield"></canvas>
+
+  <!-- Top HUD -->
+  <div class="top-hud">
+    <div class="top-row">
+      <div class="hud-group">
+        <a class="hud-btn" href="../../" id="kidsBackLink" title="Back to Hub">← <span class="hide-sm">Back</span></a>
+        <button type="button" class="hud-btn" id="btnSetup" title="Match Setup">⚙️ <span class="hide-sm">Setup</span></button>
+      </div>
+
+      <div class="status-bar">
+        <div class="timer-box" id="turnTimer" aria-label="Turn timer">35</div>
+        <div class="wind-box" aria-label="Wind speed and direction">
+          <div class="wind-label"><span>WIND</span><span id="windText">0</span></div>
+          <div class="wind-track">
+            <div class="wind-mid"></div>
+            <div class="wind-fill" id="windFill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-group">
+        <button type="button" class="hud-btn" id="btnCenter" title="Center Camera">🎯</button>
+        <button type="button" class="hud-btn" id="btnMute" title="Toggle Sound">🔊</button>
+        <button type="button" class="hud-btn" id="btnBug" title="Report Bug">🐞</button>
+      </div>
+    </div>
+
+    <div class="team-strip" id="teamStrip"></div>
+  </div>
+
+  <!-- Announcements -->
+  <div id="bannerToast" role="status" aria-live="polite"></div>
+
+  <!-- Bottom Action HUD -->
+  <div class="bottom-hud" id="bottomHud">
+    <div class="mobile-row">
+      <div class="ctrl-cluster move-cluster">
+        <button type="button" class="ctrl-btn" id="btnLeft" aria-label="Walk Left">◀</button>
+        <button type="button" class="ctrl-btn" id="btnRight" aria-label="Walk Right">▶</button>
+        <button type="button" class="ctrl-btn" id="btnAimUp" aria-label="Aim Up">▲</button>
+        <button type="button" class="ctrl-btn" id="btnAimDown" aria-label="Aim Down">▼</button>
+        <button type="button" class="ctrl-btn" id="btnJump" aria-label="Jump" title="Tap: Jump · Double-tap: Backflip">⤴</button>
+      </div>
+
+      <div class="active-weapon-bar">
+        <div class="power-bar-wrap" id="powerBarWrap"><div class="power-bar-fill" id="powerBarFill"></div></div>
+        <div class="weapon-chip" id="weaponChip">🚀 Bazooka · ∞</div>
+        <div class="fuse-row hidden" id="fuseRow">
+          <button type="button" class="fuse-btn" data-fuse="1">1s</button>
+          <button type="button" class="fuse-btn" data-fuse="2">2s</button>
+          <button type="button" class="fuse-btn active" data-fuse="3">3s</button>
+          <button type="button" class="fuse-btn" data-fuse="4">4s</button>
+          <button type="button" class="fuse-btn" data-fuse="5">5s</button>
+        </div>
+      </div>
+
+      <div class="ctrl-cluster fire-cluster">
+        <button type="button" class="ctrl-btn fire-btn" id="btnFire">🔥 FIRE</button>
+        <button type="button" class="ctrl-btn weapons-btn" id="btnWeapons">🎒 <span class="hide-sm">Arsenal</span></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Weapon Drawer -->
+  <div id="weaponDrawer" class="hidden" role="dialog" aria-label="Weapon Arsenal">
+    <div class="drawer-head">
+      <h3>🎒 Wormageddon Arsenal</h3>
+      <button type="button" class="hud-btn" id="btnCloseWeapons" aria-label="Close Arsenal" style="min-width:44px;min-height:44px">✕</button>
+    </div>
+    <div class="weapon-grid" id="weaponGrid"></div>
+    <div class="drawer-desc" id="weaponDesc">Select a weapon to see how it works.</div>
+  </div>
+
+  <!-- Match Setup Overlay -->
+  <div class="overlay" id="setupOverlay" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h1 class="brand-title" id="setupTitle">🪱 WORMAGEDDON</h1>
+          <p class="brand-sub">Classic 2D Destructible-Terrain Artillery · v1.0.0</p>
+        </div>
+        <span class="adfree-badge hidden" id="adFreeBadge">✨ Ad-Free Active</span>
+      </div>
+
+      <div class="setup-section">
+        <span class="setup-label">Game Mode</span>
+        <div class="seg-row" id="modeSeg">
+          <button type="button" class="seg-btn active" data-mode="ai">🤖 Quick Battle vs AI</button>
+          <button type="button" class="seg-btn" data-mode="hotseat">👥 Pass &amp; Play</button>
+          <button type="button" class="seg-btn" data-mode="daily">📅 Daily Skirmish</button>
+        </div>
+      </div>
+
+      <div class="setup-section" id="themeSection">
+        <span class="setup-label">Battlefield Theme</span>
+        <div class="theme-grid" id="themeGrid">
+          <button type="button" class="theme-btn active" data-theme="meadow"><span class="t-ic">🌿</span>Meadow</button>
+          <button type="button" class="theme-btn" data-theme="castle"><span class="t-ic">🏰</span>Castle</button>
+          <button type="button" class="theme-btn" data-theme="candy"><span class="t-ic">🍭</span>Candy</button>
+          <button type="button" class="theme-btn" data-theme="volcano"><span class="t-ic">🌋</span>Volcano</button>
+          <button type="button" class="theme-btn" data-theme="arctic"><span class="t-ic">🧊</span>Arctic</button>
+        </div>
+      </div>
+
+      <div class="setup-section grid-2">
+        <div>
+          <label class="setup-label" for="selDifficulty">AI Difficulty</label>
+          <select class="setup-select" id="selDifficulty">
+            <option value="easy">Easy (Chilled)</option>
+            <option value="normal" selected>Normal (Tactical)</option>
+            <option value="pro">Pro (Sharpshooter)</option>
+          </select>
+        </div>
+        <div>
+          <label class="setup-label" for="selTeams">Teams</label>
+          <select class="setup-select" id="selTeams">
+            <option value="2" selected>2 Teams</option>
+            <option value="3">3 Teams</option>
+            <option value="4">4 Teams</option>
+          </select>
+        </div>
+        <div>
+          <label class="setup-label" for="selWorms">Worms per Team</label>
+          <select class="setup-select" id="selWorms">
+            <option value="2">2 Worms</option>
+            <option value="3">3 Worms</option>
+            <option value="4" selected>4 Worms</option>
+            <option value="5">5 Worms</option>
+          </select>
+        </div>
+        <div>
+          <label class="setup-label" for="selHp">Starting HP &amp; Sudden Death</label>
+          <select class="setup-select" id="selHp">
+            <option value="100-on" selected>100 HP · Rising Water ON</option>
+            <option value="150-on">150 HP · Rising Water ON</option>
+            <option value="100-off">100 HP · Rising Water OFF</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="btn-primary" id="btnPlayNow">▶ PLAY NOW</button>
+        <button type="button" class="btn-sec" id="btnSetupBug">🐞 Report Bug</button>
+        <a class="btn-sec" href="../../" id="setupBackLink">← Hub</a>
+      </div>
+
+      <div class="controls-hint">
+        <strong>Controls:</strong> <code>A/D</code> or <code>←/→</code> Walk · <code>W/S</code> or <code>↑/↓</code> Aim · <code>Enter</code> Jump · <code>Backspace</code> Backflip · Hold <code>Space</code> Charge &amp; Fire · <code>1-5</code> Fuse · <code>Tab</code> / Right-Click Arsenal · Drag/Wheel Pan &amp; Zoom.
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory Debrief Overlay -->
+  <div class="overlay hidden" id="victoryOverlay" role="dialog" aria-modal="true" aria-labelledby="victoryTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="brand-title" id="victoryTitle">🏆 VICTORY!</h2>
+          <p class="brand-sub" id="victorySub">Team summary</p>
+        </div>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="stat-val" id="statTurns">0</div><div class="stat-lbl">Turns</div></div>
+        <div class="stat-box"><div class="stat-val" id="statDamage">0</div><div class="stat-lbl">Total Damage</div></div>
+        <div class="stat-box"><div class="stat-val" id="statCraters">0</div><div class="stat-lbl">Craters Carved</div></div>
+      </div>
+      <div class="action-row">
+        <button type="button" class="btn-primary" id="btnRematch">🔁 Rematch</button>
+        <button type="button" class="btn-sec" id="btnShare">📋 Share Card</button>
+        <button type="button" class="btn-sec" id="btnNewSetup">⚙️ Setup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report Bug Modal -->
+  <div class="overlay hidden" id="bugOverlay" role="dialog" aria-modal="true" aria-labelledby="bugTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 class="brand-title" id="bugTitle" style="font-size:22px">🐞 Report Bug / Suggest Fix</h2>
+        <button type="button" class="hud-btn" id="btnCloseBug" aria-label="Close">✕</button>
+      </div>
+      <form id="bugForm">
+        <label class="setup-label" for="bugType">Type</label>
+        <select class="bug-field" id="bugType">
+          <option value="bug">Bug report</option>
+          <option value="fix">Suggest a fix / idea</option>
+        </select>
+        <label class="setup-label" for="bugText">What happened?</label>
+        <textarea class="bug-field" id="bugText" maxlength="1000" placeholder="Describe the bug or idea..."></textarea>
+        <div class="action-row">
+          <button type="submit" class="btn-primary">Send Report</button>
+          <button type="button" class="btn-sec" id="btnCancelBug">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Copied!</div>
+</div>
+
+<script src="./feedback-client.js"></script>
+<script type="module" src="./game.js"></script>
+<script>/* Kids study site: send the back link to the kid's own practice page when known. */(function(){try{var a=document.getElementById("kidsBackLink");var b=document.getElementById("setupBackLink");var k=null;try{k=sessionStorage.getItem("kidsGameBack");}catch(e){}var r=document.referrer||"";var m=r.match(/\/(owen|eli|kathryn)\/(index\.html)?([?#].*)?$/);if(m&&new URL(r).origin===location.origin){k=m[1];try{sessionStorage.setItem("kidsGameBack",k);}catch(e){}}if(k==="owen"||k==="eli"||k==="kathryn"){if(a)a.setAttribute("href","../../"+k+"/");if(b)b.setAttribute("href","../../"+k+"/");}}catch(e){}})();</script>
+</body>
+</html>

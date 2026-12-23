@@ -456,6 +456,12 @@
         "title": "Voxel Drive Chaos",
         "note": "Try Dad's new game and tell him what you think!",
         "localPath": "games/voxel-drive/index.html"
+      },
+      {
+        "slug": "wormageddon",
+        "title": "Wormageddon",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/wormageddon/index.html"
       }
     ]
   }
