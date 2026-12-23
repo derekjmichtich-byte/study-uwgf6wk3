@@ -1,0 +1,1864 @@
+// Park Havoc 3D — Over-the-Shoulder Third-Person Destructible Park Arena Shooter
+import * as THREE from "./vendor/three.module.min.js";
+import { SoundEngine } from "./audio.js";
+import { ParkArena3D, ARENA_HALF, PLAY_LIMIT } from "./3d-arena.js";
+import { FIGHTERS, FIGHTER_ORDER, createFighterMesh } from "./3d-fighters.js";
+import { Vfx3D } from "./3d-vfx.js";
+import { ParkNet3DClient } from "./3d-net.js";
+
+const $ = (id) => document.getElementById(id);
+
+const canvas = $("gameCanvas");
+const radarCanvas = $("radarCanvas");
+const radarCtx = radarCanvas.getContext("2d");
+
+const audio = new SoundEngine();
+
+// ---- Kids' Study Site Back Link & Ad-Free Badge ----
+function initHubConventions() {
+  const path = location.pathname;
+  if (path.includes("/study-uwgf6wk3/")) {
+    const kid = sessionStorage.getItem("kidsHub") || "eli";
+    const backUrl = `../../${kid}/`;
+    const kLink = $("kidsBackLink");
+    const sLink = $("setupBackLink");
+    if (kLink) { kLink.href = backUrl; kLink.innerHTML = '← <span class="hide-sm">Study</span>'; }
+    if (sLink) { sLink.href = backUrl; sLink.textContent = "← Study"; }
+  }
+  try {
+    const until = Number(localStorage.getItem("boringHub_adFreeUntil") || "0");
+    if (until > Date.now()) $("adFreeBadge")?.classList.remove("hidden");
+  } catch {}
+}
+initHubConventions();
+
+// ---- Three.js Scene, Camera & Lighting ----
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#8fd3ff");
+scene.fog = new THREE.FogExp2("#b9e2ff", 0.0042);
+
+const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 420);
+
+const hemiLight = new THREE.HemisphereLight("#d9f2ff", "#3e6b3f", 0.92);
+scene.add(hemiLight);
+
+const sunLight = new THREE.DirectionalLight("#fff6df", 1.35);
+sunLight.position.set(48, 72, 36);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.camera.near = 10;
+sunLight.shadow.camera.far = 210;
+const dCam = 72;
+sunLight.shadow.camera.left = -dCam;
+sunLight.shadow.camera.right = dCam;
+sunLight.shadow.camera.top = dCam;
+sunLight.shadow.camera.bottom = -dCam;
+sunLight.shadow.bias = -0.0005;
+scene.add(sunLight);
+
+// ---- Game State ----
+let arena = new ParkArena3D(scene);
+let vfx = new Vfx3D(scene);
+
+const state = {
+  running: false,
+  mode: "ai_duel", // ai_duel | ai_ffa | online
+  difficulty: "normal",
+  selectedFighter: "deadeye",
+  playerName: "Player",
+  selfId: "local_self",
+  roomCode: "",
+  isOnline: false,
+  roundEndsAt: Date.now() + 5 * 60 * 1000,
+  killLimit: 10,
+  scoped: false,
+  shake: 0,
+  time: 0,
+  actors: new Map(),
+  projectiles: [],
+  pendingEvents: [],
+  lastNetSend: 0,
+  pointerLocked: false,
+};
+
+const keys = new Set();
+const joy = { active: false, id: null, dx: 0, dy: 0, cx: 0, cy: 0 };
+const dragLook = { active: false, id: null, x: 0, y: 0 };
+
+// ---- Helpers ----
+function showBanner(msg, ms = 2200) {
+  const el = $("bannerToast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(showBanner._t);
+  showBanner._t = setTimeout(() => el.classList.remove("show"), ms);
+}
+
+function showToast(msg) {
+  const el = $("toast");
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => el.classList.remove("show"), 2000);
+}
+
+function addKillFeed(text, borderColor = "#ff9f1c") {
+  const feed = $("killFeed");
+  if (!feed) return;
+  const item = document.createElement("div");
+  item.className = "kf-item";
+  item.style.borderLeftColor = borderColor;
+  item.textContent = text;
+  feed.prepend(item);
+  while (feed.children.length > 5) feed.lastChild.remove();
+  setTimeout(() => item.remove(), 6500);
+}
+
+function flashScreen(color = "#ffffff", opacity = 0.75) {
+  const el = $("screenFlash");
+  if (!el) return;
+  el.style.background = color;
+  el.style.opacity = String(opacity);
+  setTimeout(() => { el.style.opacity = "0"; }, 120);
+}
+
+function flashCrosshairHit() {
+  const ch = $("crosshair");
+  if (!ch) return;
+  ch.classList.add("hit");
+  clearTimeout(flashCrosshairHit._t);
+  flashCrosshairHit._t = setTimeout(() => ch.classList.remove("hit"), 130);
+}
+
+function getForwardVector(yaw, pitch) {
+  const cp = Math.cos(pitch);
+  return new THREE.Vector3(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp).normalize();
+}
+
+function pickLocalSpawn(idx) {
+  const spots = [
+    [-28, 30], [28, -28], [-32, -26], [30, 28],
+    [0, 38], [0, -38], [-40, 0], [40, 0],
+  ];
+  const [x, z] = spots[idx % spots.length];
+  return { x, y: arena.getGroundY(x, z) + 0.2, z, yaw: Math.atan2(-x, -z) };
+}
+
+// ---- Actor Creation ----
+function createActor({ id, name, fighterId, color, isSelf = false, isBot = false, isRemote = false, x = 0, y = 0, z = 0, yaw = 0 }) {
+  const def = FIGHTERS[fighterId] || FIGHTERS.deadeye;
+  const meshCtrl = createFighterMesh(fighterId, color || def.color, name, isSelf);
+  meshCtrl.root.position.set(x, y, z);
+  meshCtrl.root.rotation.y = yaw;
+  scene.add(meshCtrl.root);
+
+  const actor = {
+    id,
+    name: name || def.name,
+    fighterId,
+    color: color || def.color,
+    isSelf,
+    isBot,
+    isRemote,
+    x,
+    y,
+    z,
+    tx: x,
+    ty: y,
+    tz: z,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    yaw,
+    pitch: 0,
+    tyaw: yaw,
+    tpitch: 0,
+    hp: def.maxHp,
+    maxHp: def.maxHp,
+    isMech: false,
+    alive: true,
+    ult: 0,
+    kills: 0,
+    deaths: 0,
+    cooldowns: [0, 0, 0, 0],
+    recoil: 0,
+    isGrounded: true,
+    respawnTimer: 0,
+    spawnProtectUntil: Date.now() + 2000,
+    botTimer: 0.4 + Math.random() * 0.6,
+    botStrafeDir: Math.random() < 0.5 ? -1 : 1,
+    stompActive: false,
+    meshCtrl,
+  };
+  state.actors.set(id, actor);
+  return actor;
+}
+
+function removeActor(id) {
+  const a = state.actors.get(id);
+  if (!a) return;
+  scene.remove(a.meshCtrl.root);
+  state.actors.delete(id);
+}
+
+function clearWorld() {
+  for (const id of Array.from(state.actors.keys())) removeActor(id);
+  for (const pr of state.projectiles) scene.remove(pr.mesh);
+  state.projectiles = [];
+  state.pendingEvents = [];
+  arena.dispose();
+  vfx.dispose();
+  arena = new ParkArena3D(scene);
+  vfx = new Vfx3D(scene);
+}
+
+// ---- Networking (16P Online 3D FFA) ----
+const net = new ParkNet3DClient({
+  onOpen() {
+    showBanner("🌐 Connected to 3D Park Server!");
+  },
+  onClose(_ev, wasConnected) {
+    if (state.isOnline && wasConnected) {
+      showBanner("⚠️ Disconnected from 3D server");
+    }
+  },
+  onMessage(msg) {
+    if (!state.isOnline) return;
+    if (msg.type === "welcome") {
+      state.selfId = msg.selfId;
+      state.roomCode = msg.room.code;
+      state.roundEndsAt = msg.room.roundEndsAt || Date.now() + 300000;
+      state.killLimit = msg.room.killLimit || 15;
+
+      // Replay existing 3D craters & destroyed props for late joiners
+      if (Array.isArray(msg.craters)) {
+        for (const c of msg.craters) {
+          arena.carveCrater(c.x, c.z ?? 0, c.r || 4.5, c.depth || 1.8, true);
+        }
+      }
+      if (Array.isArray(msg.destroyedProps)) {
+        for (const pid of msg.destroyedProps) arena.destroyPropById(pid, null, null);
+      }
+
+      for (const p of msg.players || []) {
+        const isSelf = p.id === state.selfId;
+        const a = createActor({
+          id: p.id,
+          name: p.name,
+          fighterId: p.fighterId,
+          color: p.color,
+          isSelf,
+          isRemote: !isSelf,
+          x: p.x || 0,
+          y: p.y ?? arena.getGroundY(p.x || 0, p.z || 0),
+          z: p.z || 0,
+          yaw: p.yaw || 0,
+        });
+        a.hp = p.hp;
+        a.maxHp = p.maxHp;
+        a.alive = p.alive;
+        a.kills = p.kills || 0;
+        a.deaths = p.deaths || 0;
+        a.isMech = Boolean(p.isMech);
+        a.meshCtrl.setMechMode(a.isMech);
+        a.meshCtrl.updateHud(a.hp, a.maxHp, a.name, a.isMech);
+      }
+      refreshMoveBar();
+      addKillFeed(`🌐 Joined 3D Room ${state.roomCode} (${state.actors.size}/16)`, "#38bdf8");
+      return;
+    }
+
+    if (msg.type === "player_join") {
+      const p = msg.player;
+      if (!p || state.actors.has(p.id)) return;
+      createActor({
+        id: p.id,
+        name: p.name,
+        fighterId: p.fighterId,
+        color: p.color,
+        isRemote: true,
+        x: p.x || 0,
+        y: p.y || 0,
+        z: p.z || 0,
+        yaw: p.yaw || 0,
+      });
+      addKillFeed(`➕ ${p.name} joined the 3D park`, "#38d97c");
+      return;
+    }
+
+    if (msg.type === "player_leave") {
+      const a = state.actors.get(msg.id);
+      if (a) addKillFeed(`➖ ${a.name} left`, "#94a3b8");
+      removeActor(msg.id);
+      return;
+    }
+
+    if (msg.type === "player_state") {
+      const a = state.actors.get(msg.id);
+      if (!a || a.isSelf) return;
+      a.tx = msg.x;
+      a.ty = msg.y;
+      a.tz = msg.z ?? a.tz;
+      a.tyaw = msg.yaw ?? a.tyaw;
+      a.tpitch = msg.pitch ?? a.tpitch;
+      a.hp = msg.hp;
+      a.alive = msg.alive;
+      a.meshCtrl.root.visible = a.alive;
+      if (Boolean(msg.isMech) !== a.isMech) {
+        a.isMech = Boolean(msg.isMech);
+        a.meshCtrl.setMechMode(a.isMech);
+        vfx.spawnMechTransformRing(a.x, a.y, a.z);
+        addKillFeed(`🤖 ${a.name} ${a.isMech ? "transformed into Giant Mech!" : "exited Mech"}`, "#22d3ee");
+      }
+      a.meshCtrl.updateHud(a.hp, a.maxHp, a.name, a.isMech);
+      return;
+    }
+
+    if (msg.type === "crater") {
+      arena.carveCrater(msg.x, msg.z ?? 0, msg.r || 4.5, msg.depth || 1.8, true);
+      return;
+    }
+
+    if (msg.type === "prop_destroy") {
+      arena.destroyPropById(msg.propId, vfx, audio);
+      return;
+    }
+
+    if (msg.type === "action") {
+      const a = state.actors.get(msg.fromId);
+      if (!a) return;
+      executeMoveVisualAndProj(a, msg.moveId, {
+        origin: new THREE.Vector3(msg.x, msg.y, msg.z || 0),
+        dir: new THREE.Vector3(msg.dx || 0, msg.dy || 0, msg.dz || -1).normalize(),
+        target: new THREE.Vector3(msg.targetX || msg.x, msg.targetY || 0, msg.targetZ || 0),
+        remoteVisualOnly: true,
+      });
+      return;
+    }
+
+    if (msg.type === "damage") {
+      const target = state.actors.get(msg.targetId);
+      if (!target) return;
+      target.hp = msg.hp;
+      target.meshCtrl.updateHud(target.hp, target.maxHp, target.name, target.isMech);
+      if (target.isSelf) {
+        target.vx += (msg.kbX || 0) * 0.6;
+        target.vy = Math.max(target.vy, msg.kbY || 5);
+        target.vz += (msg.kbZ || 0) * 0.6;
+        flashScreen("#ff4d6d", 0.35);
+        state.shake = Math.max(state.shake, 0.45);
+        audio.playHit(msg.dmg >= 25);
+      }
+      return;
+    }
+
+    if (msg.type === "ko") {
+      const victim = state.actors.get(msg.victimId);
+      const killer = state.actors.get(msg.killerId);
+      if (victim) {
+        victim.alive = false;
+        victim.hp = 0;
+        victim.deaths += 1;
+        victim.meshCtrl.root.visible = false;
+        vfx.spawnExplosion(victim.x, victim.y + 1, victim.z, 4.5, "#ff4d6d");
+        if (victim.isSelf) {
+          victim.respawnTimer = 3.0;
+          showBanner(`💥 KO'd by ${msg.killerName}! Respawning in 3s...`, 2800);
+        }
+      }
+      if (killer) killer.kills += 1;
+      audio.playKO();
+      addKillFeed(`💀 ${msg.killerName} KO'd ${msg.victimName} (${msg.moveName})`, "#ff4d6d");
+      return;
+    }
+
+    if (msg.type === "player_respawn") {
+      const p = msg.player;
+      const a = state.actors.get(p.id);
+      if (!a) return;
+      a.x = a.tx = p.x;
+      a.y = a.ty = arena.getGroundY(p.x, p.z) + 0.2;
+      a.z = a.tz = p.z;
+      a.hp = p.hp;
+      a.maxHp = p.maxHp;
+      a.alive = true;
+      a.isMech = false;
+      a.meshCtrl.setMechMode(false);
+      a.meshCtrl.root.visible = true;
+      a.meshCtrl.updateHud(a.hp, a.maxHp, a.name, false);
+      a.spawnProtectUntil = Date.now() + 2500;
+      return;
+    }
+
+    if (msg.type === "round_end") {
+      const winName = msg.winner ? msg.winner.name : "Park Champion";
+      showBanner(`🏆 ${winName} wins the round! Fresh park loading...`, 4200);
+      return;
+    }
+
+    if (msg.type === "round_reset") {
+      arena.dispose();
+      arena = new ParkArena3D(scene);
+      state.roundEndsAt = msg.room.roundEndsAt || Date.now() + 300000;
+      for (const p of msg.players || []) {
+        const a = state.actors.get(p.id);
+        if (!a) continue;
+        a.x = a.tx = p.x;
+        a.y = a.ty = 0.2;
+        a.z = a.tz = p.z;
+        a.hp = p.hp;
+        a.kills = 0;
+        a.deaths = 0;
+        a.alive = true;
+        a.isMech = false;
+        a.meshCtrl.setMechMode(false);
+        a.meshCtrl.root.visible = true;
+      }
+      showBanner("🌳 Fresh 3D Park Reset! Fight!", 2500);
+    }
+  },
+});
+
+// ---- Damage, Explosion & Cratering ----
+function applyDamage(attacker, target, dmg, kbVec, moveName) {
+  if (!target || !target.alive || target.id === attacker.id) return;
+  if (Date.now() < target.spawnProtectUntil) return;
+
+  if (state.isOnline) {
+    if (attacker.isSelf) {
+      net.send({
+        type: "hit",
+        targetId: target.id,
+        dmg: Math.round(dmg),
+        kbX: kbVec.x,
+        kbY: kbVec.y,
+        kbZ: kbVec.z,
+        moveName,
+      });
+      attacker.ult = Math.min(100, attacker.ult + dmg * 0.55);
+      flashCrosshairHit();
+      audio.playHit(dmg >= 25);
+    }
+    return;
+  }
+
+  let finalDmg = dmg;
+  if (target.fighterId === "titan" && target.isMech) finalDmg = Math.max(1, Math.round(dmg * 0.6));
+  target.hp = Math.max(0, target.hp - finalDmg);
+  target.vx += kbVec.x;
+  target.vy = Math.max(target.vy, kbVec.y);
+  target.vz += kbVec.z;
+  target.meshCtrl.updateHud(target.hp, target.maxHp, target.name, target.isMech);
+
+  attacker.ult = Math.min(100, attacker.ult + finalDmg * 0.55);
+  if (attacker.isSelf) {
+    flashCrosshairHit();
+    audio.playHit(finalDmg >= 25);
+  }
+  if (target.isSelf) {
+    flashScreen("#ff4d6d", 0.3);
+    state.shake = Math.max(state.shake, 0.35);
+  }
+
+  if (target.hp <= 0) {
+    target.alive = false;
+    target.deaths += 1;
+    target.meshCtrl.root.visible = false;
+    target.respawnTimer = 3.0;
+    attacker.kills += 1;
+    vfx.spawnExplosion(target.x, target.y + 1.2, target.z, 5.0, "#ff4d6d");
+    audio.playKO();
+    addKillFeed(`💀 ${attacker.name} KO'd ${target.name} (${moveName})`, "#ff4d6d");
+
+    if (target.isSelf) {
+      showBanner(`💥 KO'd by ${attacker.name}! Respawning in 3s...`, 2800);
+    }
+    if (!state.isOnline && attacker.kills >= state.killLimit) {
+      finishLocalMatch(attacker);
+    }
+  }
+}
+
+function triggerBlast(attacker, x, y, z, radius, craterDepth, dmg, color, moveName, remoteVisualOnly = false) {
+  vfx.spawnExplosion(x, y, z, radius, color);
+  const scale = Math.min(2.2, radius / 5.5);
+  audio.playExplosion(scale);
+
+  const self = state.actors.get(state.selfId);
+  if (self) {
+    const dSelf = Math.hypot(self.x - x, self.z - z);
+    if (dSelf < 45) {
+      state.shake = Math.max(state.shake, Math.max(0.15, (1 - dSelf / 45) * scale * 0.85));
+    }
+  }
+
+  if (remoteVisualOnly) return;
+
+  // Real 3D Terrain Cratering
+  if (craterDepth > 0.2) {
+    arena.carveCrater(x, z, radius * 0.92, craterDepth, true);
+    if (state.isOnline && attacker.isSelf) {
+      net.send({ type: "crater", x, z, r: radius * 0.92, depth: craterDepth });
+    }
+  }
+
+  // Real 3D Park Prop Destruction
+  arena.damagePropsInRadius(x, z, radius * 1.1, dmg * 1.45, vfx, audio, (propId) => {
+    if (state.isOnline && attacker.isSelf) {
+      net.send({ type: "prop_destroy", propId });
+    }
+  });
+
+  // Damage Actors in blast radius
+  for (const target of state.actors.values()) {
+    if (!target.alive || target.id === attacker.id) continue;
+    const dx = target.x - x;
+    const dy = (target.y + 1.2) - y;
+    const dz = target.z - z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist <= radius + (target.isMech ? 1.8 : 0.9)) {
+      const falloff = Math.max(0.3, 1 - dist / (radius + 2.5));
+      const inv = 1 / Math.max(0.5, dist);
+      applyDamage(
+        attacker,
+        target,
+        Math.round(dmg * falloff),
+        new THREE.Vector3(dx * inv * 14 * falloff, 8 + 7 * falloff, dz * inv * 14 * falloff),
+        moveName
+      );
+    }
+  }
+}
+
+// ---- Hitscan Ray & Projectile Spawning ----
+function castRayAttack(attacker, origin, dir, maxRange, dmg, color, radius, moveName, isRail = false, remoteVisualOnly = false) {
+  let bestDist = maxRange;
+  let hitActor = null;
+  let hitProp = null;
+
+  // Check actors
+  if (!remoteVisualOnly) {
+    for (const target of state.actors.values()) {
+      if (!target.alive || target.id === attacker.id) continue;
+      const center = new THREE.Vector3(target.x, target.y + (target.isMech ? 2.4 : 1.35), target.z);
+      const toC = new THREE.Vector3().subVectors(center, origin);
+      const proj = toC.dot(dir);
+      if (proj < 0 || proj > bestDist) continue;
+      const closest = new THREE.Vector3().copy(origin).addScaledVector(dir, proj);
+      const perp = closest.distanceTo(center);
+      const hitRad = target.isMech ? 2.15 : 1.15;
+      if (perp <= hitRad) {
+        bestDist = proj;
+        hitActor = target;
+        hitProp = null;
+      }
+    }
+
+    // Check props
+    for (const p of arena.props) {
+      if (p.destroyed) continue;
+      const center = new THREE.Vector3(p.x, arena.getGroundY(p.x, p.z) + p.height * 0.45, p.z);
+      const toC = new THREE.Vector3().subVectors(center, origin);
+      const proj = toC.dot(dir);
+      if (proj < 0 || proj > bestDist) continue;
+      const closest = new THREE.Vector3().copy(origin).addScaledVector(dir, proj);
+      if (Math.hypot(closest.x - p.x, closest.z - p.z) <= p.radius * 0.85 && closest.y <= center.y + p.height * 0.55) {
+        bestDist = proj;
+        hitProp = p;
+        hitActor = null;
+      }
+    }
+  }
+
+  // Step ground intersection
+  for (let t = 2; t < bestDist; t += 2.0) {
+    const px = origin.x + dir.x * t;
+    const py = origin.y + dir.y * t;
+    const pz = origin.z + dir.z * t;
+    if (Math.abs(px) > ARENA_HALF || Math.abs(pz) > ARENA_HALF || py <= arena.getGroundY(px, pz)) {
+      bestDist = t;
+      break;
+    }
+  }
+
+  const end = new THREE.Vector3().copy(origin).addScaledVector(dir, bestDist);
+
+  if (isRail) {
+    vfx.spawnOrbitalRailshot(origin, end);
+    if (!remoteVisualOnly) {
+      triggerBlast(attacker, end.x, end.y, end.z, 8.5, 3.0, dmg, "#22d3ee", moveName, false);
+    }
+  } else {
+    vfx.spawnBeam(origin, end, color, radius, 0.18);
+    if (!remoteVisualOnly) {
+      if (hitActor) {
+        applyDamage(attacker, hitActor, dmg, new THREE.Vector3(dir.x * 7, 4.5, dir.z * 7), moveName);
+        vfx.spawnExplosion(end.x, end.y, end.z, 1.4, color);
+      } else if (hitProp) {
+        arena.damageProp(hitProp, dmg * 1.4, vfx, audio, (propId) => {
+          if (state.isOnline && attacker.isSelf) net.send({ type: "prop_destroy", propId });
+        });
+        vfx.spawnExplosion(end.x, end.y, end.z, 1.3, "#ffd166");
+      }
+    }
+  }
+}
+
+function spawnProjectile({ attacker, x, y, z, vx, vy, vz, gravity = 0, radius = 0.35, color = "#ff9f1c", blastRadius = 5.5, craterDepth = 1.8, dmg = 34, moveName = "Rocket", bounces = 0, life = 4.0, isNuke = false, remoteVisualOnly = false }) {
+  const geo = isNuke
+    ? new THREE.CylinderGeometry(0.6, 0.85, 3.4, 8)
+    : new THREE.SphereGeometry(radius, 8, 6);
+  const mat = new THREE.MeshStandardMaterial({
+    color,
+    emissive: color,
+    emissiveIntensity: isNuke ? 1.1 : 0.75,
+    roughness: 0.25,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.position.set(x, y, z);
+  scene.add(mesh);
+
+  state.projectiles.push({
+    attacker,
+    mesh,
+    x, y, z,
+    vx, vy, vz,
+    gravity,
+    radius,
+    color,
+    blastRadius,
+    craterDepth,
+    dmg,
+    moveName,
+    bounces,
+    life,
+    isNuke,
+    remoteVisualOnly,
+  });
+}
+
+function findAimTargetPoint(origin, dir, maxDist = 70) {
+  for (let t = 4; t <= maxDist; t += 1.8) {
+    const px = origin.x + dir.x * t;
+    const py = origin.y + dir.y * t;
+    const pz = origin.z + dir.z * t;
+    if (Math.abs(px) >= PLAY_LIMIT || Math.abs(pz) >= PLAY_LIMIT) {
+      return new THREE.Vector3(
+        Math.max(-PLAY_LIMIT + 4, Math.min(PLAY_LIMIT - 4, px)),
+        arena.getGroundY(px, pz),
+        Math.max(-PLAY_LIMIT + 4, Math.min(PLAY_LIMIT - 4, pz))
+      );
+    }
+    const gy = arena.getGroundY(px, pz);
+    if (py <= gy) return new THREE.Vector3(px, gy, pz);
+  }
+  const ex = Math.max(-PLAY_LIMIT + 4, Math.min(PLAY_LIMIT - 4, origin.x + dir.x * 36));
+  const ez = Math.max(-PLAY_LIMIT + 4, Math.min(PLAY_LIMIT - 4, origin.z + dir.z * 36));
+  return new THREE.Vector3(ex, arena.getGroundY(ex, ez), ez);
+}
+
+// ---- Execute Moves (Local, Bot & Remote Visual) ----
+function executeMoveVisualAndProj(actor, moveId, opts = {}) {
+  const remoteVisualOnly = Boolean(opts.remoteVisualOnly);
+  const muzzle = opts.origin || actor.meshCtrl.getMuzzleWorldPos(new THREE.Vector3());
+  const dir = opts.dir || getForwardVector(actor.yaw, actor.pitch);
+  const targetPt = opts.target || findAimTargetPoint(muzzle, dir, 65);
+  actor.recoil = 1.0;
+
+  switch (moveId) {
+    case "sniper":
+      audio.playSniper();
+      castRayAttack(actor, muzzle, dir, 120, 34, "#ff4d6d", 0.08, "Sniper", false, remoteVisualOnly);
+      break;
+    case "shotgun":
+    case "buckshot": {
+      audio.playShotgun();
+      const pellets = moveId === "buckshot" ? 6 : 5;
+      const dmgEach = moveId === "buckshot" ? 7 : 6;
+      for (let i = 0; i < pellets; i++) {
+        const d = dir.clone();
+        d.x += (Math.random() - 0.5) * 0.14;
+        d.y += (Math.random() - 0.5) * 0.1;
+        d.z += (Math.random() - 0.5) * 0.14;
+        d.normalize();
+        castRayAttack(actor, muzzle, d, 32, dmgEach, "#ffd166", 0.05, moveId === "buckshot" ? "Buckshot" : "Shotgun", false, remoteVisualOnly);
+      }
+      break;
+    }
+    case "grenade":
+      audio.playGrenadeThrow();
+      spawnProjectile({
+        attacker: actor,
+        x: muzzle.x, y: muzzle.y, z: muzzle.z,
+        vx: dir.x * 26, vy: dir.y * 20 + 9.5, vz: dir.z * 26,
+        gravity: 26, radius: 0.34, color: "#38d97c",
+        blastRadius: 7.2, craterDepth: 2.2, dmg: 34, moveName: "Frag Grenade",
+        bounces: 2, life: 2.2, remoteVisualOnly,
+      });
+      break;
+    case "railshot":
+      audio.playRailshot();
+      castRayAttack(actor, muzzle, dir, 140, 56, "#22d3ee", 0.3, "Orbital Railshot", true, remoteVisualOnly);
+      addKillFeed(`⚡ ${actor.name} fired Orbital Railshot!`, "#22d3ee");
+      break;
+    case "plasma":
+      audio.playPlasma();
+      spawnProjectile({
+        attacker: actor,
+        x: muzzle.x, y: muzzle.y, z: muzzle.z,
+        vx: dir.x * 54, vy: dir.y * 54, vz: dir.z * 54,
+        gravity: 0, radius: 0.25, color: "#38bdf8",
+        blastRadius: 2.6, craterDepth: 0.45, dmg: 14, moveName: "Dual Plasma",
+        life: 1.8, remoteVisualOnly,
+      });
+      break;
+    case "bazooka":
+      audio.playBazooka();
+      spawnProjectile({
+        attacker: actor,
+        x: muzzle.x, y: muzzle.y, z: muzzle.z,
+        vx: dir.x * 34, vy: dir.y * 34 + 1.2, vz: dir.z * 34,
+        gravity: 4.5, radius: 0.42, color: "#ff7b00",
+        blastRadius: 8.0, craterDepth: 2.6, dmg: 38, moveName: "Bazooka",
+        life: 3.5, remoteVisualOnly,
+      });
+      break;
+    case "gunstorm":
+      audio.playMissileLaunch();
+      addKillFeed(`🌋 ${actor.name} unleashed Hyper Gunstorm!`, "#ff9f1c");
+      for (let i = 0; i < 6; i++) {
+        state.pendingEvents.push({
+          delay: i * 0.11,
+          fn: () => {
+            const d = dir.clone();
+            d.x += (Math.random() - 0.5) * 0.2;
+            d.y += (Math.random() - 0.5) * 0.12;
+            d.z += (Math.random() - 0.5) * 0.2;
+            d.normalize();
+            spawnProjectile({
+              attacker: actor,
+              x: actor.x, y: actor.y + 1.8, z: actor.z,
+              vx: d.x * 38, vy: d.y * 38 + 2, vz: d.z * 38,
+              gravity: 6, radius: 0.36, color: "#ff4d6d",
+              blastRadius: 6.0, craterDepth: 1.7, dmg: 22, moveName: "Hyper Gunstorm",
+              life: 3.0, remoteVisualOnly,
+            });
+          },
+        });
+      }
+      break;
+    case "rifle":
+      audio.playRifle();
+      castRayAttack(actor, muzzle, dir, 85, 16, "#ffd166", 0.06, "Tactical Burst", false, remoteVisualOnly);
+      break;
+    case "airstrike": {
+      audio.playAirStrike();
+      const yaw = actor.yaw;
+      vfx.spawnTargetMarker(targetPt.x, targetPt.y, targetPt.z, 10, "#ff4d6d", 2.0);
+      vfx.spawnFighterJet(targetPt.x, targetPt.z, yaw);
+      addKillFeed(`✈️ [Jet incoming!] ${actor.name} called Air Strike!`, "#ff4d6d");
+      const dirX = Math.sin(yaw);
+      const dirZ = Math.cos(yaw);
+      for (let i = -2; i <= 2; i++) {
+        const bx = Math.max(-PLAY_LIMIT + 3, Math.min(PLAY_LIMIT - 3, targetPt.x + dirX * i * 5.2));
+        const bz = Math.max(-PLAY_LIMIT + 3, Math.min(PLAY_LIMIT - 3, targetPt.z + dirZ * i * 5.2));
+        state.pendingEvents.push({
+          delay: 0.55 + (i + 2) * 0.14,
+          fn: () => {
+            spawnProjectile({
+              attacker: actor,
+              x: bx, y: 31, z: bz,
+              vx: dirX * 4, vy: -28, vz: dirZ * 4,
+              gravity: 14, radius: 0.48, color: "#ff4d6d",
+              blastRadius: 7.8, craterDepth: 2.5, dmg: 32, moveName: "Air Strike",
+              life: 3.0, remoteVisualOnly,
+            });
+          },
+        });
+      }
+      break;
+    }
+    case "missiles":
+      audio.playMissileLaunch();
+      for (let i = -1; i <= 1; i++) {
+        state.pendingEvents.push({
+          delay: (i + 1) * 0.13,
+          fn: () => {
+            const d = dir.clone();
+            d.x += i * 0.11;
+            d.z += i * 0.08;
+            d.normalize();
+            spawnProjectile({
+              attacker: actor,
+              x: actor.x, y: actor.y + 2.2, z: actor.z,
+              vx: d.x * 32, vy: d.y * 22 + 9, vz: d.z * 32,
+              gravity: 13, radius: 0.38, color: "#fb923c",
+              blastRadius: 6.5, craterDepth: 2.0, dmg: 26, moveName: "Missile Launch",
+              life: 3.8, remoteVisualOnly,
+            });
+          },
+        });
+      }
+      break;
+    case "nuke":
+      audio.playNukeSiren();
+      vfx.spawnTargetMarker(targetPt.x, targetPt.y, targetPt.z, 17, "#ffd166", 2.3);
+      addKillFeed(`☢️ [TACTICAL NUKE INBOUND!] ${actor.name} launched a Nuke!`, "#ffd166");
+      showBanner("☢️ TACTICAL NUKE INBOUND!", 2200);
+      state.pendingEvents.push({
+        delay: 0.45,
+        fn: () => {
+          spawnProjectile({
+            attacker: actor,
+            x: targetPt.x, y: 58, z: targetPt.z,
+            vx: 0, vy: -34, vz: 0,
+            gravity: 10, radius: 1.0, color: "#ffd166",
+            blastRadius: 19.5, craterDepth: 5.2, dmg: 76, moveName: "Tactical Nuke",
+            life: 4.0, isNuke: true, remoteVisualOnly,
+          });
+        },
+      });
+      break;
+    case "autocannon":
+      audio.playMechCannon();
+      castRayAttack(actor, muzzle, dir, 95, actor.isMech ? 21 : 15, "#22d3ee", actor.isMech ? 0.14 : 0.07, "Autocannon", false, remoteVisualOnly);
+      break;
+    case "micromissiles":
+      audio.playMissileLaunch();
+      for (let i = 0; i < 4; i++) {
+        state.pendingEvents.push({
+          delay: i * 0.09,
+          fn: () => {
+            const d = dir.clone();
+            d.x += (Math.random() - 0.5) * 0.18;
+            d.y += 0.12;
+            d.z += (Math.random() - 0.5) * 0.18;
+            d.normalize();
+            spawnProjectile({
+              attacker: actor,
+              x: actor.x + (i % 2 === 0 ? -1.1 : 1.1),
+              y: actor.y + (actor.isMech ? 4.4 : 2.1),
+              z: actor.z,
+              vx: d.x * 35, vy: d.y * 28 + 4, vz: d.z * 35,
+              gravity: 11, radius: 0.3, color: "#c084fc",
+              blastRadius: 5.2, craterDepth: 1.5, dmg: 20, moveName: "Micro-Missiles",
+              life: 3.2, remoteVisualOnly,
+            });
+          },
+        });
+      }
+      break;
+    case "jetstomp":
+      audio.playJump(true);
+      actor.vy = 16.5;
+      actor.vx += dir.x * 16;
+      actor.vz += dir.z * 16;
+      actor.isGrounded = false;
+      actor.stompActive = true;
+      break;
+    case "overdrive":
+      audio.playMechSlam();
+      addKillFeed(`🌟 ${actor.name} activated TITAN OVERDRIVE!`, "#c084fc");
+      if (!actor.isMech && actor.fighterId === "titan") {
+        toggleMechFor(actor, true);
+      }
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        spawnProjectile({
+          attacker: actor,
+          x: actor.x, y: actor.y + 3.0, z: actor.z,
+          vx: Math.cos(ang) * 26, vy: 8, vz: Math.sin(ang) * 26,
+          gravity: 14, radius: 0.42, color: "#22d3ee",
+          blastRadius: 7.5, craterDepth: 2.3, dmg: 46, moveName: "Titan Overdrive",
+          life: 2.8, remoteVisualOnly,
+        });
+      }
+      break;
+  }
+}
+
+function triggerActorMove(actor, moveIdx) {
+  if (!actor || !actor.alive) return false;
+  const def = FIGHTERS[actor.fighterId];
+  const move = def.moves[moveIdx];
+  if (!move) return false;
+  if (move.ult) {
+    if (actor.ult < 100) return false;
+    actor.ult = 0;
+  } else {
+    if (actor.cooldowns[moveIdx] > 0) return false;
+    actor.cooldowns[moveIdx] = move.cd;
+  }
+
+  const muzzle = actor.meshCtrl.getMuzzleWorldPos(new THREE.Vector3());
+  const dir = getForwardVector(actor.yaw, actor.pitch);
+  const targetPt = findAimTargetPoint(muzzle, dir, 65);
+
+  executeMoveVisualAndProj(actor, move.id, { origin: muzzle, dir, target: targetPt, remoteVisualOnly: false });
+
+  if (state.isOnline && actor.isSelf) {
+    net.send({
+      type: "action",
+      moveId: move.id,
+      x: muzzle.x, y: muzzle.y, z: muzzle.z,
+      dx: dir.x, dy: dir.y, dz: dir.z,
+      targetX: targetPt.x, targetY: targetPt.y, targetZ: targetPt.z,
+      isMech: actor.isMech,
+    });
+  }
+  return true;
+}
+
+function toggleMechFor(actor, forceVal = null) {
+  if (!actor || !actor.alive || actor.fighterId !== "titan") return;
+  const next = forceVal === null ? !actor.isMech : Boolean(forceVal);
+  if (next === actor.isMech) return;
+  actor.isMech = next;
+  actor.meshCtrl.setMechMode(next);
+  actor.meshCtrl.updateHud(actor.hp, actor.maxHp, actor.name, next);
+  vfx.spawnMechTransformRing(actor.x, actor.y, actor.z);
+  audio.playMechTransform(next);
+  addKillFeed(`🤖 [${actor.name} ${next ? "transformed into Giant Mech Suit!" : "exited Mech Suit"}]`, "#22d3ee");
+  if (actor.isSelf) {
+    state.shake = Math.max(state.shake, 0.5);
+    refreshMoveBar();
+  }
+}
+
+// ---- Match Setup & Start ----
+function startOfflineMatch() {
+  net.disconnect();
+  state.isOnline = false;
+  state.roomCode = "";
+  clearWorld();
+
+  const selfDef = FIGHTERS[state.selectedFighter];
+  const sp0 = pickLocalSpawn(0);
+  state.selfId = "local_self";
+  createActor({
+    id: state.selfId,
+    name: state.playerName || "Player",
+    fighterId: state.selectedFighter,
+    color: selfDef.color,
+    isSelf: true,
+    ...sp0,
+  });
+
+  const botPool = FIGHTER_ORDER.filter((id) => id !== state.selectedFighter);
+  const botCount = state.mode === "ai_ffa" ? 3 : 1;
+  state.killLimit = state.mode === "ai_ffa" ? 8 : 5;
+  state.roundEndsAt = Date.now() + 5 * 60 * 1000;
+
+  for (let i = 0; i < botCount; i++) {
+    const fId = botPool[i % botPool.length];
+    const bDef = FIGHTERS[fId];
+    const sp = pickLocalSpawn(i + 1);
+    createActor({
+      id: `bot_${i}`,
+      name: `${bDef.name} Bot`,
+      fighterId: fId,
+      color: bDef.color,
+      isBot: true,
+      ...sp,
+    });
+  }
+
+  state.running = true;
+  $("setupOverlay").classList.add("hidden");
+  $("victoryOverlay").classList.add("hidden");
+  refreshMoveBar();
+  showBanner(`🌳 3D Park Battle Started! First to ${state.killLimit} KOs!`, 2400);
+}
+
+async function startOnlineMatch(kind, customCode = "") {
+  const name = ($("inpPlayerName").value || "Player").trim() || "Player";
+  state.playerName = name;
+  clearWorld();
+  state.isOnline = true;
+  state.running = true;
+  $("setupOverlay").classList.add("hidden");
+  $("victoryOverlay").classList.add("hidden");
+
+  try {
+    let code = customCode.trim().toUpperCase();
+    let isPublic = false;
+    if (kind === "quick") {
+      const res = await net.quickPlay("fountain");
+      if (!res.ok) throw new Error(res.error || "Quick Play failed");
+      code = res.code;
+      isPublic = true;
+    } else if (kind === "create") {
+      const res = await net.createPrivateRoom("fountain", 15);
+      if (!res.ok) throw new Error(res.error || "Create room failed");
+      code = res.code;
+      isPublic = false;
+    }
+    if (!code) throw new Error("Enter a valid room code");
+    state.roomCode = code;
+    net.connect({
+      code,
+      name,
+      fighterId: state.selectedFighter,
+      zone: "fountain",
+      isPublic,
+    });
+  } catch (err) {
+    state.isOnline = false;
+    showBanner(`⚠️ ${err.message}`, 3000);
+    $("setupOverlay").classList.remove("hidden");
+  }
+}
+
+function finishLocalMatch(winner) {
+  state.running = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+  const self = state.actors.get(state.selfId);
+  $("victoryTitle").textContent = winner.isSelf ? "🏆 3D PARK VICTORY!" : `💥 ${winner.name} WINS!`;
+  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v1.1.0`;
+  $("statKOs").textContent = String(self ? self.kills : 0);
+  $("statCraters").textContent = String(arena.craterCount);
+  $("statProps").textContent = `${arena.getDestroyedPropCount()}/${arena.props.length}`;
+  $("victoryOverlay").classList.remove("hidden");
+}
+
+// ---- Update Loop ----
+function updateLocalPlayer(self, dt) {
+  if (!self.alive) {
+    self.respawnTimer -= dt;
+    if (self.respawnTimer <= 0) {
+      if (state.isOnline) {
+        net.send({ type: "respawn_req", fighterId: self.fighterId });
+        self.respawnTimer = 2.0;
+      } else {
+        const sp = pickLocalSpawn(Math.floor(Math.random() * 8));
+        self.x = sp.x; self.y = sp.y; self.z = sp.z; self.yaw = sp.yaw;
+        self.vx = self.vy = self.vz = 0;
+        self.hp = self.maxHp;
+        self.alive = true;
+        self.meshCtrl.root.visible = true;
+        self.spawnProtectUntil = Date.now() + 2000;
+      }
+    }
+    return;
+  }
+
+  // Movement input (WASD / Arrows / Touch Joystick)
+  let mx = joy.active ? joy.dx : 0;
+  let mz = joy.active ? joy.dy : 0;
+  if (keys.has("KeyW") || keys.has("ArrowUp")) mz -= 1;
+  if (keys.has("KeyS") || keys.has("ArrowDown")) mz += 1;
+  if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= 1;
+  if (keys.has("KeyD") || keys.has("ArrowRight")) mx += 1;
+
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+
+  const def = FIGHTERS[self.fighterId];
+  const spd = self.isMech ? (def.mechSpeed || 11.2) : def.speed;
+  const sinY = Math.sin(self.yaw);
+  const cosY = Math.cos(self.yaw);
+
+  // Forward is (-sinY, -cosY), Right is (cosY, -sinY)
+  const wishVx = (mx * cosY + mz * sinY) * spd;
+  const wishVz = (-mx * sinY + mz * cosY) * spd;
+
+  const accel = self.isGrounded ? 14 : 4.5;
+  self.vx += (wishVx - self.vx) * Math.min(1, accel * dt);
+  self.vz += (wishVz - self.vz) * Math.min(1, accel * dt);
+
+  if ((keys.has("Space")) && self.isGrounded) {
+    self.vy = self.isMech ? (def.mechJumpVel || 13.2) : def.jumpVel;
+    self.isGrounded = false;
+    audio.playJump(self.isMech);
+  }
+
+  integrateActorPhysics(self, dt);
+}
+
+function updateBot(bot, dt) {
+  if (!bot.alive) {
+    bot.respawnTimer -= dt;
+    if (bot.respawnTimer <= 0) {
+      const sp = pickLocalSpawn(Math.floor(Math.random() * 8));
+      bot.x = sp.x; bot.y = sp.y; bot.z = sp.z;
+      bot.vx = bot.vy = bot.vz = 0;
+      bot.hp = bot.maxHp;
+      bot.alive = true;
+      bot.meshCtrl.root.visible = true;
+      bot.meshCtrl.updateHud(bot.hp, bot.maxHp, bot.name, bot.isMech);
+      bot.spawnProtectUntil = Date.now() + 2000;
+    }
+    return;
+  }
+
+  // Pick nearest alive target
+  let target = null;
+  let bestD = 9999;
+  for (const other of state.actors.values()) {
+    if (!other.alive || other.id === bot.id) continue;
+    const d = Math.hypot(other.x - bot.x, other.z - bot.z);
+    if (d < bestD) { bestD = d; target = other; }
+  }
+
+  if (target) {
+    const dx = target.x - bot.x;
+    const dz = target.z - bot.z;
+    const desiredYaw = Math.atan2(-dx, -dz);
+    let diff = desiredYaw - bot.yaw;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    bot.yaw += diff * Math.min(1, 5.5 * dt);
+
+    const dy = (target.y + 1.2) - (bot.y + 1.5);
+    bot.pitch = Math.max(-0.45, Math.min(0.45, Math.atan2(dy, Math.max(4, bestD))));
+
+    const def = FIGHTERS[bot.fighterId];
+    const spd = (bot.isMech ? 9.5 : def.speed * 0.78);
+    const idealDist = bot.fighterId === "deadeye" ? 28 : 17;
+    const fwd = bestD > idealDist + 4 ? 1 : (bestD < idealDist - 5 ? -0.7 : 0);
+    const strafe = bot.botStrafeDir * 0.75;
+
+    const sinY = Math.sin(bot.yaw);
+    const cosY = Math.cos(bot.yaw);
+    bot.vx += ((-sinY * fwd + cosY * strafe) * spd - bot.vx) * Math.min(1, 8 * dt);
+    bot.vz += ((-cosY * fwd - sinY * strafe) * spd - bot.vz) * Math.min(1, 8 * dt);
+
+    bot.botTimer -= dt;
+    if (bot.botTimer <= 0) {
+      const rate = state.difficulty === "pro" ? 0.55 : state.difficulty === "easy" ? 1.45 : 0.9;
+      bot.botTimer = rate + Math.random() * 0.55;
+      if (Math.random() < 0.25) bot.botStrafeDir *= -1;
+      if (Math.random() < 0.16 && bot.isGrounded) {
+        bot.vy = def.jumpVel;
+        bot.isGrounded = false;
+      }
+      if (bot.fighterId === "titan" && !bot.isMech && Math.random() < 0.35) {
+        toggleMechFor(bot, true);
+      } else if (bot.ult >= 100) {
+        triggerActorMove(bot, 3);
+      } else if (Math.random() < 0.38 && bot.cooldowns[2] <= 0) {
+        triggerActorMove(bot, 2);
+      } else if (Math.random() < 0.42 && bot.cooldowns[1] <= 0) {
+        triggerActorMove(bot, 1);
+      } else {
+        triggerActorMove(bot, 0);
+      }
+    }
+  }
+
+  integrateActorPhysics(bot, dt);
+}
+
+function integrateActorPhysics(a, dt) {
+  a.vy -= 28 * dt;
+  a.x += a.vx * dt;
+  a.y += a.vy * dt;
+  a.z += a.vz * dt;
+
+  const col = arena.resolvePropCollision(a.x, a.z, a.isMech ? 1.6 : 0.8);
+  a.x = col.x;
+  a.z = col.z;
+
+  const gy = arena.getGroundY(a.x, a.z);
+  if (a.y <= gy) {
+    a.y = gy;
+    if (a.stompActive) {
+      a.stompActive = false;
+      audio.playMechSlam();
+      triggerBlast(a, a.x, gy, a.z, 9.5, 2.6, 40, "#22d3ee", "Jet Stomp", false);
+    }
+    a.vy = 0;
+    a.isGrounded = true;
+  } else {
+    a.isGrounded = false;
+  }
+}
+
+function updateProjectiles(dt) {
+  for (let i = state.projectiles.length - 1; i >= 0; i--) {
+    const pr = state.projectiles[i];
+    pr.life -= dt;
+    pr.vy -= pr.gravity * dt;
+    pr.x += pr.vx * dt;
+    pr.y += pr.vy * dt;
+    pr.z += pr.vz * dt;
+    pr.mesh.position.set(pr.x, pr.y, pr.z);
+
+    let explode = pr.life <= 0 || Math.abs(pr.x) > ARENA_HALF || Math.abs(pr.z) > ARENA_HALF;
+
+    // Ground hit
+    const gy = arena.getGroundY(pr.x, pr.z);
+    if (!explode && pr.y <= gy + pr.radius) {
+      if (pr.bounces > 0) {
+        pr.y = gy + pr.radius;
+        pr.vy = Math.abs(pr.vy) * 0.55;
+        pr.vx *= 0.72;
+        pr.vz *= 0.72;
+        pr.bounces -= 1;
+        audio.playGrenadeBounce();
+      } else {
+        pr.y = gy;
+        explode = true;
+      }
+    }
+
+    // Actor direct hit
+    if (!explode && !pr.isNuke) {
+      for (const a of state.actors.values()) {
+        if (!a.alive || a.id === pr.attacker.id) continue;
+        const hitR = a.isMech ? 2.2 : 1.2;
+        const centerY = a.y + (a.isMech ? 2.4 : 1.3);
+        if (Math.hypot(a.x - pr.x, centerY - pr.y, a.z - pr.z) <= hitR + pr.radius) {
+          explode = true;
+          break;
+        }
+      }
+    }
+
+    // Prop direct hit
+    if (!explode && !pr.isNuke && pr.bounces === 0) {
+      for (const p of arena.props) {
+        if (p.destroyed) continue;
+        if (Math.hypot(p.x - pr.x, p.z - pr.z) <= p.radius * 0.8 + pr.radius && pr.y <= arena.getGroundY(p.x, p.z) + p.height) {
+          explode = true;
+          break;
+        }
+      }
+    }
+
+    if (explode) {
+      scene.remove(pr.mesh);
+      pr.mesh.geometry.dispose();
+      pr.mesh.material.dispose();
+      state.projectiles.splice(i, 1);
+
+      if (pr.isNuke) {
+        audio.playNukeDetonate();
+        vfx.spawnMushroomCloud(pr.x, gy, pr.z);
+        flashScreen("#fff7cc", 0.92);
+        state.shake = Math.max(state.shake, 1.4);
+        addKillFeed(`☢️ [Nuke detonated!] Huge 3D crater carved!`, "#ffd166");
+      }
+      triggerBlast(
+        pr.attacker,
+        pr.x,
+        Math.max(gy, pr.y),
+        pr.z,
+        pr.blastRadius,
+        pr.craterDepth,
+        pr.dmg,
+        pr.color,
+        pr.moveName,
+        pr.remoteVisualOnly
+      );
+    }
+  }
+}
+
+// ---- Over-the-Shoulder Third-Person Chase Camera ----
+const camPosSmooth = new THREE.Vector3(0, 6, 12);
+const camLookSmooth = new THREE.Vector3(0, 2, 0);
+
+function updateCamera(self, dt) {
+  if (!self) return;
+  const scoped = state.scoped && self.fighterId === "deadeye";
+  const targetFov = scoped ? 26 : 64;
+  camera.fov += (targetFov - camera.fov) * Math.min(1, 14 * dt);
+  camera.updateProjectionMatrix();
+  $("scopeOverlay").classList.toggle("hidden", !scoped);
+
+  const sinY = Math.sin(self.yaw);
+  const cosY = Math.cos(self.yaw);
+
+  const backDist = self.isMech ? 10.2 : (scoped ? 1.9 : 6.4);
+  const rightOff = self.isMech ? 2.3 : (scoped ? 0.55 : 1.45);
+  const heightOff = self.isMech ? 5.1 : (scoped ? 2.3 : 3.05);
+
+  const desiredX = self.x + sinY * backDist + cosY * rightOff;
+  const desiredZ = self.z + cosY * backDist - sinY * rightOff;
+  const pitchLift = -Math.sin(self.pitch) * backDist * 0.55;
+  const groundAtCam = arena.getGroundY(desiredX, desiredZ);
+  const desiredY = Math.max(groundAtCam + 1.1, self.y + heightOff + pitchLift);
+
+  const clampX = Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, desiredX));
+  const clampZ = Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, desiredZ));
+
+  camPosSmooth.lerp(new THREE.Vector3(clampX, desiredY, clampZ), Math.min(1, 16 * dt));
+
+  const fwd = getForwardVector(self.yaw, self.pitch);
+  const lookTarget = new THREE.Vector3(
+    self.x + cosY * (rightOff * 0.4) + fwd.x * 48,
+    self.y + (self.isMech ? 3.5 : 1.85) + fwd.y * 48,
+    self.z - sinY * (rightOff * 0.4) + fwd.z * 48
+  );
+  camLookSmooth.lerp(lookTarget, Math.min(1, 20 * dt));
+
+  // Apply recoil / explosion shake
+  state.shake = Math.max(0, state.shake - dt * 2.4);
+  const sx = (Math.random() - 0.5) * state.shake * 0.9;
+  const sy = (Math.random() - 0.5) * state.shake * 0.9;
+
+  camera.position.set(camPosSmooth.x + sx, camPosSmooth.y + sy, camPosSmooth.z);
+  camera.lookAt(camLookSmooth);
+}
+
+// ---- Circular 3D Radar Minimap ----
+function drawRadar(self) {
+  const w = radarCanvas.width;
+  const h = radarCanvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const scale = (w * 0.44) / ARENA_HALF;
+
+  radarCtx.clearRect(0, 0, w, h);
+
+  // Subtle radar rings
+  radarCtx.strokeStyle = "rgba(56, 189, 248, 0.22)";
+  radarCtx.lineWidth = 1;
+  for (const r of [18, 36, 54]) {
+    radarCtx.beginPath();
+    radarCtx.arc(cx, cy, r, 0, Math.PI * 2);
+    radarCtx.stroke();
+  }
+
+  // Crosshair paths
+  radarCtx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+  radarCtx.beginPath();
+  radarCtx.moveTo(cx, 8); radarCtx.lineTo(cx, h - 8);
+  radarCtx.moveTo(8, cy); radarCtx.lineTo(w - 8, cy);
+  radarCtx.stroke();
+
+  // Park landmarks (Fountain & Gazebo)
+  for (const p of arena.props) {
+    if (p.destroyed) continue;
+    if (p.kind === "fountain" || p.kind === "gazebo" || p.kind === "statue") {
+      radarCtx.fillStyle = p.kind === "fountain" ? "#38bdf8" : "#cbd5e1";
+      radarCtx.beginPath();
+      radarCtx.arc(cx + p.x * scale, cy + p.z * scale, p.kind === "statue" ? 2.5 : 4.2, 0, Math.PI * 2);
+      radarCtx.fill();
+    }
+  }
+
+  // Incoming airstrike / nuke target markers
+  for (const m of vfx.targetMarkers) {
+    radarCtx.strokeStyle = m.color || "#ff4d6d";
+    radarCtx.lineWidth = 2;
+    radarCtx.beginPath();
+    radarCtx.arc(cx + m.x * scale, cy + m.z * scale, Math.max(4, m.baseScale * scale), 0, Math.PI * 2);
+    radarCtx.stroke();
+  }
+
+  // Enemies & Self
+  for (const a of state.actors.values()) {
+    if (!a.alive) continue;
+    const rx = cx + a.x * scale;
+    const ry = cy + a.z * scale;
+    if (a.isSelf) {
+      // Heading cone
+      const fx = -Math.sin(a.yaw);
+      const fz = -Math.cos(a.yaw);
+      radarCtx.fillStyle = "rgba(56, 189, 248, 0.25)";
+      radarCtx.beginPath();
+      radarCtx.moveTo(rx, ry);
+      radarCtx.arc(rx, ry, 18, Math.atan2(fz, fx) - 0.45, Math.atan2(fz, fx) + 0.45);
+      radarCtx.closePath();
+      radarCtx.fill();
+
+      radarCtx.fillStyle = "#38d97c";
+      radarCtx.beginPath();
+      radarCtx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+      radarCtx.fill();
+    } else {
+      radarCtx.fillStyle = a.isMech ? "#c084fc" : "#ff4d6d";
+      radarCtx.beginPath();
+      radarCtx.arc(rx, ry, a.isMech ? 4.4 : 3.4, 0, Math.PI * 2);
+      radarCtx.fill();
+    }
+  }
+}
+
+// ---- HUD Refresh ----
+function refreshMoveBar() {
+  const self = state.actors.get(state.selfId);
+  const def = FIGHTERS[self ? self.fighterId : state.selectedFighter];
+  const mechBtn = $("btnMech");
+  if (mechBtn) {
+    mechBtn.classList.toggle("hidden", def.id !== "titan");
+    mechBtn.classList.toggle("mech-active", Boolean(self && self.isMech));
+  }
+  def.moves.forEach((m, idx) => {
+    const btn = $(`btnMove${idx}`);
+    if (!btn) return;
+    btn.querySelector(".m-ic").textContent = m.icon;
+    btn.querySelector(".m-lbl").textContent = m.name;
+  });
+}
+
+function updateHud(self) {
+  if (!self) return;
+  const pct = Math.max(0, Math.min(100, (self.hp / self.maxHp) * 100));
+  $("selfHpFill").style.width = `${pct}%`;
+  $("selfHpText").textContent = `${Math.ceil(self.hp)}/${self.maxHp}`;
+  $("selfLabel").textContent = self.isMech ? "🤖 MECH ARMOR (40%)" : `${FIGHTERS[self.fighterId].icon} ${self.name.toUpperCase()}`;
+  $("ultFill").style.width = `${Math.min(100, Math.round(self.ult))}%`;
+
+  const rem = Math.max(0, Math.ceil((state.roundEndsAt - Date.now()) / 1000));
+  const mm = String(Math.floor(rem / 60)).padStart(2, "0");
+  const ss = String(rem % 60).padStart(2, "0");
+  $("matchPill").textContent = state.isOnline
+    ? `🌐 ${state.roomCode} · ${state.actors.size}/16 · KOs: ${self.kills} · ${mm}:${ss}`
+    : `KOs: ${self.kills}/${state.killLimit} · Craters: ${arena.craterCount} · ${mm}:${ss}`;
+
+  const def = FIGHTERS[self.fighterId];
+  def.moves.forEach((m, idx) => {
+    const btn = $(`btnMove${idx}`);
+    if (!btn) return;
+    let mask = btn.querySelector(".cd-mask");
+    if (m.ult) {
+      const ready = self.ult >= 100;
+      btn.classList.toggle("ult-ready", ready);
+      if (!ready) {
+        if (!mask) { mask = document.createElement("div"); mask.className = "cd-mask"; btn.appendChild(mask); }
+        mask.textContent = `${Math.floor(self.ult)}%`;
+      } else if (mask) {
+        mask.remove();
+      }
+    } else if (self.cooldowns[idx] > 0.05) {
+      if (!mask) { mask = document.createElement("div"); mask.className = "cd-mask"; btn.appendChild(mask); }
+      mask.textContent = self.cooldowns[idx].toFixed(1);
+    } else if (mask) {
+      mask.remove();
+    }
+  });
+}
+
+// ---- Main Animation Loop ----
+let lastTs = performance.now();
+function animate(ts) {
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.05, (ts - lastTs) / 1000);
+  lastTs = ts;
+  state.time += dt;
+
+  arena.update(dt, state.time);
+  vfx.update(dt, (x, z) => arena.getGroundY(x, z));
+
+  if (state.running) {
+    // Pending timed events (airstrike bombs, missile salvos, nuke launch)
+    for (let i = state.pendingEvents.length - 1; i >= 0; i--) {
+      const ev = state.pendingEvents[i];
+      ev.delay -= dt;
+      if (ev.delay <= 0) {
+        state.pendingEvents.splice(i, 1);
+        ev.fn();
+      }
+    }
+
+    const self = state.actors.get(state.selfId);
+    for (const a of state.actors.values()) {
+      for (let k = 0; k < 4; k++) a.cooldowns[k] = Math.max(0, a.cooldowns[k] - dt);
+      a.recoil = Math.max(0, a.recoil - dt * 5.5);
+      a.ult = Math.min(100, a.ult + dt * 3.8);
+      a.meshCtrl.setSpawnShield(Date.now() < a.spawnProtectUntil);
+
+      if (a.isSelf) {
+        updateLocalPlayer(a, dt);
+      } else if (a.isBot) {
+        updateBot(a, dt);
+      } else if (a.isRemote) {
+        a.x += (a.tx - a.x) * Math.min(1, 14 * dt);
+        a.y += (a.ty - a.y) * Math.min(1, 14 * dt);
+        a.z += (a.tz - a.z) * Math.min(1, 14 * dt);
+        a.yaw += (a.tyaw - a.yaw) * Math.min(1, 14 * dt);
+        a.pitch += (a.tpitch - a.pitch) * Math.min(1, 14 * dt);
+      }
+
+      a.meshCtrl.root.position.set(a.x, a.y, a.z);
+      a.meshCtrl.root.rotation.y = a.yaw;
+      a.meshCtrl.animate(dt, Math.hypot(a.vx, a.vz), a.isGrounded, a.recoil, a.pitch);
+    }
+
+    updateProjectiles(dt);
+    updateCamera(self, dt);
+    if (self) {
+      drawRadar(self);
+      updateHud(self);
+
+      // Sync local state over WebSocket (~18 Hz)
+      if (state.isOnline && net.connected && ts - state.lastNetSend > 55) {
+        state.lastNetSend = ts;
+        net.send({
+          type: "state",
+          x: self.x, y: self.y, z: self.z,
+          vx: self.vx, vy: self.vy, vz: self.vz,
+          yaw: self.yaw, pitch: self.pitch,
+          isMech: self.isMech, ult: Math.round(self.ult),
+        });
+      }
+    }
+  } else {
+    // Gentle scenic camera orbit over the 3D park while on setup screen
+    const a = state.time * 0.16;
+    camera.position.set(Math.cos(a) * 44, 20, Math.sin(a) * 44);
+    camera.lookAt(0, 3, 0);
+  }
+
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+
+// ---- Input Bindings (Desktop & Mobile) ----
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+window.addEventListener("keydown", (e) => {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA" || e.target.tagName === "SELECT")) return;
+  keys.add(e.code);
+  if (!state.running) return;
+  const self = state.actors.get(state.selfId);
+  if (!self) return;
+
+  if (e.code === "Digit1") triggerActorMove(self, 0);
+  else if (e.code === "Digit2" || e.code === "KeyQ") triggerActorMove(self, 1);
+  else if (e.code === "Digit3" || e.code === "KeyE") triggerActorMove(self, 2);
+  else if (e.code === "Digit4" || e.code === "KeyR" || e.code === "KeyF") triggerActorMove(self, 3);
+  else if (e.code === "KeyT" || e.code === "ShiftLeft" || e.code === "ShiftRight") toggleMechFor(self);
+  else if (e.code === "KeyZ") state.scoped = !state.scoped;
+  else if (e.code === "KeyM") {
+    const muted = audio.toggleMute();
+    $("btnMute").textContent = muted ? "🔇" : "🔊";
+  }
+});
+
+window.addEventListener("keyup", (e) => keys.delete(e.code));
+
+// Pointer Lock + Drag-to-Aim Fallback on Canvas
+canvas.addEventListener("mousedown", (e) => {
+  if (!state.running) return;
+  audio.ensure();
+  const self = state.actors.get(state.selfId);
+  if (e.button === 2) {
+    state.scoped = !state.scoped;
+    return;
+  }
+  if (e.button === 0) {
+    if (document.pointerLockElement === canvas) {
+      triggerActorMove(self, 0);
+    } else {
+      // Request pointer lock on first click, also fire and enable drag fallback
+      try { canvas.requestPointerLock?.(); } catch {}
+      dragLook.active = true;
+      dragLook.x = e.clientX;
+      dragLook.y = e.clientY;
+      triggerActorMove(self, 0);
+    }
+  }
+});
+
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+
+window.addEventListener("mouseup", () => { dragLook.active = false; });
+
+window.addEventListener("mousemove", (e) => {
+  if (!state.running) return;
+  const self = state.actors.get(state.selfId);
+  if (!self) return;
+  const sens = state.scoped ? 0.0014 : 0.0032;
+  if (document.pointerLockElement === canvas) {
+    self.yaw -= e.movementX * sens;
+    self.pitch = Math.max(-0.85, Math.min(0.75, self.pitch - e.movementY * sens));
+  } else if (dragLook.active) {
+    const dx = e.clientX - dragLook.x;
+    const dy = e.clientY - dragLook.y;
+    dragLook.x = e.clientX;
+    dragLook.y = e.clientY;
+    self.yaw -= dx * sens * 1.4;
+    self.pitch = Math.max(-0.85, Math.min(0.75, self.pitch - dy * sens * 1.4));
+  }
+});
+
+document.addEventListener("pointerlockchange", () => {
+  state.pointerLocked = document.pointerLockElement === canvas;
+  const hint = $("pointerHint");
+  if (hint) hint.textContent = state.pointerLocked
+    ? "Mouse-look locked · ESC to unlock · Right-Click Scope"
+    : "Click arena for mouse-look · Drag to aim · Right-Click Scope";
+});
+
+// Mobile Touch Look on Canvas (right side drag)
+canvas.addEventListener("touchstart", (e) => {
+  if (!state.running) return;
+  audio.ensure();
+  for (const t of e.changedTouches) {
+    if (!dragLook.active) {
+      dragLook.active = true;
+      dragLook.id = t.identifier;
+      dragLook.x = t.clientX;
+      dragLook.y = t.clientY;
+    }
+  }
+}, { passive: true });
+
+canvas.addEventListener("touchmove", (e) => {
+  if (!state.running || !dragLook.active) return;
+  const self = state.actors.get(state.selfId);
+  if (!self) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier === dragLook.id) {
+      const dx = t.clientX - dragLook.x;
+      const dy = t.clientY - dragLook.y;
+      dragLook.x = t.clientX;
+      dragLook.y = t.clientY;
+      self.yaw -= dx * 0.0065;
+      self.pitch = Math.max(-0.75, Math.min(0.65, self.pitch - dy * 0.0055));
+    }
+  }
+}, { passive: true });
+
+canvas.addEventListener("touchend", (e) => {
+  for (const t of e.changedTouches) {
+    if (t.identifier === dragLook.id) { dragLook.active = false; dragLook.id = null; }
+  }
+});
+
+// Virtual Thumbstick
+const joyZone = $("joystickZone");
+const joyKnob = $("joystickKnob");
+joyZone.addEventListener("touchstart", (e) => {
+  const t = e.changedTouches[0];
+  const r = joyZone.getBoundingClientRect();
+  joy.active = true;
+  joy.id = t.identifier;
+  joy.cx = r.left + r.width / 2;
+  joy.cy = r.top + r.height / 2;
+  e.preventDefault();
+}, { passive: false });
+
+joyZone.addEventListener("touchmove", (e) => {
+  if (!joy.active) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier === joy.id) {
+      const maxR = 36;
+      let dx = t.clientX - joy.cx;
+      let dy = t.clientY - joy.cy;
+      const d = Math.hypot(dx, dy);
+      if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+      joy.dx = dx / maxR;
+      joy.dy = dy / maxR;
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+    }
+  }
+  e.preventDefault();
+}, { passive: false });
+
+function resetJoy() {
+  joy.active = false; joy.id = null; joy.dx = 0; joy.dy = 0;
+  joyKnob.style.transform = "translate(0px, 0px)";
+}
+joyZone.addEventListener("touchend", resetJoy);
+joyZone.addEventListener("touchcancel", resetJoy);
+
+// ---- UI & Setup Wiring ----
+function buildFighterGrid() {
+  const grid = $("fighterGrid");
+  grid.innerHTML = "";
+  for (const id of FIGHTER_ORDER) {
+    const f = FIGHTERS[id];
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "fighter-card" + (id === state.selectedFighter ? " active" : "");
+    btn.dataset.fighter = id;
+    btn.innerHTML = `
+      <div class="fc-top"><span>${f.icon} ${f.name}</span><span class="fc-role">${f.role}</span></div>
+      <div class="fc-desc">${f.desc}</div>
+    `;
+    btn.addEventListener("click", () => {
+      audio.playUiClick();
+      state.selectedFighter = id;
+      grid.querySelectorAll(".fighter-card").forEach((c) => c.classList.toggle("active", c.dataset.fighter === id));
+    });
+    grid.appendChild(btn);
+  }
+}
+buildFighterGrid();
+
+$("modeSeg").addEventListener("click", (e) => {
+  const btn = e.target.closest(".seg-btn");
+  if (!btn) return;
+  audio.playUiClick();
+  state.mode = btn.dataset.mode;
+  $("modeSeg").querySelectorAll(".seg-btn").forEach((b) => b.classList.toggle("active", b === btn));
+  const isOnline = state.mode === "online";
+  $("onlinePanel").classList.toggle("hidden", !isOnline);
+  $("offlineOptions").classList.toggle("hidden", isOnline);
+  $("btnPlayNow").classList.toggle("hidden", isOnline);
+});
+
+$("selDifficulty").addEventListener("change", (e) => { state.difficulty = e.target.value; });
+
+$("btnPlayNow").addEventListener("click", () => {
+  audio.ensure();
+  audio.playUiClick();
+  state.playerName = ($("inpPlayerName").value || "Player").trim() || "Player";
+  startOfflineMatch();
+});
+
+$("btnQuickOnline").addEventListener("click", () => { audio.ensure(); startOnlineMatch("quick"); });
+$("btnCreateRoom").addEventListener("click", () => { audio.ensure(); startOnlineMatch("create"); });
+$("btnJoinRoom").addEventListener("click", () => { audio.ensure(); startOnlineMatch("join", $("inpRoomCode").value); });
+
+$("btnSetup").addEventListener("click", () => {
+  if (document.pointerLockElement) document.exitPointerLock();
+  $("setupOverlay").classList.remove("hidden");
+});
+
+$("matchPill").addEventListener("click", () => {
+  if (!state.isOnline || !state.roomCode) return;
+  navigator.clipboard?.writeText(state.roomCode).catch(() => {});
+  showToast(`Copied Room Code: ${state.roomCode}`);
+});
+
+$("btnMute").addEventListener("click", () => {
+  const m = audio.toggleMute();
+  $("btnMute").textContent = m ? "🔇" : "🔊";
+});
+
+// Ability Buttons & Touch Controls
+for (let i = 0; i < 4; i++) {
+  $(`btnMove${i}`).addEventListener("click", () => {
+    audio.ensure();
+    triggerActorMove(state.actors.get(state.selfId), i);
+  });
+}
+$("btnMech").addEventListener("click", () => {
+  audio.ensure();
+  toggleMechFor(state.actors.get(state.selfId));
+});
+$("btnTouchFire").addEventListener("click", () => {
+  audio.ensure();
+  triggerActorMove(state.actors.get(state.selfId), 0);
+});
+$("btnTouchJump").addEventListener("click", () => {
+  audio.ensure();
+  const self = state.actors.get(state.selfId);
+  if (self && self.isGrounded) {
+    const def = FIGHTERS[self.fighterId];
+    self.vy = self.isMech ? (def.mechJumpVel || 13.2) : def.jumpVel;
+    self.isGrounded = false;
+    audio.playJump(self.isMech);
+  }
+});
+$("btnTouchScope").addEventListener("click", () => { state.scoped = !state.scoped; });
+
+// Victory Buttons & Share Card
+$("btnRematch").addEventListener("click", () => startOfflineMatch());
+$("btnNewSetup").addEventListener("click", () => {
+  $("victoryOverlay").classList.add("hidden");
+  $("setupOverlay").classList.remove("hidden");
+});
+$("btnShare").addEventListener("click", () => {
+  const self = state.actors.get(state.selfId);
+  const text = `🌳 PARK HAVOC 3D (v1.1.0)\nFighter: ${FIGHTERS[state.selectedFighter].icon} ${FIGHTERS[state.selectedFighter].name}\nKOs: ${self ? self.kills : 0} · 3D Craters: ${arena.craterCount} · Props Wrecked: ${arena.getDestroyedPropCount()}/${arena.props.length}\nPlay 3D Park Havoc on Boring Hub!`;
+  navigator.clipboard?.writeText(text).catch(() => {});
+  showToast("📋 Share card copied!");
+});
+
+// Bug Report Modal (BoringHubFeedback.send)
+$("btnBug").addEventListener("click", () => {
+  if (document.pointerLockElement) document.exitPointerLock();
+  $("bugOverlay").classList.remove("hidden");
+});
+$("btnCloseBug").addEventListener("click", () => $("bugOverlay").classList.add("hidden"));
+$("btnCancelBug").addEventListener("click", () => $("bugOverlay").classList.add("hidden"));
+$("bugForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const note = ($("bugText").value || "").trim();
+  if (!note) return;
+  try {
+    if (window.BoringHubFeedback && window.BoringHubFeedback.send) {
+      await window.BoringHubFeedback.send({
+        gameId: "park-havoc-3d",
+        version: "1.1.0",
+        type: $("bugType").value,
+        note,
+      });
+    }
+    $("bugText").value = "";
+    $("bugOverlay").classList.add("hidden");
+    showToast("✅ Report sent! Thanks!");
+  } catch {
+    showToast("⚠️ Could not send report");
+  }
+});
+
+// ---- QA & Diagnostics Hook ----
+window.__PARK3D__ = {
+  getState: () => {
+    const self = state.actors.get(state.selfId);
+    return {
+      running: state.running,
+      mode: state.mode,
+      isOnline: state.isOnline,
+      connected: net.connected,
+      roomCode: state.roomCode,
+      selfId: state.selfId,
+      actorCount: state.actors.size,
+      actors: Array.from(state.actors.values()).map((a) => ({
+        id: a.id, name: a.name, fighterId: a.fighterId, isSelf: a.isSelf,
+        isMech: a.isMech, hp: a.hp, alive: a.alive, kills: a.kills,
+        x: Math.round(a.x * 10) / 10, y: Math.round(a.y * 10) / 10, z: Math.round(a.z * 10) / 10,
+      })),
+      craterCount: arena.craterCount,
+      maxDepression: Math.round(arena.maxDepression * 100) / 100,
+      destroyedProps: arena.getDestroyedPropCount(),
+      totalProps: arena.props.length,
+      activeNukes: vfx.nukes.length,
+      activeJets: vfx.jets.length,
+      selfFighter: self ? self.fighterId : null,
+      selfMech: self ? self.isMech : false,
+    };
+  },
+  setFighter: (fId) => {
+    state.selectedFighter = fId;
+    const btn = document.querySelector(`[data-fighter="${fId}"]`);
+    if (btn) btn.click();
+  },
+  startOffline: (mode = "ai_ffa") => {
+    state.mode = mode;
+    startOfflineMatch();
+  },
+  startOnlinePrivate: (code) => startOnlineMatch("join", code),
+  createOnlinePrivate: () => startOnlineMatch("create"),
+  toggleMech: () => toggleMechFor(state.actors.get(state.selfId)),
+  chargeUlt: () => {
+    const self = state.actors.get(state.selfId);
+    if (self) self.ult = 100;
+  },
+  triggerMove: (idx) => triggerActorMove(state.actors.get(state.selfId), idx),
+  setSelfPose: (x, z, yaw, pitch = -0.08) => {
+    const self = state.actors.get(state.selfId);
+    if (!self) return;
+    self.x = x; self.z = z; self.y = arena.getGroundY(x, z);
+    self.yaw = yaw; self.pitch = pitch;
+  },
+  spawnNukeAt: (x, z) => {
+    const self = state.actors.get(state.selfId);
+    const gy = arena.getGroundY(x, z);
+    vfx.spawnMushroomCloud(x, gy, z);
+    triggerBlast(self || { id: "qa", isSelf: true, name: "Commander" }, x, gy, z, 18, 5.0, 70, "#ffd166", "Tactical Nuke", false);
+  },
+  spawnJetAt: (x, z) => vfx.spawnFighterJet(x, z, 0.6),
+};

@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Park Havoc 3D — Third-Person Destructible Park Shooter | Boring Hub</title>
+<style>
+:root {
+  --bg: #0b1322;
+  --panel: rgba(11, 19, 34, 0.88);
+  --panel-border: rgba(148, 184, 240, 0.28);
+  --text: #f3f7ff;
+  --muted: #9eb3d6;
+  --accent: #ff9f1c;
+  --accent2: #ff4d6d;
+  --green: #38d97c;
+  --cyan: #38bdf8;
+  --purple: #c084fc;
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; padding: 0; width: 100%; height: 100%;
+  overflow: hidden; background: var(--bg); color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  user-select: none; touch-action: none;
+}
+#app { position: relative; width: 100%; height: 100dvh; overflow: hidden; }
+#gameCanvas { display: block; width: 100%; height: 100%; cursor: crosshair; }
+
+/* Crosshair & Scope Overlay */
+#crosshair {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  pointer-events: none; z-index: 15; width: 28px; height: 28px;
+}
+#crosshair::before, #crosshair::after {
+  content: ""; position: absolute; background: rgba(255,255,255,0.92);
+  box-shadow: 0 0 4px rgba(0,0,0,0.9);
+}
+#crosshair::before { left: 13px; top: 2px; width: 2px; height: 24px; }
+#crosshair::after { top: 13px; left: 2px; width: 24px; height: 2px; }
+#crosshair .dot {
+  position: absolute; left: 11px; top: 11px; width: 6px; height: 6px;
+  border-radius: 50%; background: #ff4d6d; border: 1px solid #fff;
+}
+#crosshair.hit .dot { background: #ffd166; transform: scale(1.6); }
+
+#scopeOverlay {
+  position: absolute; inset: 0; pointer-events: none; z-index: 14;
+  background: radial-gradient(circle at center, transparent 28%, rgba(4, 10, 20, 0.92) 48%);
+  display: flex; align-items: center; justify-content: center;
+}
+#scopeOverlay::before {
+  content: ""; width: min(56vw, 56vh); height: min(56vw, 56vh);
+  border: 2px solid rgba(56, 189, 248, 0.7); border-radius: 50%;
+}
+
+/* Flash overlay for nuke/damage */
+#screenFlash {
+  position: absolute; inset: 0; pointer-events: none; z-index: 16;
+  background: #fff; opacity: 0; transition: opacity 0.12s ease-out;
+}
+
+/* Top HUD */
+.top-hud {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 20;
+  display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
+  padding: max(8px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+.top-left, .top-center, .top-right { display: flex; flex-direction: column; gap: 6px; pointer-events: none; }
+.top-center { align-items: center; }
+.top-right { align-items: flex-end; }
+.btn-row { display: flex; align-items: center; gap: 6px; pointer-events: auto; flex-wrap: wrap; }
+
+.hud-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-width: 44px; min-height: 44px; padding: 0 11px;
+  border-radius: 12px; border: 1px solid var(--panel-border);
+  background: var(--panel); color: var(--text); font-weight: 700; font-size: 13px;
+  text-decoration: none; cursor: pointer; backdrop-filter: blur(8px);
+}
+.hud-btn:hover { border-color: rgba(255, 255, 255, 0.45); }
+.hud-btn.accent { background: linear-gradient(135deg, #2563eb, #0284c7); border-color: rgba(125,211,252,0.5); }
+
+.hp-card {
+  pointer-events: none; width: 220px; max-width: 44vw;
+  background: var(--panel); border: 1px solid var(--panel-border);
+  border-radius: 12px; padding: 7px 10px; backdrop-filter: blur(8px);
+}
+.hp-meta { display: flex; justify-content: space-between; font-size: 11px; font-weight: 800; letter-spacing: 0.03em; margin-bottom: 4px; }
+.hp-track { height: 10px; border-radius: 999px; background: rgba(255,255,255,0.14); overflow: hidden; }
+.hp-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #22c55e, #4ade80); transition: width 0.12s; }
+.ult-track { height: 5px; border-radius: 999px; background: rgba(255,255,255,0.12); overflow: hidden; margin-top: 5px; }
+.ult-fill { height: 100%; width: 0%; background: linear-gradient(90deg, #f59e0b, #fbbf24, #38bdf8); transition: width 0.12s; }
+
+.match-pill {
+  pointer-events: auto; padding: 7px 14px; border-radius: 999px;
+  background: var(--panel); border: 1px solid var(--panel-border);
+  font-weight: 800; font-size: 13px; letter-spacing: 0.03em; cursor: pointer;
+  white-space: nowrap;
+}
+.pointer-hint {
+  pointer-events: none; font-size: 11px; font-weight: 700; color: #dbeafe;
+  background: rgba(11, 19, 34, 0.72); padding: 4px 10px; border-radius: 999px;
+}
+
+/* Circular 3D Radar Minimap */
+#radarWrap {
+  pointer-events: none; position: relative; width: 116px; height: 116px;
+  border-radius: 50%; border: 2px solid rgba(56, 189, 248, 0.55);
+  background: rgba(8, 17, 32, 0.85); box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+  overflow: hidden;
+}
+#radarCanvas { display: block; width: 100%; height: 100%; }
+
+/* Kill Feed (Bottom-Left above controls) */
+.kill-feed {
+  position: absolute; left: 10px; bottom: 108px; z-index: 19;
+  display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: 280px;
+}
+.kf-item {
+  background: rgba(11, 19, 34, 0.84); border-left: 3px solid var(--accent);
+  padding: 5px 9px; border-radius: 6px; font-size: 12px; font-weight: 700;
+  color: #f8fafc; backdrop-filter: blur(6px);
+}
+
+/* Center Banner Toast */
+#bannerToast {
+  position: absolute; left: 50%; top: 108px; transform: translateX(-50%); z-index: 25;
+  padding: 8px 18px; border-radius: 999px; background: rgba(11, 19, 34, 0.9);
+  border: 1px solid rgba(255, 191, 36, 0.55); color: #fff; font-weight: 900;
+  font-size: 14px; letter-spacing: 0.04em; opacity: 0; pointer-events: none;
+  transition: opacity 0.2s; white-space: nowrap;
+}
+#bannerToast.show { opacity: 1; }
+
+/* Bottom HUD */
+.bottom-hud {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 20;
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 8px;
+  padding: 0 max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  pointer-events: none;
+}
+
+/* Virtual Thumbstick (Mobile / Touch) */
+#joystickZone {
+  pointer-events: auto; width: 112px; height: 112px; border-radius: 50%;
+  background: rgba(15, 23, 42, 0.55); border: 2px solid rgba(148, 184, 240, 0.35);
+  position: relative; display: none; align-items: center; justify-content: center;
+  touch-action: none;
+}
+#joystickKnob {
+  width: 48px; height: 48px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #7dd3fc, #0284c7);
+  border: 2px solid rgba(255,255,255,0.65); box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+  transform: translate(0px, 0px);
+}
+
+.moves-bar {
+  pointer-events: auto; display: flex; align-items: center; gap: 6px;
+  background: var(--panel); border: 1px solid var(--panel-border);
+  border-radius: 16px; padding: 6px; backdrop-filter: blur(8px);
+  margin: 0 auto;
+}
+.move-btn {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-width: 58px; min-height: 54px; padding: 4px 8px; border-radius: 12px;
+  border: 1px solid rgba(148, 184, 240, 0.28); background: rgba(30, 41, 59, 0.85);
+  color: #fff; cursor: pointer; font-weight: 800; overflow: hidden;
+}
+.move-btn .m-ic { font-size: 18px; line-height: 1; }
+.move-btn .m-lbl { font-size: 10px; margin-top: 2px; color: #cbd5e1; white-space: nowrap; }
+.move-btn .m-key { position: absolute; top: 2px; left: 5px; font-size: 9px; color: #94a3b8; }
+.move-btn .cd-mask {
+  position: absolute; inset: 0; background: rgba(2, 6, 23, 0.72);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 14px; font-weight: 900; color: #ffd166;
+}
+.move-btn.ult-btn { border-color: rgba(251, 191, 36, 0.55); background: linear-gradient(180deg, rgba(180,83,9,0.55), rgba(30,41,59,0.9)); }
+.move-btn.ult-ready { box-shadow: 0 0 14px rgba(251, 191, 36, 0.8); border-color: #fde047; }
+.move-btn.mech-btn { border-color: rgba(34, 211, 238, 0.65); background: linear-gradient(180deg, rgba(8,145,178,0.65), rgba(30,41,59,0.9)); }
+.move-btn.mech-active { box-shadow: 0 0 16px rgba(34, 211, 238, 0.9); border-color: #67e8f9; }
+
+.touch-actions {
+  pointer-events: auto; display: none; flex-direction: column; gap: 6px; align-items: flex-end;
+}
+.touch-action-row { display: flex; gap: 6px; }
+.fire-btn {
+  min-width: 62px; min-height: 62px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,0.65);
+  background: radial-gradient(circle at 35% 35%, #ff6b6b, #dc2626);
+  color: #fff; font-weight: 900; font-size: 13px; cursor: pointer;
+  box-shadow: 0 6px 16px rgba(220,38,38,0.5);
+}
+.jump-btn {
+  min-width: 48px; min-height: 48px; border-radius: 50%;
+  border: 1px solid rgba(148,184,240,0.45); background: rgba(15,23,42,0.85);
+  color: #fff; font-weight: 900; font-size: 16px; cursor: pointer;
+}
+
+/* Overlays & Modals */
+.overlay {
+  position: absolute; inset: 0; z-index: 40;
+  background: rgba(6, 12, 24, 0.8); backdrop-filter: blur(8px);
+  display: flex; align-items: center; justify-content: center; padding: 12px;
+}
+.modal-card {
+  width: 100%; max-width: 560px; max-height: 94dvh; overflow-y: auto;
+  background: linear-gradient(180deg, #101b33, #0b1322);
+  border: 1px solid var(--panel-border); border-radius: 20px; padding: 18px;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.65);
+}
+.modal-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 12px; }
+.brand-title { margin: 0; font-size: 24px; font-weight: 900; letter-spacing: 0.02em; }
+.brand-sub { margin: 3px 0 0; font-size: 12px; color: var(--muted); }
+.adfree-badge {
+  background: linear-gradient(135deg, #059669, #10b981); color: #fff;
+  padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap;
+}
+.setup-section { margin-bottom: 12px; }
+.setup-label { display: block; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin-bottom: 6px; }
+.seg-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.seg-btn {
+  min-height: 44px; padding: 6px 8px; border-radius: 10px;
+  border: 1px solid var(--panel-border); background: rgba(30,41,59,0.7);
+  color: var(--text); font-weight: 800; font-size: 12px; cursor: pointer;
+}
+.seg-btn.active { background: linear-gradient(135deg, #f59e0b, #ea580c); border-color: #fde68a; color: #0b1322; }
+
+.fighter-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.fighter-card {
+  text-align: left; padding: 10px; border-radius: 12px; min-height: 44px;
+  border: 1px solid var(--panel-border); background: rgba(20, 31, 54, 0.85);
+  color: var(--text); cursor: pointer;
+}
+.fighter-card.active { border-color: #38bdf8; box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.45); background: rgba(30, 58, 95, 0.85); }
+.fc-top { display: flex; justify-content: space-between; font-weight: 900; font-size: 14px; }
+.fc-role { font-size: 11px; color: #7dd3fc; font-weight: 700; }
+.fc-desc { font-size: 11px; color: var(--muted); margin-top: 4px; line-height: 1.3; }
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.setup-input, .setup-select, .bug-field {
+  width: 100%; min-height: 44px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--panel-border); background: rgba(15, 23, 42, 0.9);
+  color: var(--text); font-size: 13px; font-weight: 700;
+}
+textarea.bug-field { min-height: 92px; resize: vertical; font-family: inherit; }
+
+.online-box {
+  background: rgba(14, 116, 144, 0.18); border: 1px solid rgba(56, 189, 248, 0.35);
+  border-radius: 12px; padding: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px;
+}
+.online-status { font-size: 12px; font-weight: 800; color: #7dd3fc; }
+.online-join-row { display: flex; gap: 6px; }
+
+.action-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn-primary, .btn-cyan, .btn-sec {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 46px; padding: 0 16px; border-radius: 12px; font-weight: 900;
+  font-size: 14px; cursor: pointer; text-decoration: none; border: none; flex: 1;
+}
+.btn-primary { background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; }
+.btn-cyan { background: linear-gradient(135deg, #0284c7, #22d3ee); color: #082f49; }
+.btn-sec { background: rgba(30, 41, 59, 0.9); color: var(--text); border: 1px solid var(--panel-border); flex: 0 1 auto; }
+
+.controls-hint { margin-top: 10px; font-size: 11px; color: var(--muted); line-height: 1.45; }
+.controls-hint code { background: rgba(255,255,255,0.1); padding: 1px 5px; border-radius: 4px; color: #e2e8f0; }
+
+.stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px; }
+.stat-box { background: rgba(30,41,59,0.75); border: 1px solid var(--panel-border); border-radius: 12px; padding: 10px; text-align: center; }
+.stat-val { font-size: 22px; font-weight: 900; color: #ffd166; }
+.stat-lbl { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+.toast {
+  position: absolute; left: 50%; bottom: 86px; transform: translateX(-50%); z-index: 60;
+  background: #10b981; color: #052e16; font-weight: 900; font-size: 13px;
+  padding: 8px 16px; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity 0.2s;
+}
+.toast.show { opacity: 1; }
+.hidden { display: none !important; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  #joystickZone { display: flex; }
+  .touch-actions { display: flex; }
+  .hide-sm { display: none; }
+  .top-hud { flex-wrap: nowrap; gap: 4px; }
+  .top-center { position: absolute; left: 50%; top: 56px; transform: translateX(-50%); }
+  .match-pill { font-size: 11px; padding: 4px 10px; }
+  #radarWrap { width: 78px; height: 78px; }
+  .hp-card { width: 152px; padding: 5px 8px; margin-top: 26px; }
+  .moves-bar { gap: 4px; padding: 4px; }
+  .move-btn { min-width: 44px; min-height: 46px; padding: 3px 5px; }
+  .move-btn .m-lbl { font-size: 9px; }
+  .move-btn .m-key { display: none; }
+  .kill-feed { bottom: 136px; max-width: 200px; }
+  .pointer-hint { display: none; }
+}
+@media (max-width: 420px) {
+  .fighter-grid { grid-template-columns: 1fr; }
+  .moves-bar { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); }
+  #joystickZone { width: 92px; height: 92px; margin-bottom: 58px; }
+  .touch-actions { margin-bottom: 58px; }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <canvas id="gameCanvas"></canvas>
+  <div id="crosshair"><span class="dot"></span></div>
+  <div id="scopeOverlay" class="hidden"></div>
+  <div id="screenFlash"></div>
+
+  <!-- Top HUD -->
+  <div class="top-hud">
+    <div class="top-left">
+      <div class="btn-row">
+        <a class="hud-btn" href="../../" id="kidsBackLink" title="Back to Hub">← <span class="hide-sm">Hub</span></a>
+        <button type="button" class="hud-btn" id="btnSetup" title="Match Setup">⚙️ <span class="hide-sm">Setup</span></button>
+        <a class="hud-btn accent" href="./index.html" id="btnSwitch2D" title="Switch to 2D Arena">2D <span class="hide-sm">Mode</span></a>
+      </div>
+      <div class="hp-card">
+        <div class="hp-meta">
+          <span id="selfLabel">YOU · HP</span>
+          <span id="selfHpText">110/110</span>
+        </div>
+        <div class="hp-track"><div class="hp-fill" id="selfHpFill"></div></div>
+        <div class="ult-track"><div class="ult-fill" id="ultFill"></div></div>
+      </div>
+    </div>
+
+    <div class="top-center">
+      <div class="match-pill" id="matchPill" title="Click to copy Room Code when online">KOs: 0 · 05:00</div>
+      <div class="pointer-hint" id="pointerHint">Click arena for mouse-look · Drag to aim · Right-Click Scope</div>
+    </div>
+
+    <div class="top-right">
+      <div class="btn-row">
+        <button type="button" class="hud-btn" id="btnMute" title="Toggle Sound">🔊</button>
+        <button type="button" class="hud-btn" id="btnBug" title="Report Bug">🐞</button>
+      </div>
+      <div id="radarWrap" aria-label="3D Park Radar Minimap">
+        <canvas id="radarCanvas" width="128" height="128"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <div class="kill-feed" id="killFeed"></div>
+  <div id="bannerToast" role="status" aria-live="polite"></div>
+
+  <!-- Bottom HUD -->
+  <div class="bottom-hud">
+    <div id="joystickZone" aria-label="Move Joystick">
+      <div id="joystickKnob"></div>
+    </div>
+
+    <div class="moves-bar">
+      <button type="button" class="move-btn mech-btn hidden" id="btnMech" title="Transform Giant Mech Suit (T)">
+        <span class="m-key">T</span><span class="m-ic">🤖</span><span class="m-lbl">MECH</span>
+      </button>
+      <button type="button" class="move-btn" id="btnMove0"><span class="m-key">1</span><span class="m-ic">🎯</span><span class="m-lbl">Primary</span></button>
+      <button type="button" class="move-btn" id="btnMove1"><span class="m-key">2</span><span class="m-ic">💥</span><span class="m-lbl">Skill 2</span></button>
+      <button type="button" class="move-btn" id="btnMove2"><span class="m-key">3</span><span class="m-ic">💣</span><span class="m-lbl">Skill 3</span></button>
+      <button type="button" class="move-btn ult-btn" id="btnMove3"><span class="m-key">4</span><span class="m-ic">⚡</span><span class="m-lbl">ULT</span></button>
+    </div>
+
+    <div class="touch-actions">
+      <div class="touch-action-row">
+        <button type="button" class="jump-btn" id="btnTouchScope" aria-label="Scope Zoom">🔭</button>
+        <button type="button" class="jump-btn" id="btnTouchJump" aria-label="Jump">⤴</button>
+      </div>
+      <button type="button" class="fire-btn" id="btnTouchFire" aria-label="Fire">FIRE</button>
+    </div>
+  </div>
+
+  <!-- Setup Overlay -->
+  <div class="overlay" id="setupOverlay" role="dialog" aria-modal="true" aria-labelledby="setupTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h1 class="brand-title" id="setupTitle">🌳 PARK HAVOC 3D</h1>
+          <p class="brand-sub">Third-Person Destructible Park Shooter · Online 16P 3D FFA · v1.1.0</p>
+        </div>
+        <span class="adfree-badge hidden" id="adFreeBadge">✨ Ad-Free</span>
+      </div>
+
+      <div class="setup-section">
+        <span class="setup-label">Battle Mode</span>
+        <div class="seg-row" id="modeSeg">
+          <button type="button" class="seg-btn active" data-mode="ai_duel">🤖 1v1 Bot</button>
+          <button type="button" class="seg-btn" data-mode="ai_ffa">🔥 4P Bot FFA</button>
+          <button type="button" class="seg-btn" data-mode="online">🌐 Online 3D FFA</button>
+        </div>
+      </div>
+
+      <div class="setup-section">
+        <span class="setup-label">Choose Your 3D Fighter</span>
+        <div class="fighter-grid" id="fighterGrid"></div>
+      </div>
+
+      <div class="setup-section grid-2">
+        <div>
+          <label class="setup-label" for="inpPlayerName">Your Callsign</label>
+          <input class="setup-input" id="inpPlayerName" maxlength="16" value="Player" placeholder="Your name">
+        </div>
+        <div id="offlineOptions">
+          <label class="setup-label" for="selDifficulty">Bot AI</label>
+          <select class="setup-select" id="selDifficulty">
+            <option value="easy">Easy</option>
+            <option value="normal" selected>Normal</option>
+            <option value="pro">Pro</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Online 3D FFA Panel -->
+      <div class="online-box hidden" id="onlinePanel">
+        <div class="online-status" id="onlineStatus">🟢 Live 3D Park Servers (up to 16 players/park)</div>
+        <div class="action-row">
+          <button type="button" class="btn-primary" id="btnQuickOnline">🌐 Quick Play 3D FFA</button>
+          <button type="button" class="btn-cyan" id="btnCreateRoom">🔑 Create Private 3D Park</button>
+        </div>
+        <div class="online-join-row">
+          <input class="setup-input" id="inpRoomCode" maxlength="8" placeholder="Enter Room Code (e.g. 3K7P2)" style="text-transform:uppercase">
+          <button type="button" class="btn-sec" id="btnJoinRoom">Join</button>
+        </div>
+      </div>
+
+      <div class="action-row">
+        <button type="button" class="btn-primary" id="btnPlayNow">▶ PLAY 3D SHOOTER</button>
+        <a class="btn-sec" href="./index.html" id="setupSwitch2D">🎮 2D Mode</a>
+        <a class="btn-sec" href="../../" id="setupBackLink">← Hub</a>
+      </div>
+
+      <div class="controls-hint">
+        <strong>Desktop:</strong> <code>WASD</code> Move · <code>Space</code> Jump · <code>Mouse</code> Aim (click to lock or drag) · <code>Left-Click</code> Fire · <code>Right-Click / Z</code> Sniper Scope · <code>1-4</code> or <code>Q/E/R</code> Abilities &amp; Ult · <code>T / Shift</code> Titan Giant Mech Suit!
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory Overlay -->
+  <div class="overlay hidden" id="victoryOverlay" role="dialog" aria-modal="true" aria-labelledby="victoryTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 class="brand-title" id="victoryTitle">🏆 VICTORY!</h2>
+          <p class="brand-sub" id="victorySub">3D Park summary</p>
+        </div>
+      </div>
+      <div class="stat-grid">
+        <div class="stat-box"><div class="stat-val" id="statKOs">0</div><div class="stat-lbl">Your KOs</div></div>
+        <div class="stat-box"><div class="stat-val" id="statCraters">0</div><div class="stat-lbl">3D Craters</div></div>
+        <div class="stat-box"><div class="stat-val" id="statProps">0/0</div><div class="stat-lbl">Props Wrecked</div></div>
+      </div>
+      <div class="action-row">
+        <button type="button" class="btn-primary" id="btnRematch">🔁 Rematch</button>
+        <button type="button" class="btn-sec" id="btnShare">📋 Share Card</button>
+        <button type="button" class="btn-sec" id="btnNewSetup">⚙️ Setup</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report Bug Modal -->
+  <div class="overlay hidden" id="bugOverlay" role="dialog" aria-modal="true" aria-labelledby="bugTitle">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 class="brand-title" id="bugTitle" style="font-size:20px">🐞 Report Bug / Suggest Fix</h2>
+        <button type="button" class="hud-btn" id="btnCloseBug" aria-label="Close">✕</button>
+      </div>
+      <form id="bugForm">
+        <label class="setup-label" for="bugType">Type</label>
+        <select class="bug-field" id="bugType" style="margin-bottom:8px">
+          <option value="bug">Bug report</option>
+          <option value="fix">Suggest a fix / idea</option>
+        </select>
+        <label class="setup-label" for="bugText">What happened?</label>
+        <textarea class="bug-field" id="bugText" maxlength="1000" placeholder="Describe the bug or idea..."></textarea>
+        <div class="action-row" style="margin-top:10px">
+          <button type="submit" class="btn-primary">Send Report</button>
+          <button type="button" class="btn-sec" id="btnCancelBug">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast">Copied!</div>
+</div>
+
+<script src="./feedback-client.js"></script>
+<script type="module" src="./3d-game.js"></script>
+</body>
+</html>
