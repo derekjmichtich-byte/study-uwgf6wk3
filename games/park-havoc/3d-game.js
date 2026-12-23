@@ -1,7 +1,7 @@
 // Park Havoc 3D — Over-the-Shoulder Third-Person Destructible Park Arena Shooter
 import * as THREE from "./vendor/three.module.min.js";
 import { SoundEngine } from "./audio.js";
-import { ParkArena3D, ARENA_HALF, PLAY_LIMIT } from "./3d-arena.js";
+import { ParkArena3D, ARENA_SIZE, ARENA_HALF, PLAY_LIMIT } from "./3d-arena.js";
 import { FIGHTERS, FIGHTER_ORDER, createFighterMesh } from "./3d-fighters.js";
 import { Vfx3D } from "./3d-vfx.js";
 import { ParkNet3DClient } from "./3d-net.js";
@@ -39,30 +39,31 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.15;
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#8fd3ff");
-scene.fog = new THREE.FogExp2("#b9e2ff", 0.0042);
+scene.fog = new THREE.FogExp2("#bfe5ff", 0.0018);
 
-const camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.2, 420);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.2, 750);
 
 const hemiLight = new THREE.HemisphereLight("#d9f2ff", "#3e6b3f", 0.92);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight("#fff6df", 1.35);
-sunLight.position.set(48, 72, 36);
+const sunLight = new THREE.DirectionalLight("#fff4d6", 1.48);
+sunLight.position.set(58, 86, 44);
 sunLight.castShadow = true;
-sunLight.shadow.mapSize.set(1024, 1024);
+sunLight.shadow.mapSize.set(2048, 2048);
 sunLight.shadow.camera.near = 10;
-sunLight.shadow.camera.far = 210;
-const dCam = 72;
+sunLight.shadow.camera.far = 260;
+const dCam = 84;
 sunLight.shadow.camera.left = -dCam;
 sunLight.shadow.camera.right = dCam;
 sunLight.shadow.camera.top = dCam;
 sunLight.shadow.camera.bottom = -dCam;
 sunLight.shadow.bias = -0.0005;
 scene.add(sunLight);
+scene.add(sunLight.target);
 
 // ---- Game State ----
 let arena = new ParkArena3D(scene);
@@ -147,8 +148,8 @@ function getForwardVector(yaw, pitch) {
 
 function pickLocalSpawn(idx) {
   const spots = [
-    [-28, 30], [28, -28], [-32, -26], [30, 28],
-    [0, 38], [0, -38], [-40, 0], [40, 0],
+    [-24, 34], [28, -32], [-44, -28], [46, 32],
+    [0, 62], [0, -68], [-82, 18], [86, -18],
   ];
   const [x, z] = spots[idx % spots.length];
   return { x, y: arena.getGroundY(x, z) + 0.2, z, yaw: Math.atan2(-x, -z) };
@@ -647,7 +648,7 @@ function spawnProjectile({ attacker, x, y, z, vx, vy, vz, gravity = 0, radius = 
   });
 }
 
-function findAimTargetPoint(origin, dir, maxDist = 70) {
+function findAimTargetPoint(origin, dir, maxDist = 145) {
   for (let t = 4; t <= maxDist; t += 1.8) {
     const px = origin.x + dir.x * t;
     const py = origin.y + dir.y * t;
@@ -672,13 +673,13 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
   const remoteVisualOnly = Boolean(opts.remoteVisualOnly);
   const muzzle = opts.origin || actor.meshCtrl.getMuzzleWorldPos(new THREE.Vector3());
   const dir = opts.dir || getForwardVector(actor.yaw, actor.pitch);
-  const targetPt = opts.target || findAimTargetPoint(muzzle, dir, 65);
+  const targetPt = opts.target || findAimTargetPoint(muzzle, dir, 145);
   actor.recoil = 1.0;
 
   switch (moveId) {
     case "sniper":
       audio.playSniper();
-      castRayAttack(actor, muzzle, dir, 120, 34, "#ff4d6d", 0.08, "Sniper", false, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 240, 36, "#ff4d6d", 0.08, "Sniper", false, remoteVisualOnly);
       break;
     case "shotgun":
     case "buckshot": {
@@ -708,7 +709,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       break;
     case "railshot":
       audio.playRailshot();
-      castRayAttack(actor, muzzle, dir, 140, 56, "#22d3ee", 0.3, "Orbital Railshot", true, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 260, 58, "#22d3ee", 0.3, "Orbital Railshot", true, remoteVisualOnly);
       addKillFeed(`⚡ ${actor.name} fired Orbital Railshot!`, "#22d3ee");
       break;
     case "plasma":
@@ -759,7 +760,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       break;
     case "rifle":
       audio.playRifle();
-      castRayAttack(actor, muzzle, dir, 85, 16, "#ffd166", 0.06, "Tactical Burst", false, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 160, 17, "#ffd166", 0.06, "Tactical Burst", false, remoteVisualOnly);
       break;
     case "airstrike": {
       audio.playAirStrike();
@@ -831,7 +832,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       break;
     case "autocannon":
       audio.playMechCannon();
-      castRayAttack(actor, muzzle, dir, 95, actor.isMech ? 21 : 15, "#22d3ee", actor.isMech ? 0.14 : 0.07, "Autocannon", false, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 170, actor.isMech ? 21 : 15, "#22d3ee", actor.isMech ? 0.14 : 0.07, "Autocannon", false, remoteVisualOnly);
       break;
     case "micromissiles":
       audio.playMissileLaunch();
@@ -1024,7 +1025,7 @@ function finishLocalMatch(winner) {
   if (document.pointerLockElement) document.exitPointerLock();
   const self = state.actors.get(state.selfId);
   $("victoryTitle").textContent = winner.isSelf ? "🏆 3D PARK VICTORY!" : `💥 ${winner.name} WINS!`;
-  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v1.1.0`;
+  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v1.2.0`;
   $("statKOs").textContent = String(self ? self.kills : 0);
   $("statCraters").textContent = String(arena.craterCount);
   $("statProps").textContent = `${arena.getDestroyedPropCount()}/${arena.props.length}`;
@@ -1064,7 +1065,8 @@ function updateLocalPlayer(self, dt) {
   if (len > 1) { mx /= len; mz /= len; }
 
   const def = FIGHTERS[self.fighterId];
-  const spd = self.isMech ? (def.mechSpeed || 11.2) : def.speed;
+  const sprinting = !self.isMech && self.fighterId !== "titan" && (keys.has("ShiftLeft") || keys.has("ShiftRight"));
+  const spd = self.isMech ? (def.mechSpeed || 14.2) : (sprinting ? (def.sprintSpeed || def.speed * 1.4) : def.speed);
   const sinY = Math.sin(self.yaw);
   const cosY = Math.cos(self.yaw);
 
@@ -1280,9 +1282,9 @@ function updateCamera(self, dt) {
   const sinY = Math.sin(self.yaw);
   const cosY = Math.cos(self.yaw);
 
-  const backDist = self.isMech ? 10.2 : (scoped ? 1.9 : 6.4);
-  const rightOff = self.isMech ? 2.3 : (scoped ? 0.55 : 1.45);
-  const heightOff = self.isMech ? 5.1 : (scoped ? 2.3 : 3.05);
+  const backDist = self.isMech ? 12.2 : (scoped ? 1.8 : 5.3);
+  const rightOff = self.isMech ? 2.6 : (scoped ? 0.5 : 1.38);
+  const heightOff = self.isMech ? 6.0 : (scoped ? 2.3 : 2.72);
 
   const desiredX = self.x + sinY * backDist + cosY * rightOff;
   const desiredZ = self.z + cosY * backDist - sinY * rightOff;
@@ -1310,6 +1312,9 @@ function updateCamera(self, dt) {
 
   camera.position.set(camPosSmooth.x + sx, camPosSmooth.y + sy, camPosSmooth.z);
   camera.lookAt(camLookSmooth);
+  sunLight.position.set(self.x + 58, 86, self.z + 44);
+  sunLight.target.position.set(self.x, 0, self.z);
+  sunLight.target.updateMatrixWorld();
 }
 
 // ---- Circular 3D Radar Minimap ----
@@ -1771,7 +1776,7 @@ $("btnNewSetup").addEventListener("click", () => {
 });
 $("btnShare").addEventListener("click", () => {
   const self = state.actors.get(state.selfId);
-  const text = `🌳 PARK HAVOC 3D (v1.1.0)\nFighter: ${FIGHTERS[state.selectedFighter].icon} ${FIGHTERS[state.selectedFighter].name}\nKOs: ${self ? self.kills : 0} · 3D Craters: ${arena.craterCount} · Props Wrecked: ${arena.getDestroyedPropCount()}/${arena.props.length}\nPlay 3D Park Havoc on Boring Hub!`;
+  const text = `🌳 PARK HAVOC 3D (v1.2.0)\nFighter: ${FIGHTERS[state.selectedFighter].icon} ${FIGHTERS[state.selectedFighter].name}\nKOs: ${self ? self.kills : 0} · 3D Craters: ${arena.craterCount} · Props Wrecked: ${arena.getDestroyedPropCount()}/${arena.props.length}\nPlay 3D Park Havoc on Boring Hub!`;
   navigator.clipboard?.writeText(text).catch(() => {});
   showToast("📋 Share card copied!");
 });
@@ -1791,7 +1796,7 @@ $("bugForm").addEventListener("submit", async (e) => {
     if (window.BoringHubFeedback && window.BoringHubFeedback.send) {
       await window.BoringHubFeedback.send({
         gameId: "park-havoc-3d",
-        version: "1.1.0",
+        version: "1.2.0",
         type: $("bugType").value,
         note,
       });
@@ -1829,6 +1834,7 @@ window.__PARK3D__ = {
       activeJets: vfx.jets.length,
       selfFighter: self ? self.fighterId : null,
       selfMech: self ? self.isMech : false,
+      arenaSize: ARENA_SIZE,
     };
   },
   setFighter: (fId) => {
@@ -1860,5 +1866,22 @@ window.__PARK3D__ = {
     vfx.spawnMushroomCloud(x, gy, z);
     triggerBlast(self || { id: "qa", isSelf: true, name: "Commander" }, x, gy, z, 18, 5.0, 70, "#ffd166", "Tactical Nuke", false);
   },
-  spawnJetAt: (x, z) => vfx.spawnFighterJet(x, z, 0.6),
+  spawnJetAt: (x, z, yaw = 0.6) => vfx.spawnFighterJet(x, z, yaw),
+  spawnFireballAt: (x, z, r = 9.5) => {
+    const gy = arena.getGroundY(x, z);
+    vfx.spawnExplosion(x, gy, z, r, "#ff7b00");
+    arena.carveCrater(x, z, r * 0.85, 2.6, true);
+  },
+  poseBotMechAt: (x, z, yaw = 0) => {
+    for (const a of state.actors.values()) {
+      if (a.isBot && a.fighterId === "titan") {
+        if (!a.isMech) toggleMechFor(a, true);
+        a.x = x; a.z = z; a.y = arena.getGroundY(x, z); a.yaw = yaw;
+        a.meshCtrl.root.position.set(a.x, a.y, a.z);
+        a.meshCtrl.root.rotation.y = a.yaw;
+        return true;
+      }
+    }
+    return false;
+  },
 };
