@@ -192,6 +192,59 @@ class VoxelAudio {
     } catch (_) {}
   }
 
+  _initBoostAudio() {
+    if (!this.ctx || this.boostGain) return;
+    try {
+      const len = Math.floor(this.ctx.sampleRate * 1.0);
+      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+      this.boostNoise = this.ctx.createBufferSource();
+      this.boostNoise.buffer = buf;
+      this.boostNoise.loop = true;
+      this.boostFilter = this.ctx.createBiquadFilter();
+      this.boostFilter.type = "bandpass";
+      this.boostFilter.frequency.value = 700;
+      this.boostFilter.Q.value = 0.9;
+      this.boostGain = this.ctx.createGain();
+      this.boostGain.gain.value = 0;
+      this.boostNoise.connect(this.boostFilter);
+      this.boostFilter.connect(this.boostGain);
+      this.boostGain.connect(this.ctx.destination);
+      this.boostNoise.start();
+      // Low jet rumble
+      this.boostOsc = this.ctx.createOscillator();
+      this.boostOsc.type = "sawtooth";
+      this.boostOsc.frequency.value = 90;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 420;
+      this.boostOscGain = this.ctx.createGain();
+      this.boostOscGain.gain.value = 0;
+      this.boostOsc.connect(lp);
+      lp.connect(this.boostOscGain);
+      this.boostOscGain.connect(this.ctx.destination);
+      this.boostOsc.start();
+    } catch (_) {}
+  }
+
+  updateBoost(active, speedRatio) {
+    if (!this.ctx) return;
+    this._initBoostAudio();
+    if (!this.boostGain) return;
+    const now = this.ctx.currentTime;
+    const on = active && !this.muted;
+    this.boostGain.gain.setTargetAtTime(on ? 0.085 : 0, now, on ? 0.05 : 0.12);
+    this.boostOscGain.gain.setTargetAtTime(on ? 0.035 : 0, now, on ? 0.06 : 0.12);
+    this.boostFilter.frequency.setTargetAtTime(650 + speedRatio * 1500, now, 0.08);
+    this.boostOsc.frequency.setTargetAtTime(80 + speedRatio * 70, now, 0.08);
+  }
+
+  playBoostRecharge() {
+    this.beep(740, 0.08, "sine", 0.07, 0);
+    this.beep(1108, 0.12, "sine", 0.07, 0.07);
+  }
+
   setMuted(m) {
     this.muted = m;
     if (this.engineGain && this.ctx) {
@@ -456,7 +509,9 @@ class VoxelDriveGame {
 
     this.currentTruckId = this.save.truckId || "hauler6x6";
     this.currentLevelIdx = Math.min(this.save.lastLevelIdx || 0, LEVELS.length - 1);
-    this.input = { gas: false, brake: false };
+    this.input = { gas: false, brake: false, boost: false };
+    this.boostFlameTimer = 0;
+    this.fovPunch = 0;
     this.paused = false;
     this.inMenu = true;
     this.particles = [];
@@ -912,6 +967,44 @@ class VoxelDriveGame {
     }
   }
 
+  _spawnBoostFlames(dt) {
+    const p = this.physics;
+    if (!p || !p.isBoosting || p.state === "crashed" || p.state === "finished") return;
+    this.boostFlameTimer -= dt;
+    if (this.boostFlameTimer > 0) return;
+    this.boostFlameTimer = 0.02;
+    const ch = p.chassis;
+    const tr = p.truck;
+    const cosA = Math.cos(ch.angle), sinA = Math.sin(ch.angle);
+    const cosY = Math.cos(ch.yaw), sinY = Math.sin(ch.yaw);
+    const back = tr.chassisW * 0.5 + 0.15;
+    // Rear exhaust position (local -X), rotated by yaw and pitch
+    const lx = -back * cosA, ly = -back * sinA;
+    const bx = ch.x + lx * cosY;
+    const by = ch.y + ly + 0.35;
+    const bz = ch.z - lx * sinY;
+    const palette = [0xffb02e, 0xff7a1a, 0xffe066, 0x38e8ff, 0xfff4c2];
+    for (const side of [-1, 1]) {
+      const color = palette[Math.floor(Math.random() * palette.length)];
+      const mat = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9, roughness: 0.4 });
+      const m = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.5), mat);
+      const zSide = side * tr.chassisD * 0.38;
+      m.position.set(bx - zSide * sinY + (Math.random() - 0.5) * 0.15, by + (Math.random() - 0.5) * 0.2, bz + zSide * cosY);
+      this.particleGroup.add(m);
+      const jet = 7 + Math.random() * 5;
+      this.particles.push({
+        mesh: m,
+        vx: ch.vx - cosA * cosY * jet + (Math.random() - 0.5) * 1.5,
+        vy: ch.vy - sinA * jet + (Math.random() - 0.5) * 1.5 + 0.6,
+        vz: sinY * cosA * jet + side * (Math.random() * 1.2),
+        vr: (Math.random() - 0.5) * 14,
+        life: 0.34 + Math.random() * 0.2,
+        flame: true,
+        gravity: 2,
+      });
+    }
+  }
+
   _spawnParticles(x, y, z, color, count = 12, speed = 8) {
     const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.6 });
     const geo = new THREE.BoxGeometry(0.35, 0.35, 0.35);
@@ -990,8 +1083,10 @@ class VoxelDriveGame {
     const ch = this.physics.chassis;
     if (ev === "flip") {
       this.audio.playFlip();
-      this._showBanner(`🔥 ${data.kind}!`, `Total Flips: ${data.total}`);
+      this._showBanner(`🔥 ${data.kind}!`, `Total Flips: ${data.total}${data.boostBonus ? ` · ⚡ +${data.boostBonus}% Boost` : ""}`);
       this._spawnParticles(ch.x, ch.y, ch.z, 0xfacc15, 16, 9);
+    } else if (ev === "boost_full") {
+      this.audio.playBoostRecharge();
     } else if (ev === "crate_smash") {
       this.audio.playCrate();
       this._spawnParticles(data.x, data.y, ch.z, 0xd99346, 10, 8);
@@ -1143,6 +1238,15 @@ class VoxelDriveGame {
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(this.camLook);
 
+    // Subtle dynamic FOV punch while boosting
+    const targetPunch = this.physics.isBoosting ? 4 : 0;
+    this.fovPunch += (targetPunch - this.fovPunch) * (1 - Math.exp(-5.5 * dt));
+    const fov = 42 + this.fovPunch;
+    if (Math.abs(this.camera.fov - fov) > 0.01) {
+      this.camera.fov = fov;
+      this.camera.updateProjectionMatrix();
+    }
+
     // Move sun shadow frustum with truck
     this.sun.position.set(ch.x + 18, ch.y + 34, ch.z + 24);
     this.sun.target.position.set(ch.x, ch.y, ch.z);
@@ -1157,13 +1261,13 @@ class VoxelDriveGame {
         this.particles.splice(i, 1);
         continue;
       }
-      p.vy -= 22 * dt;
+      p.vy -= (p.gravity ?? 22) * dt;
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += p.vz * dt;
       p.mesh.rotation.x += p.vr * dt;
       p.mesh.rotation.y += p.vr * dt;
-      const sc = Math.max(0.05, p.life);
+      const sc = p.flame ? 0.75 + p.life * 1.6 : Math.max(0.05, p.life);
       p.mesh.scale.setScalar(sc);
     }
   }
@@ -1173,6 +1277,22 @@ class VoxelDriveGame {
     document.getElementById("hudSpeed").textContent = String(p.currentSpeedKmh);
     document.getElementById("hudFlips").textContent = String(p.flips);
     document.getElementById("hudTime").textContent = p.elapsed.toFixed(1) + "s";
+
+    const bFill = document.getElementById("boostFill");
+    if (bFill) {
+      bFill.style.width = Math.max(0, Math.min(100, p.boost)).toFixed(1) + "%";
+      const gauge = document.getElementById("boostGauge");
+      gauge.classList.toggle("firing", !!p.isBoosting);
+      gauge.classList.toggle("full", p.boost >= 99.5 && !p.isBoosting);
+      gauge.classList.toggle("low", p.boost < 15);
+      document.getElementById("boostPct").textContent = String(Math.round(p.boost));
+    }
+    const tb = document.getElementById("tBoost");
+    if (tb) {
+      tb.style.setProperty("--boost", (Math.max(0, Math.min(100, p.boost)) / 100).toFixed(3));
+      tb.classList.toggle("firing", !!p.isBoosting);
+      tb.classList.toggle("empty", p.boost <= 0.5);
+    }
 
     const objEl = document.getElementById("hudObjective");
     if (p.objectiveMet && p.level.objectiveType !== "finish" && p.level.objectiveType !== "smooth_climb" && p.level.objectiveType !== "collapse_run") {
@@ -1200,8 +1320,11 @@ class VoxelDriveGame {
       this._updateHUD();
       const spdRatio = Math.min(1, this.physics.currentSpeedKmh / 90);
       this.audio.updateEngine(spdRatio, this.input.gas, this.physics.state === "playing");
+      this.audio.updateBoost(this.physics.isBoosting, spdRatio);
+      this._spawnBoostFlames(dt);
     } else {
       this.audio.updateEngine(0, false, false);
+      this.audio.updateBoost(false, 0);
     }
 
     this._updateParticles(dt);
@@ -1268,6 +1391,9 @@ class VoxelDriveGame {
       } else if (code === "ArrowLeft" || code === "KeyA" || code === "ArrowDown" || code === "KeyS") {
         this.input.brake = down;
         document.getElementById("tBrake").classList.toggle("pressed", down);
+      } else if (code === "Space" || code === "ShiftLeft" || code === "ShiftRight") {
+        this.input.boost = down;
+        document.getElementById("tBoost")?.classList.toggle("pressed", down);
       }
     };
 
@@ -1287,9 +1413,15 @@ class VoxelDriveGame {
         this._togglePause();
         return;
       }
+      if (e.code === "Space" || e.code === "ShiftLeft" || e.code === "ShiftRight") e.preventDefault();
       setKey(e.code, true);
     });
     window.addEventListener("keyup", (e) => setKey(e.code, false));
+    window.addEventListener("blur", () => {
+      this.input.gas = false;
+      this.input.brake = false;
+      this.input.boost = false;
+    });
 
     // Metallic touch pedals (multi-touch pointer events)
     const bindPedal = (id, key) => {
@@ -1312,6 +1444,28 @@ class VoxelDriveGame {
     };
     bindPedal("tGas", "gas");
     bindPedal("tBrake", "brake");
+    {
+      const el = document.getElementById("tBoost");
+      const onDown = (e) => {
+        e.preventDefault();
+        this.audio.unlock();
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        this.input.boost = true;
+        el.classList.add("pressed");
+      };
+      const onUp = (e) => {
+        e.preventDefault();
+        this.input.boost = false;
+        el.classList.remove("pressed");
+      };
+      el.addEventListener("pointerdown", onDown);
+      el.addEventListener("pointerup", onUp);
+      el.addEventListener("pointercancel", onUp);
+      el.addEventListener("lostpointercapture", () => {
+        this.input.boost = false;
+        el.classList.remove("pressed");
+      });
+    }
 
     // Buttons
     document.getElementById("btnPlaySelected").addEventListener("click", () => {
@@ -1333,6 +1487,7 @@ class VoxelDriveGame {
       this.paused = false;
       this.input.gas = false;
       this.input.brake = false;
+      this.input.boost = false;
       this._renderMenuCards();
       document.getElementById("hud").classList.add("hidden");
       document.getElementById("pauseOverlay").classList.add("hidden");
@@ -1433,7 +1588,7 @@ class VoxelDriveGame {
 
   _exposeQAHooks() {
     const api = {
-      version: "1.0.0",
+      version: "1.1.0",
       levelCount: LEVELS.length,
       trucks: TRUCKS.map((t) => t.id),
       loadLevel: (numOrIdx) => {
@@ -1441,17 +1596,18 @@ class VoxelDriveGame {
         this.loadLevel(idx, false);
       },
       selectTruck: (id) => this.selectTruck(id),
-      setInput: (gas, brake) => {
+      setInput: (gas, brake, boost = false) => {
         this.input.gas = !!gas;
         this.input.brake = !!brake;
+        this.input.boost = !!boost;
       },
-      stepFrames: (n = 30, gas = true, brake = false) => {
+      stepFrames: (n = 30, gas = true, brake = false, boost = false) => {
         this.inMenu = false;
         this.paused = false;
         document.getElementById("menuOverlay").classList.add("hidden");
         document.getElementById("hud").classList.remove("hidden");
         for (let i = 0; i < n; i++) {
-          this.physics.step(1 / 60, { gas, brake });
+          this.physics.step(1 / 60, { gas, brake, boost });
         }
         this._syncTruckMesh();
         this._updateHUD();
@@ -1469,6 +1625,8 @@ class VoxelDriveGame {
         y: Number(this.physics.chassis.y.toFixed(2)),
         z: Number(this.physics.chassis.z.toFixed(2)),
         speedKmh: this.physics.currentSpeedKmh,
+        boost: Number(this.physics.boost.toFixed(1)),
+        isBoosting: this.physics.isBoosting,
         flips: this.physics.flips,
         starsEarned: this.physics.starsEarned,
         objectiveMet: this.physics.objectiveMet,
@@ -1482,7 +1640,7 @@ class VoxelDriveGame {
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "1.0.0",
+      version: "1.1.0",
       getState: api.getState,
     };
   }

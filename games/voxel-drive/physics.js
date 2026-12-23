@@ -2,6 +2,12 @@
 
 const GRAVITY = -26.5;
 const SUBSTEPS = 4;
+// Turbo Boost tuning
+const BOOST_DRAIN = 40; // per second (~2.5s full burn)
+const BOOST_REGEN = 22; // per second
+const BOOST_REGEN_DELAY = 0.35;
+const BOOST_MAX_MULT = 1.38; // +38% effective max speed
+const BOOST_FLIP_BONUS = 30;
 
 function clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
@@ -109,6 +115,11 @@ export class VoxelPhysics {
     this.starsEarned = 0;
     this.objectiveMet = false;
     this.prevGrounded = 0;
+
+    // Turbo Boost resource (0..100), full at every level start / restart
+    this.boost = 100;
+    this.isBoosting = false;
+    this.boostRegenDelay = 0;
   }
 
   // Query highest terrain surface under (x, yRef, z)
@@ -192,21 +203,40 @@ export class VoxelPhysics {
     const clampedDt = Math.min(dt, 0.05);
     const gas = input.gas ? 1 : 0;
     const brake = input.brake ? 1 : 0;
+    const boostHeld = !!input.boost;
 
-    if (this.state === "ready" && (gas || brake)) {
+    if (this.state === "ready" && (gas || brake || boostHeld)) {
       this.state = "playing";
     }
     if (this.state === "playing") {
       this.elapsed += clampedDt;
     }
 
+    // Turbo Boost meter: drain while firing, short delay, then auto-recharge
+    const wasBoosting = this.isBoosting;
+    this.isBoosting = boostHeld && this.boost > 0 && (this.state === "playing" || this.state === "ready");
+    if (this.isBoosting) {
+      this.boost = Math.max(0, this.boost - BOOST_DRAIN * clampedDt);
+      this.boostRegenDelay = BOOST_REGEN_DELAY;
+      if (this.boost <= 0) this.isBoosting = false;
+    } else if (this.boostRegenDelay > 0) {
+      this.boostRegenDelay = Math.max(0, this.boostRegenDelay - clampedDt);
+    } else if (this.boost < 100) {
+      const before = this.boost;
+      this.boost = Math.min(100, this.boost + BOOST_REGEN * clampedDt);
+      if (before < 100 && this.boost >= 100) this.onEvent("boost_full", {});
+    }
+    if (this.isBoosting && !wasBoosting) this.onEvent("boost_start", {});
+    if (!this.isBoosting && wasBoosting) this.onEvent("boost_end", {});
+    const boosting = this.isBoosting;
+
     const subDt = clampedDt / SUBSTEPS;
     for (let s = 0; s < SUBSTEPS; s++) {
       if (this.state === "crashed" || this.state === "finished") break;
       if (this.splineMode) {
-        this._stepSpline(subDt, gas, brake);
+        this._stepSpline(subDt, gas, brake, boosting);
       } else {
-        this._stepRigid(subDt, gas, brake);
+        this._stepRigid(subDt, gas, brake, boosting);
       }
       this._stepTiles(subDt);
       this._stepObstacles(subDt);
@@ -222,7 +252,7 @@ export class VoxelPhysics {
     this.objectiveMet = this._evaluateObjective(false);
   }
 
-  _stepRigid(dt, gas, brake) {
+  _stepRigid(dt, gas, brake, boosting = false) {
     const ch = this.chassis;
     const tr = this.truck;
     const cosA = Math.cos(ch.angle);
@@ -283,8 +313,13 @@ export class VoxelPhysics {
           // Drive & braking force per wheel
           const perWheelEngine = tr.engineForce / this.wheels.length;
           let driveF = 0;
-          if (gas && vt < tr.maxSpeed) {
-            driveF += perWheelEngine * (1 - clamp(vt / (tr.maxSpeed * 1.15), 0, 0.85));
+          const effMax = boosting ? tr.maxSpeed * BOOST_MAX_MULT : tr.maxSpeed;
+          if (gas && vt < effMax) {
+            driveF += perWheelEngine * (1 - clamp(vt / (effMax * 1.15), 0, 0.85));
+          }
+          // Turbo wheel torque on grounded wheels (extra push up steep ramps)
+          if (boosting && vt < effMax) {
+            driveF += perWheelEngine * 0.9;
           }
           if (brake) {
             if (vt > 1.2) {
@@ -366,8 +401,18 @@ export class VoxelPhysics {
     // Airborne pitch control (Backflip / Frontflip!)
     if (groundedCount === 0) {
       this.airTime += dt;
-      if (gas) torque += tr.airTorque;
-      if (brake) torque -= tr.airTorque;
+      // While Turbo Boost fires, midair pitch stays stable (gyro assist) so boost never flips the truck uncontrollably
+      if (boosting) {
+        // Turbo gyro-stabilizer: gently align the chassis with its flight path so boost jumps land flat
+        if (Math.hypot(ch.vx, ch.vy) > 3) {
+          const flightAng = Math.atan2(ch.vy, Math.max(ch.vx, 0.5));
+          const err = normalizeAngle(flightAng - ch.angle);
+          torque += err * tr.mass * 26 - ch.angVel * tr.mass * 7;
+        }
+      } else {
+        if (gas) torque += tr.airTorque;
+        if (brake) torque -= tr.airTorque;
+      }
       this.airAngleAccum += ch.angVel * dt;
     } else {
       // Just landed!
@@ -376,8 +421,11 @@ export class VoxelPhysics {
         if (absRot >= 4.65 && Math.abs(normalizeAngle(ch.angle)) < 1.25) {
           const gained = Math.max(1, Math.round(absRot / (Math.PI * 2)));
           this.flips += gained;
+          // Instant +30% boost bonus for every landed flip!
+          const boostBefore = this.boost;
+          this.boost = Math.min(100, this.boost + BOOST_FLIP_BONUS * gained);
           const kind = this.airAngleAccum > 0 ? "BACKFLIP" : "FRONTFLIP";
-          this.onEvent("flip", { count: gained, kind, total: this.flips });
+          this.onEvent("flip", { count: gained, kind, total: this.flips, boostBonus: Math.round(this.boost - boostBefore) });
         } else if (this.airTime > 0.45) {
           this.onEvent("land", { impact: Math.abs(ch.vy) });
         }
@@ -386,6 +434,20 @@ export class VoxelPhysics {
       this.airAngleAccum = 0;
     }
     this.prevGrounded = groundedCount;
+
+    // Turbo Boost thrust: applied at the center of mass along the chassis forward
+    // vector (no extra torque), so it never flips the truck uncontrollably.
+    if (boosting) {
+      const fwdX = cosA;
+      const fwdY = sinA;
+      const fwdSpeed = ch.vx * fwdX + ch.vy * fwdY;
+      const cap = tr.maxSpeed * BOOST_MAX_MULT;
+      if (fwdSpeed < cap) {
+        const thrust = groundedCount > 0 ? tr.mass * 24 : tr.mass * 11; // light kick in air
+        fx += fwdX * thrust;
+        fy += fwdY * thrust;
+      }
+    }
 
     // Gentle aerodynamic & angular damping
     fx -= ch.vx * 0.08;
@@ -396,7 +458,7 @@ export class VoxelPhysics {
 
     ch.vx += (fx / tr.mass) * dt;
     ch.vy += (fy / tr.mass) * dt;
-    ch.vx = clamp(ch.vx, -16, tr.maxSpeed + 10);
+    ch.vx = clamp(ch.vx, -16, boosting ? tr.maxSpeed * BOOST_MAX_MULT + 10 : tr.maxSpeed + 10);
     ch.vy = clamp(ch.vy, -36, 30);
 
     ch.x += ch.vx * dt;
@@ -455,7 +517,7 @@ export class VoxelPhysics {
     }
   }
 
-  _stepSpline(dt, gas, brake) {
+  _stepSpline(dt, gas, brake, boosting = false) {
     const ch = this.chassis;
     const tr = this.truck;
     const sm = this.splineMode;
@@ -467,7 +529,8 @@ export class VoxelPhysics {
       // Throttle maintains thrilling speed around the loop; gravity pulls back slightly on ascent
       const gravDrag = -Math.cos(sm.theta) * 9.5;
       const drive = gas ? 22 : brake ? -16 : 6.0;
-      sm.speed = clamp(sm.speed + (drive + gravDrag) * dt, 10.5, 34);
+      const loopBoost = boosting ? 20 : 0;
+      sm.speed = clamp(sm.speed + (drive + gravDrag + loopBoost) * dt, 10.5, boosting ? 34 * BOOST_MAX_MULT : 34);
       sm.theta += (sm.speed / R) * dt;
 
       const prog = clamp((sm.theta + Math.PI / 2) / (Math.PI * 2), 0, 1);
@@ -512,7 +575,8 @@ export class VoxelPhysics {
       const R = sp.radius;
       const totalPhi = Math.PI * 2 * sp.turns;
       const drive = gas ? 18 : brake ? -12 : 4;
-      sm.speed = clamp(sm.speed + drive * dt, 9.5, 26);
+      const spiralBoost = boosting ? 16 : 0;
+      sm.speed = clamp(sm.speed + (drive + spiralBoost) * dt, 9.5, boosting ? 26 * BOOST_MAX_MULT : 26);
       sm.phi += (sm.speed / R) * dt;
 
       const prog = clamp(sm.phi / totalPhi, 0, 1);

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Voxel Drive Chaos v1.0 — 3D Blocky Monster Truck Stunts</title>
+<title>Voxel Drive Chaos v1.1 — 3D Blocky Monster Truck Stunts + Turbo Boost</title>
 <meta name="description" content="Drive Mad-inspired chunky 3D voxel monster truck obstacle course: jumps, seesaw balance, speed control, backflips, 360° loops, and 3D corkscrew spirals.">
 <meta name="theme-color" content="#59b8ff">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚚</text></svg>">
@@ -64,6 +64,32 @@
   .tbtn.pedal.pressed .pedal-body{transform:perspective(260px) rotateX(20deg) translateY(4px) scaleY(.95)}
   .tbtn.pedal.pressed .pedal-glow{opacity:1}
 
+  /* Turbo Boost HUD gauge */
+  .boost-gauge{position:relative;display:flex;align-items:center;gap:6px;background:rgba(13,25,48,.80);border:1px solid rgba(56,232,255,.45);border-radius:13px;padding:6px 9px;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);transition:box-shadow .18s ease,border-color .18s ease}
+  .boost-gauge .bg-ico{font-size:13px;line-height:1}
+  .boost-gauge .bg-label{font-family:var(--mono);font-size:10px;font-weight:900;letter-spacing:.08em;color:#a5f3fc}
+  .boost-gauge .bg-track{position:relative;width:74px;height:10px;border-radius:999px;background:rgba(255,255,255,.14);overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.45)}
+  .boost-gauge .bg-fill{height:100%;width:100%;border-radius:999px;background:linear-gradient(90deg,#22d3ee,#38e8ff 55%,#fde047);transition:width .06s linear}
+  .boost-gauge .bg-pct{font-family:var(--mono);font-size:11px;font-weight:900;color:#e0faff;min-width:24px;text-align:right}
+  .boost-gauge.firing{border-color:#ffb02e;box-shadow:0 0 16px rgba(255,150,40,.75),0 0 28px rgba(56,232,255,.35)}
+  .boost-gauge.firing .bg-fill{background:linear-gradient(90deg,#ff7a1a,#ffb02e 50%,#fff3b0);background-size:200% 100%;animation:boostFlow .45s linear infinite}
+  .boost-gauge.full{box-shadow:0 0 12px rgba(56,232,255,.65);animation:boostPulse 1.4s ease-in-out infinite}
+  .boost-gauge.low .bg-fill{background:linear-gradient(90deg,#fb7185,#fb923c)}
+  @keyframes boostFlow{from{background-position:0 0}to{background-position:200% 0}}
+  @keyframes boostPulse{0%,100%{box-shadow:0 0 8px rgba(56,232,255,.45)}50%{box-shadow:0 0 20px rgba(56,232,255,.95)}}
+
+  /* Chunky mobile BOOST button (right thumb, just left of the Gas pedal) */
+  .touch-right{display:flex;align-items:flex-end;gap:12px;pointer-events:none}
+  .tbtn.boost-btn{--boost:1;position:relative;pointer-events:auto;touch-action:none;width:74px;height:78px;min-width:56px;min-height:56px;padding:6px 6px 9px;border-radius:22px;border:2px solid rgba(56,232,255,.85);background:linear-gradient(180deg,#1f3b63 0%,#0d1f3c 100%);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;box-shadow:0 6px 16px rgba(0,0,0,.45),0 0 14px rgba(56,232,255,.35),inset 0 2px 0 rgba(255,255,255,.18);overflow:hidden;transition:transform .08s ease,box-shadow .12s ease,border-color .12s ease}
+  .tbtn.boost-btn .bb-fill{position:absolute;left:0;right:0;bottom:0;height:calc(var(--boost) * 100%);background:linear-gradient(180deg,rgba(56,232,255,.42),rgba(34,211,238,.18));transition:height .08s linear;pointer-events:none}
+  .tbtn.boost-btn .bb-ico{position:relative;font-size:24px;line-height:1;filter:drop-shadow(0 2px 2px rgba(0,0,0,.5))}
+  .tbtn.boost-btn .bb-txt{position:relative;font-size:11px;font-weight:950;letter-spacing:.08em;color:#e0faff}
+  .tbtn.boost-btn .bb-bar{position:absolute;left:10px;right:10px;bottom:5px;height:4px;border-radius:999px;background:rgba(255,255,255,.18);overflow:hidden}
+  .tbtn.boost-btn .bb-bar i{display:block;height:100%;width:calc(var(--boost) * 100%);background:linear-gradient(90deg,#22d3ee,#fde047);border-radius:999px}
+  .tbtn.boost-btn.pressed,.tbtn.boost-btn.firing{transform:scale(.94) translateY(2px);border-color:#ffb02e;box-shadow:0 3px 10px rgba(0,0,0,.5),0 0 24px rgba(255,150,40,.9),inset 0 2px 0 rgba(255,255,255,.2)}
+  .tbtn.boost-btn.firing .bb-fill{background:linear-gradient(180deg,rgba(255,150,40,.55),rgba(255,110,20,.25))}
+  .tbtn.boost-btn.empty{border-color:rgba(148,163,184,.6);opacity:.78;box-shadow:0 4px 12px rgba(0,0,0,.4)}
+
   @media (hover:none) and (pointer:coarse), (max-width: 820px){
     #touchControls{display:flex}
     .hint-bar{display:none}
@@ -74,6 +100,13 @@
     .obj-pill{font-size:11px;padding:3px 9px}
     .stat-pill{font-size:11px;padding:5px 8px;gap:6px}
     #hudTimeWrap{display:none}
+    .hud-right{justify-content:flex-end;max-width:46%}
+    .boost-gauge{padding:4px 7px;gap:4px}
+    .boost-gauge .bg-label{display:none}
+    .boost-gauge .bg-track{width:46px;height:8px}
+    .boost-gauge .bg-pct{font-size:10px;min-width:20px}
+    .tbtn.boost-btn{width:68px;height:74px}
+    .touch-right{gap:10px}
   }
 
   /* Overlays & Modals */
@@ -148,13 +181,18 @@
         <span id="hudTimeWrap"><span id="hudTime">0.0s</span></span>
         <span class="stars" id="hudStars">☆☆☆</span>
       </div>
+      <div class="boost-gauge full" id="boostGauge" title="Turbo Boost (Space / Shift)" aria-label="Turbo Boost meter">
+        <span class="bg-ico">⚡</span><span class="bg-label">NITRO</span>
+        <div class="bg-track"><div class="bg-fill" id="boostFill"></div></div>
+        <span class="bg-pct" id="boostPct">100</span>
+      </div>
       <button type="button" class="icon-btn" id="btnMute" title="Mute (M)" aria-label="Toggle Mute">🔊</button>
       <button type="button" class="icon-btn" id="btnBugHud" title="Report Bug" aria-label="Report Bug">🐞</button>
     </div>
   </div>
   <div class="hud-bottom">
     <div class="hint-bar">
-      <kbd>→</kbd>/<kbd>D</kbd> Gas &amp; Backflip · <kbd>←</kbd>/<kbd>A</kbd> Brake &amp; Frontflip · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute
+      <kbd>→</kbd>/<kbd>D</kbd> Gas &amp; Backflip · <kbd>←</kbd>/<kbd>A</kbd> Brake &amp; Frontflip · <kbd>Space</kbd> / <kbd>Shift</kbd> Boost · <kbd>R</kbd> Restart · <kbd>M</kbd> Mute
     </div>
   </div>
 </div>
@@ -193,6 +231,13 @@
     </svg>
   </button>
 
+  <div class="touch-right">
+  <button type="button" class="tbtn boost-btn" id="tBoost" aria-label="Turbo Boost" title="Turbo Boost">
+    <span class="bb-fill" aria-hidden="true"></span>
+    <span class="bb-ico" aria-hidden="true">⚡🔥</span>
+    <span class="bb-txt">BOOST</span>
+    <span class="bb-bar" aria-hidden="true"><i></i></span>
+  </button>
   <button type="button" class="tbtn pedal gas" id="tGas" aria-label="Gas pedal" title="Gas">
     <svg viewBox="0 0 58 92" aria-hidden="true">
       <defs>
@@ -220,6 +265,7 @@
       </g>
     </svg>
   </button>
+  </div>
 </div>
 
 <!-- Start / Truck & Level Select Menu -->
