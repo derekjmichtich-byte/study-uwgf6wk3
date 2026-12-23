@@ -1359,10 +1359,14 @@ $("btnSubmitBug").addEventListener("click", () => {
       source: "game",
     });
     localStorage.setItem("boringHub_bugReports", JSON.stringify(list));
+    const sent = list[list.length - 1];
+    const payload = { gameId: "precision-landing", version: GAME_VERSION, category: sent.type, message: sent.note, viewport: sent.viewport, timestamp: sent.timestamp };
+    if (window.BoringHubFeedback) window.BoringHubFeedback.send(payload);
+    else fetch("https://feedback.boring-hub.workers.dev/api/bug-report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) }).catch(() => {});
   } catch {}
   $("bugText").value = "";
   $("bugOverlay").classList.add("hidden");
-  showToast("Report saved on this device!");
+  showToast("Thanks! Bug report sent.");
 });
 
 // Ad-Free Session Sync
