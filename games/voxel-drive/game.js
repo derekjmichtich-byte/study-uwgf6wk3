@@ -620,7 +620,29 @@ class VoxelAudio {
   }
 }
 
-// ---------- Voxel Truck 3D Builder (v2.0.0 HD PBR + Sculpted GLB) ----------
+let _vxlPlateTex = null;
+function getVxlPlateTexture() {
+  if (_vxlPlateTex) return _vxlPlateTex;
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 96;
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#e0f2fe";
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = "#0284c7";
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, 246, 86);
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "900 38px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText("VXL-CHAOS", 128, 52);
+  _vxlPlateTex = new THREE.CanvasTexture(c);
+  _vxlPlateTex.colorSpace = THREE.SRGBColorSpace;
+  return _vxlPlateTex;
+}
+
+// ---------- Voxel Truck 3D Builder (v2.1.0 HD Physical Clearcoat + Sculpted GLB) ----------
 function buildVoxelTruck(spec, hdAssets = null) {
   const root = new THREE.Group();
   const chassisGroup = new THREE.Group();
@@ -654,10 +676,19 @@ function buildVoxelTruck(spec, hdAssets = null) {
         envMapIntensity: 1.4,
       })
     : mat(0x1e242e, 0.55, 0.52);
-  const cabMat = mat(spec.cabColor, spec.id === "voltWedge" ? 0.18 : 0.24, spec.id === "voltWedge" ? 0.90 : 0.56, 1.55);
-  const stripeMat = mat(spec.stripeColor, 0.28, 0.45, 1.45);
-  const bedMat = mat(spec.bedColor, 0.34, 0.40, 1.4);
-  const accentMat = mat(spec.accentColor, 0.26, 0.52, 1.5);
+  const physPaint = (color, rough = 0.24, metal = 0.55, cc = 0.92, ccRough = 0.12) =>
+    new THREE.MeshPhysicalMaterial({
+      color,
+      roughness: rough,
+      metalness: metal,
+      clearcoat: cc,
+      clearcoatRoughness: ccRough,
+      envMapIntensity: 1.45,
+    });
+  const cabMat = physPaint(spec.cabColor, spec.id === "voltWedge" ? 0.16 : 0.24, spec.id === "voltWedge" ? 0.88 : 0.55, 0.95, 0.10);
+  const stripeMat = physPaint(spec.stripeColor, 0.26, 0.48, 0.90, 0.14);
+  const bedMat = physPaint(spec.bedColor, 0.30, 0.44, 0.85, 0.16);
+  const accentMat = physPaint(spec.accentColor, 0.24, 0.56, 0.92, 0.12);
   const glassMat = mat(0x0c1a2e, 0.08, 0.86, 1.85);
   const lightMat = emMat(0xfffbeb, 0xfef08a, 2.2);
   const tailMat = emMat(0xff2a3c, 0xff1e33, 2.2);
@@ -718,11 +749,13 @@ function buildVoxelTruck(spec, hdAssets = null) {
       child.receiveShadow = true;
       const mName = child.material && child.material.name ? child.material.name : "";
       if (mName === "truck_paint_crimson") {
-        child.material = new THREE.MeshStandardMaterial({
-          color: 0xd91f28,
-          roughness: 0.20,
-          metalness: 0.62,
-          envMapIntensity: 1.65,
+        child.material = new THREE.MeshPhysicalMaterial({
+          color: 0xe11d2a,
+          roughness: 0.22,
+          metalness: 0.55,
+          clearcoat: 0.95,
+          clearcoatRoughness: 0.10,
+          envMapIntensity: 1.55,
         });
       } else if (mName === "truck_chrome") {
         child.material = chromeMat;
@@ -735,7 +768,15 @@ function buildVoxelTruck(spec, hdAssets = null) {
       } else if (mName === "truck_headlight") {
         child.material = lightMat;
       } else if (mName === "truck_plate") {
-        child.material = emMat(0xfef08a, 0xfacc15, 1.35, 0.35, 0.2);
+        const pt = getVxlPlateTexture();
+        child.material = new THREE.MeshStandardMaterial({
+          map: pt,
+          emissiveMap: pt,
+          emissive: 0xbae6fd,
+          emissiveIntensity: 1.25,
+          roughness: 0.28,
+          metalness: 0.2,
+        });
       } else if (child.material && child.material.isMeshStandardMaterial) {
         child.material = child.material.clone();
         child.material.envMapIntensity = 1.4;
@@ -863,39 +904,59 @@ function buildVoxelTruck(spec, hdAssets = null) {
   nozzleCore.position.set(rearX - 0.12, 0.12, 0);
   chassisGroup.add(nozzleCore);
 
-  // Rear license plate
-  const plateMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.06, 0.24, 0.62),
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.3 })
-  );
-  plateMesh.position.set(rearX - 0.02, 0.44, 0);
+  // Illuminated VXL-CHAOS rear license plate (all 8 rigs!)
+  const vxlTex = getVxlPlateTexture();
+  const plateMat = new THREE.MeshStandardMaterial({
+    map: vxlTex,
+    emissiveMap: vxlTex,
+    emissive: 0xbae6fd,
+    emissiveIntensity: 1.2,
+    roughness: 0.28,
+    metalness: 0.2,
+  });
+  const plateMesh = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.28, 0.72), plateMat);
+  plateMesh.position.set(rearX - 0.04, 0.44, 0);
   chassisGroup.add(plateMesh);
 
-  // Sleek additive glowing turbo jet cone (blue core + orange outer flame — NO opaque cubes!)
+  // Blazing 3-layer HDR additive turbo jet cone (white-hot core -> electric blue -> golden orange) + dynamic road PointLight!
   const jetGroup = new THREE.Group();
   jetGroup.position.set(rearX - 0.26, 0.12, 0);
   jetGroup.visible = false;
   const outerFlameMat = new THREE.MeshBasicMaterial({
-    color: 0xff8c1a,
+    color: new THREE.Color(3.8, 1.55, 0.28),
     transparent: true,
-    opacity: 0.82,
+    opacity: 0.84,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
   const innerFlameMat = new THREE.MeshBasicMaterial({
-    color: 0x5ceeff,
+    color: new THREE.Color(1.0, 2.9, 4.6),
     transparent: true,
     opacity: 0.96,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
-  const outerCone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.8, 14, 1, true), outerFlameMat);
+  const coreFlameMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(4.5, 4.2, 3.6),
+    transparent: true,
+    opacity: 0.98,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const outerCone = new THREE.Mesh(new THREE.ConeGeometry(0.46, 3.2, 16, 1, true), outerFlameMat);
   outerCone.rotation.z = Math.PI / 2;
-  outerCone.position.x = -1.35;
-  const innerCone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.55, 12, 1, true), innerFlameMat);
+  outerCone.position.x = -1.55;
+  const innerCone = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.75, 14, 1, true), innerFlameMat);
   innerCone.rotation.z = Math.PI / 2;
-  innerCone.position.x = -0.75;
-  jetGroup.add(outerCone, innerCone);
+  innerCone.position.x = -0.82;
+  const coreSphere = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), coreFlameMat);
+  coreSphere.scale.set(1.5, 0.9, 0.9);
+  coreSphere.position.x = -0.18;
+  const jetLight = new THREE.PointLight(0xff8c2b, 6.0, 16, 1.5);
+  jetLight.position.set(-1.1, -0.15, 0);
+  jetGroup.add(outerCone, innerCone, coreSphere, jetLight);
   chassisGroup.add(jetGroup);
 
   // Extra signature silhouette details for the 5 new vehicles
@@ -1172,10 +1233,10 @@ class VoxelDriveGame {
 
       // Activate REAL sunset HDRI sky & metallic environment reflections!
       this.scene.background = hdrTex;
-      if ("backgroundIntensity" in this.scene) this.scene.backgroundIntensity = 0.54;
+      if ("backgroundIntensity" in this.scene) this.scene.backgroundIntensity = 0.82;
       if (this.scene.backgroundRotation) this.scene.backgroundRotation.y = Math.PI * 0.72;
       if (this.scene.environmentRotation) this.scene.environmentRotation.y = Math.PI * 0.72;
-      if ("environmentIntensity" in this.scene) this.scene.environmentIntensity = this.gfxMode === "ultra" ? 1.05 : 0.75;
+      if ("environmentIntensity" in this.scene) this.scene.environmentIntensity = this.gfxMode === "ultra" ? 1.08 : 0.82;
       this.scene.environment = hdrEnvRT.texture;
       if (this.skyDome) this.skyDome.visible = false;
 
@@ -1217,19 +1278,19 @@ class VoxelDriveGame {
     const cliffMat = new THREE.MeshStandardMaterial({
       map: tex.cliffDiff,
       normalMap: tex.cliffNor,
-      normalScale: new THREE.Vector2(1.45, 1.45),
+      normalScale: new THREE.Vector2(1.5, 1.5),
       roughnessMap: tex.cliffRough,
-      roughness: 0.94,
+      roughness: 0.92,
       metalness: 0.04,
-      color: 0xd99b6a,
+      color: 0xf4e4d4,
     });
     const farCliffMat = cliffMat.clone();
-    farCliffMat.color = new THREE.Color(0xc28056);
+    farCliffMat.color = new THREE.Color(0xe6ccb4);
 
     const floorMat = new THREE.MeshStandardMaterial({
       map: tex.cliffDiff,
-      roughness: 0.96,
-      color: 0x7e4a2b,
+      roughness: 0.95,
+      color: 0xb88c66,
     });
     const canyonFloor = new THREE.Mesh(new THREE.PlaneGeometry(1100, 520), floorMat);
     canyonFloor.rotation.x = -Math.PI / 2;
@@ -1250,26 +1311,28 @@ class VoxelDriveGame {
       this.backdropGroup.add(m);
     };
 
-    // Left/background sculpted Poly Haven canyon wall range (visible in BOTH Side View & 3D Chase View)
+    // Left/background sculpted Poly Haven canyon wall range (UV seams rotated AWAY from track z=0!)
     for (let i = -2; i < 16; i++) {
       const x = i * 44 - 30;
       const z = -44 - (Math.abs(i * 17) % 18);
       const sx = 1.25 + ((Math.abs(i * 7) % 35) / 100);
       const sy = 1.35 + ((Math.abs(i * 13) % 45) / 100);
       const sz = 1.25 + ((Math.abs(i * 11) % 30) / 100);
-      addMesa(x, -36, z, sx, sy, sz, (i * 1.37) % (Math.PI * 2), false);
+      const seamAwayRot = Math.PI + (((Math.abs(i * 19) % 10) - 5) * 0.05);
+      addMesa(x, -36, z, sx, sy, sz, seamAwayRot, false);
     }
     // Far-back towering silhouette mesas for deep canyon parallax
     for (let i = -2; i < 11; i++) {
-      addMesa(i * 72 - 40, -40, -108 - (i % 3) * 18, 2.5, 2.4 + (i % 3) * 0.35, 2.3, (i * 2.1) % (Math.PI * 2), true);
+      addMesa(i * 72 - 40, -40, -108 - (i % 3) * 18, 2.5, 2.4 + (i % 3) * 0.35, 2.3, Math.PI * 0.5, true);
     }
-    // Right-hand sculpted canyon wall (frames 3D Chase View cleanly without ever blocking Side View camera!)
+    // Right-hand sculpted canyon wall (UV seams rotated AWAY from track z=0; never blocks Side View!)
     for (let i = -1; i < 15; i++) {
       const x = i * 48 - 10;
       const z = 54 + (Math.abs(i * 13) % 18);
       const sx = 1.3 + ((Math.abs(i * 9) % 35) / 100);
       const sy = 1.4 + ((Math.abs(i * 11) % 45) / 100);
-      addMesa(x, -36, z, sx, sy, 1.35, (i * 1.71) % (Math.PI * 2), false);
+      const seamAwayRot = Math.PI + (((Math.abs(i * 17) % 10) - 5) * 0.05);
+      addMesa(x, -36, z, sx, sy, 1.35, seamAwayRot, false);
     }
   }
 
@@ -1321,7 +1384,7 @@ class VoxelDriveGame {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xc97848);
-    this.scene.fog = new THREE.FogExp2(0xc97b49, 0.0028);
+    this.scene.fog = new THREE.FogExp2(0xd8a882, 0.0018);
 
     this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.4, 340);
     this.camPos = new THREE.Vector3(0, 10, 22);
@@ -1330,11 +1393,11 @@ class VoxelDriveGame {
     // Build procedural Golden-Hour Sunset PMREM Environment Map for realistic metallic reflections!
     this._buildGoldenHourEnvMap();
 
-    // Warm golden-hour sunlit lighting rig (Mockup 1 & 2 palette)
-    this.hemiLight = new THREE.HemisphereLight(0xffdfb0, 0x6b3e26, 1.05);
+    // Bright, crisp golden-hour daylight rig (matches & beats Option 2 HD lighting!)
+    this.hemiLight = new THREE.HemisphereLight(0x9ecaff, 0x8c6344, 0.95);
     this.scene.add(this.hemiLight);
 
-    this.sun = new THREE.DirectionalLight(0xffd79e, 2.25);
+    this.sun = new THREE.DirectionalLight(0xffe6bd, 3.2);
     this.sun.position.set(28, 30, 22);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -1351,7 +1414,7 @@ class VoxelDriveGame {
     this.scene.add(this.sun.target);
 
     // Cool twilight rim/fill light from opposite side for dramatic PBR vehicle sculpting
-    this.rimLight = new THREE.DirectionalLight(0x7ab8ff, 0.65);
+    this.rimLight = new THREE.DirectionalLight(0x9ed0ff, 0.75);
     this.rimLight.position.set(-22, 16, -24);
     this.scene.add(this.rimLight);
 
@@ -1426,11 +1489,12 @@ class VoxelDriveGame {
       const bw = Math.max(1, Math.floor(rw * 0.5));
       const bh = Math.max(1, Math.floor(rh * 0.5));
 
+      const rtType = this.renderer.capabilities.isWebGL2 ? THREE.HalfFloatType : THREE.UnsignedByteType;
       const rtOpts = {
         minFilter: THREE.LinearFilter,
         magFilter: THREE.LinearFilter,
         format: THREE.RGBAFormat,
-        type: THREE.UnsignedByteType,
+        type: rtType,
       };
       const sceneRT = new THREE.WebGLRenderTarget(rw, rh, { ...rtOpts, depthBuffer: true });
       const bloomRT1 = new THREE.WebGLRenderTarget(bw, bh, { ...rtOpts, depthBuffer: false });
@@ -1451,7 +1515,7 @@ class VoxelDriveGame {
         depthWrite: false,
         uniforms: {
           tDiffuse: { value: sceneRT.texture },
-          uThreshold: { value: 0.95 },
+          uThreshold: { value: 1.45 },
         },
         vertexShader: baseVS,
         fragmentShader: `
@@ -1465,7 +1529,7 @@ class VoxelDriveGame {
             // Catch only genuinely emissive highlights (LED bars, taillights, additive turbo flame, crash sparks)
             float peak = max(c.r, max(c.g, c.b));
             float sat = peak - min(c.r, min(c.g, c.b));
-            float satGlow = smoothstep(0.93, 1.0, peak) * smoothstep(0.32, 0.72, sat) * 0.75;
+            float satGlow = smoothstep(1.45, 2.0, peak) * smoothstep(0.32, 0.72, sat) * 0.65;
             float w = clamp(max(soft, satGlow), 0.0, 1.0);
             gl_FragColor = vec4(c.rgb * w, 1.0);
           }
@@ -1514,24 +1578,27 @@ class VoxelDriveGame {
         uniforms: {
           tScene: { value: sceneRT.texture },
           tBloom: { value: bloomRT1.texture },
-          uBloomStrength: { value: 0.44 },
+          uBloomStrength: { value: 0.38 },
+          uExposure: { value: 1.12 },
         },
         vertexShader: baseVS,
         fragmentShader: `
           uniform sampler2D tScene;
           uniform sampler2D tBloom;
           uniform float uBloomStrength;
+          uniform float uExposure;
           varying vec2 vUv;
           void main() {
             vec3 base = texture2D(tScene, vUv).rgb;
             vec3 bloom = texture2D(tBloom, vUv).rgb;
-            vec3 col = base + bloom * uBloomStrength;
-            // Subtle warm golden-hour color grade + gentle cinematic vignette
-            col *= vec3(1.03, 1.005, 0.965);
+            vec3 col = (base + bloom * uBloomStrength) * uExposure;
             vec2 d = vUv - 0.5;
-            float vig = 1.0 - dot(d, d) * 0.34;
-            col *= clamp(vig, 0.72, 1.0);
-            gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+            float vig = 1.0 - dot(d, d) * 0.20;
+            col *= clamp(vig, 0.82, 1.0);
+            // ACES Filmic tone mapping + proper linear-to-sRGB gamma encode!
+            col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14);
+            col = pow(clamp(col, 0.0, 1.0), vec3(1.0 / 2.2));
+            gl_FragColor = vec4(col, 1.0);
           }
         `,
       });
@@ -1590,8 +1657,8 @@ class VoxelDriveGame {
     } else if (this.envRT) {
       this.scene.environment = isUltra ? this.envRT.texture : null;
     }
-    this.rimLight.intensity = isUltra ? 0.65 : 0.28;
-    this.sun.intensity = isUltra ? 2.25 : 1.95;
+    this.rimLight.intensity = isUltra ? 0.75 : 0.45;
+    this.sun.intensity = isUltra ? 3.2 : 2.6;
 
     const shadowSz = isUltra ? 2048 : 1024;
     if (this.sun.shadow.mapSize.x !== shadowSz) {
@@ -1623,12 +1690,7 @@ class VoxelDriveGame {
     this.cameraMode = mode === "chase" ? "chase" : "side";
     try { localStorage.setItem(CAM_MODE_KEY, this.cameraMode); } catch (_) {}
     this._syncTogglePills();
-    if (!this.inMenu && !this.inOverview) {
-      this._showBanner(
-        this.cameraMode === "chase" ? "🎥 3D CHASE VIEW" : "📷 SIDE VIEW",
-        this.cameraMode === "chase" ? "Behind-the-tailgate canyon view · Press C to switch" : "Classic elevated side view · Press C to switch"
-      );
-    }
+    // Keep canyon sky & road 100% unobstructed when switching camera mode (active HUD pill already indicates mode!)
   }
 
   _syncTogglePills() {
@@ -1809,13 +1871,14 @@ class VoxelDriveGame {
     this.scene.add(this.showroomGroup);
     this.showroomAngle = 0.55;
 
-    // Sunlit pit-lane concrete turntable pedestal
+    // Bright sunlit pit-lane concrete turntable pedestal
     const padMat = new THREE.MeshStandardMaterial({
       map: this.textures.asphalt512,
       bumpMap: this.textures.asphaltBump,
-      bumpScale: 0.08,
-      roughness: 0.62,
-      metalness: 0.18,
+      bumpScale: 0.06,
+      color: 0xdbe2ec,
+      roughness: 0.52,
+      metalness: 0.16,
     });
     const pad = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.1, 0.42, 36), padMat);
     pad.position.set(0, -0.21, 0);
@@ -1823,17 +1886,22 @@ class VoxelDriveGame {
     this.showroomGroup.add(pad);
 
     const rimRing = new THREE.Mesh(
-      new THREE.TorusGeometry(4.68, 0.08, 8, 48),
-      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.5, roughness: 0.3 })
+      new THREE.TorusGeometry(4.68, 0.09, 10, 56),
+      new THREE.MeshStandardMaterial({ color: 0xfbbf24, emissive: 0xf59e0b, emissiveIntensity: 1.9, roughness: 0.25 })
     );
     rimRing.rotation.x = Math.PI / 2;
-    rimRing.position.y = 0.02;
+    rimRing.position.y = 0.03;
     this.showroomGroup.add(rimRing);
 
-    // Wide sunlit stadium/canyon apron floor under turntable
+    // Dedicated warm showroom fill light so every clearcoat rig gleams on the turntable!
+    const showroomKey = new THREE.PointLight(0xfff1d6, 6.5, 24, 1.4);
+    showroomKey.position.set(5, 6.5, 8);
+    this.showroomGroup.add(showroomKey);
+
+    // Wide sunlit canyon pit-lane apron floor under turntable
     const apron = new THREE.Mesh(
-      new THREE.CylinderGeometry(18, 18, 0.2, 32),
-      new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.85, metalness: 0.1 })
+      new THREE.CylinderGeometry(20, 20, 0.2, 32),
+      new THREE.MeshStandardMaterial({ color: 0x8f7a68, roughness: 0.82, metalness: 0.08 })
     );
     apron.position.y = -0.52;
     apron.receiveShadow = true;
@@ -1900,11 +1968,12 @@ class VoxelDriveGame {
       ? new THREE.MeshStandardMaterial({
           map: hdTex.asphaltDiff,
           normalMap: isUltra ? hdTex.asphaltNor : null,
-          normalScale: new THREE.Vector2(1.7, 1.7),
+          normalScale: new THREE.Vector2(1.2, 1.2),
           roughnessMap: hdTex.asphaltRough,
-          roughness: 0.92,
-          metalness: 0.05,
-          color: 0xc2b9b0,
+          roughness: 0.78,
+          metalness: 0.08,
+          color: 0xd8dce3,
+          envMapIntensity: 1.15,
         })
       : new THREE.MeshStandardMaterial({
           map: isUltra ? this.textures.asphalt512 : this.textures.asphalt,
@@ -1917,11 +1986,11 @@ class VoxelDriveGame {
       ? new THREE.MeshStandardMaterial({
           map: hdTex.cliffDiff,
           normalMap: isUltra ? hdTex.cliffNor : null,
-          normalScale: new THREE.Vector2(1.4, 1.4),
+          normalScale: new THREE.Vector2(1.5, 1.5),
           roughnessMap: hdTex.cliffRough,
-          roughness: 0.94,
+          roughness: 0.92,
           metalness: 0.04,
-          color: 0xd99b6a,
+          color: 0xf4e4d4,
         })
       : new THREE.MeshStandardMaterial({
           map: isUltra ? this.textures.canyonCliff : this.textures.cliff,
@@ -1972,12 +2041,12 @@ class VoxelDriveGame {
       ? new THREE.MeshStandardMaterial({
           map: hdTex.steelDiff,
           normalMap: isUltra ? hdTex.steelNor : null,
-          normalScale: new THREE.Vector2(1.0, 1.0),
+          normalScale: new THREE.Vector2(0.85, 0.85),
           roughnessMap: hdTex.steelRough,
-          roughness: 0.62,
-          metalness: 0.80,
-          color: 0x8a909a,
-          envMapIntensity: 1.3,
+          roughness: 0.35,
+          metalness: 0.65,
+          color: 0xcbd5e1,
+          envMapIntensity: 1.55,
         })
       : new THREE.MeshStandardMaterial({
           color: 0x475569,
@@ -2904,7 +2973,7 @@ class VoxelDriveGame {
     this.inOverview = false;
     document.getElementById("overviewOverlay").classList.add("hidden");
     const lv = LEVELS[this.currentLevelIdx];
-    this._showBanner(`LEVEL ${lv.num}: ${lv.name}`, lv.objective);
+    // Top HUD pill already displays level title & objective — keep canyon sky 100% clear!
   }
 
   loadLevel(idx, keepMenu = false, opts = {}) {
@@ -2962,7 +3031,7 @@ class VoxelDriveGame {
       if (!opts.skipOverview) {
         this._showOverview(level);
       } else {
-        this._showBanner(`LEVEL ${level.num}: ${level.name}`, level.objective);
+        // Top HUD pill already displays level title & objective — keep canyon sky 100% clear!
       }
     }
     this._syncTruckMesh();
@@ -3190,10 +3259,10 @@ class VoxelDriveGame {
       this.showroomAngle += dt * 0.48;
       if (this.showroomRigHolder) this.showroomRigHolder.rotation.y = this.showroomAngle;
       // Frame the rotating 3D vehicle squarely in the upper #garageStage window!
-      this.camera.fov = 38;
+      this.camera.fov = 35;
       this.camera.updateProjectionMatrix();
-      this.camera.position.set(0.8, 3.55, 16.4);
-      this.camera.lookAt(0, -1.42, 0);
+      this.camera.position.set(1.2, 3.1, 17.8);
+      this.camera.lookAt(0, -1.55, 0);
       if (this.skyDome) this.skyDome.position.copy(this.camera.position);
       this.sun.position.set(16, 18, 14);
       this.sun.target.position.set(0, 0.8, 0);
@@ -3219,12 +3288,12 @@ class VoxelDriveGame {
       desiredPos = new THREE.Vector3(lp.entryX - 4, lp.entryY + lp.radius + 5, ch.z + 32);
       desiredLook = new THREE.Vector3(lp.entryX, lp.entryY + lp.radius, ch.z);
     } else if (this.cameraMode === "chase") {
-      // Dynamic Behind-The-Tailgate 3D Chase Camera (Mockup 1 framing!)
-      baseFov = 56;
-      const pullBack = 9.8 + Math.min(3.4, spd * 0.10);
-      const camH = 4.35 + Math.min(1.8, this.physics.airTime * 1.4);
-      desiredPos = new THREE.Vector3(ch.x - pullBack, ch.y + camH, ch.z + 0.55);
-      desiredLook = new THREE.Vector3(ch.x + 15.0 + spd * 0.22, ch.y + 1.85, ch.z);
+      // Heroic Behind-The-Tailgate 3D Chase Camera (matches Option 2 & Mockup 1 framing!)
+      baseFov = 54;
+      const pullBack = 6.9 + Math.min(2.0, spd * 0.055);
+      const camH = 3.05 + Math.min(1.4, this.physics.airTime * 1.1);
+      desiredPos = new THREE.Vector3(ch.x - pullBack, ch.y + camH, ch.z + 0.12);
+      desiredLook = new THREE.Vector3(ch.x + 18.0 + spd * 0.18, ch.y + 1.55, ch.z);
     } else {
       // Classic Elevated Side-Isometric Camera (Mockup 2 framing!)
       const isPortrait = this.camera.aspect < 0.85;
@@ -3669,7 +3738,7 @@ class VoxelDriveGame {
       const entry = {
         id: "VD-" + Date.now().toString(36),
         game: "Voxel Drive Chaos",
-        version: "2.0.0",
+        version: "2.1.0",
         level: lv.num + " " + lv.name,
         truck: this.currentTruckId,
         type,
@@ -3720,7 +3789,7 @@ class VoxelDriveGame {
     const tr = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
     const stars = "★".repeat(p.starsEarned) + "☆".repeat(3 - p.starsEarned);
     const card = [
-      `🚚 Voxel Drive Chaos v2.0.0 HD — Level ${lv.num}`,
+      `🚚 Voxel Drive Chaos v2.1.0 HD — Level ${lv.num}`,
       `${stars} · ${p.elapsed.toFixed(2)}s (Par ${lv.parTime}s)`,
       `Rig: ${tr.name} · Flips: ${p.flips} · Mode: ${this.cameraMode === "chase" ? "3D Chase" : "Side View"} (${this.gfxMode.toUpperCase()})`,
       `Play free on Boring Hub!`,
@@ -3808,7 +3877,7 @@ class VoxelDriveGame {
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "2.0.0",
+      version: "2.1.0",
       bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };
