@@ -128,12 +128,14 @@ function stairs(xStart, yStart, count, stepW, stepH) {
 }
 
 // Breakaway / collapsing tile bridge helper
+let _tileBridgeSeq = 0;
 function tileBridge(xStart, y, count, tileW, type = "fragile", extra = {}) {
+  const prefix = extra.tilePrefix || `${type}_${++_tileBridgeSeq}`;
   const out = [];
   for (let i = 0; i < count; i++) {
     out.push(
       seg(xStart + i * tileW, y, xStart + (i + 1) * tileW - 0.1, y, type, {
-        tileId: `${extra.tilePrefix || type}_${i}`,
+        tileId: `${prefix}_${i}`,
         ...extra,
       })
     );
@@ -676,13 +678,13 @@ export const LEVELS = [
       seg(37, 0, 45, 0, "grass"),
       seg(45, 0, 58, 0, "grass"),
       // Collapsing bridge 1: 90 -> 130 (10 tiles of 4m, drops 0.42s after touch)
-      ...tileBridge(58, 0, 10, 4.0, "collapse", { delay: 0.42 }),
+      ...tileBridge(58, 0, 10, 4.0, "collapse", { delay: 0.42, tilePrefix: "collapse_1" }),
       seg(98, 0, 104, 0, "grass"),
       // Longer-levels extension: extra straight
       seg(104, 0, 126, 0, "grass"),
       seg(126, 0, 144, 0, "grass"),
       // Collapsing bridge 2: 198 -> 226 (7 tiles of 4m, drops 0.36s after touch)
-      ...tileBridge(144, 0, 7, 4.0, "collapse", { delay: 0.36 }),
+      ...tileBridge(144, 0, 7, 4.0, "collapse", { delay: 0.36, tilePrefix: "collapse_2" }),
       seg(172, 0, 186, 0, "finish"),
       // Longer-levels extension: straight + rolling hill
       seg(186, 0, 192, 0, "finish"),
