@@ -37,8 +37,10 @@ export class VoxelPhysics {
     const lv = this.level;
     const tr = this.truck;
     this.elapsed = 0;
+    this.worldTime = 0;
     this.state = "ready"; // "ready" | "playing" | "crashed" | "finished"
     this.crashReason = "";
+    this.lastCrashInfo = null;
 
     // Chassis state
     this.chassis = {
@@ -82,11 +84,21 @@ export class VoxelPhysics {
     }
 
     // Seesaws
-    this.seesaws = lv.seesaws.map((ss) => ({
+    this.seesaws = (lv.seesaws || []).map((ss) => ({
       ...ss,
       angle: 0,
       angVel: 0,
       touched: false,
+    }));
+
+    // Moving shuttle platforms
+    this.platforms = (lv.platforms || []).map((p) => ({
+      ...p,
+      px: p.x1,
+      py: p.y1,
+      pvx: 0,
+      pvy: 0,
+      zOffset: p.zOffset || 0,
     }));
 
     // Obstacles (crates, logs, hurdles, boulders)
@@ -105,7 +117,21 @@ export class VoxelPhysics {
       lastHitTime: -10,
       lastStallTime: -10,
       shake: 0,
+      // Dynamic hazard state (pendulum / crusher / launchPad)
+      theta: 0,
+      bx: o.x,
+      by: o.pivotY != null ? o.pivotY - (o.length || 7) : o.y,
+      bvx: 0,
+      bvy: 0,
+      pressY: (o.roadY || 0) + (o.stroke || 4.5),
+      warning: false,
+      wasDown: false,
+      popTimer: 0,
+      lastLaunchTime: -10,
     }));
+    // Compute initial positions for moving platforms & dynamic hazards at worldTime=0
+    this._stepPlatforms(0);
+    this._stepDynamicHazards(0, false);
 
     // Special spline traversal state (loop-the-loop or 3D spiral)
     this.splineMode = null; // null | { kind: "loop", def, theta, speed } | { kind: "spiral", def, phi, speed }
@@ -187,6 +213,18 @@ export class VoxelPhysics {
       }
     }
 
+    // 2b. Moving shuttle platforms
+    for (const p of this.platforms) {
+      if (Math.abs(z - (p.zOffset || 0)) > 2.4) continue;
+      const half = p.width * 0.5;
+      if (x < p.px - half || x > p.px + half) continue;
+      const sy = p.py;
+      if (sy > yRef + 2.8) continue;
+      if (!best || sy > best.y) {
+        best = { y: sy, nx: 0, ny: 1, type: "movingPlatform", tileId: null, seesaw: null, platform: p };
+      }
+    }
+
     // 3. Static logs & hurdles (act as driveable bumps!)
     for (const o of this.obstacles) {
       if (o.type === "log") {
@@ -230,6 +268,7 @@ export class VoxelPhysics {
     if (this.state === "ready" && (gas || brake || boostHeld)) {
       this.state = "playing";
     }
+    this.worldTime += clampedDt;
     if (this.state === "playing") {
       this.elapsed += clampedDt;
     }
@@ -245,7 +284,7 @@ export class VoxelPhysics {
       this.boostRegenDelay = Math.max(0, this.boostRegenDelay - clampedDt);
     } else if (this.boost < 100) {
       const before = this.boost;
-      this.boost = Math.min(100, this.boost + BOOST_REGEN * clampedDt);
+      this.boost = Math.min(100, this.boost + BOOST_REGEN * (this.truck.boostRegenMult || 1) * clampedDt);
       if (before < 100 && this.boost >= 100) this.onEvent("boost_full", {});
     }
     if (this.isBoosting && !wasBoosting) this.onEvent("boost_start", {});
@@ -261,8 +300,10 @@ export class VoxelPhysics {
         this._stepRigid(subDt, gas, brake, boosting);
         this._stepLogImpacts(subDt);
       }
+      this._stepPlatforms(subDt);
       this._stepTiles(subDt);
       this._stepObstacles(subDt);
+      this._stepDynamicHazards(subDt, true);
       this._checkSpecialEntries();
       this._checkFinishAndCrash();
     }
@@ -312,9 +353,11 @@ export class VoxelPhysics {
           const comp = clamp(pen, 0, tr.suspRest * 1.15);
           w.compression = comp / tr.suspRest;
 
-          // Velocity of wheel mount point
-          const vxMount = ch.vx - ch.angVel * (w.localX * sinA);
-          const vyMount = ch.vy + ch.angVel * (w.localX * cosA);
+          // Velocity of wheel mount point (relative to moving shuttle platform if grounded on one)
+          const pvx = surf.platform ? surf.platform.pvx : 0;
+          const pvy = surf.platform ? surf.platform.pvy : 0;
+          const vxMount = (ch.vx - pvx) - ch.angVel * (w.localX * sinA);
+          const vyMount = (ch.vy - pvy) + ch.angVel * (w.localX * cosA);
           const vn = vxMount * surf.nx + vyMount * surf.ny;
 
           // Spring-damper normal force
@@ -382,6 +425,12 @@ export class VoxelPhysics {
             surf.seesaw.touched = true;
             const prev = seesawTorques.get(surf.seesaw) || 0;
             seesawTorques.set(surf.seesaw, prev + surf.seesawDx * springF * 0.012);
+          }
+
+          if (surf.platform) {
+            // Smooth friction coupling to carry the truck cleanly on moving shuttle platforms
+            const carry = 1 / this.wheels.length;
+            fx += (surf.platform.pvx - ch.vx) * tr.mass * (brake ? 14 : 6.5) * carry;
           }
 
           if (surf.type === "speedZone") {
@@ -473,7 +522,8 @@ export class VoxelPhysics {
       const fwdSpeed = ch.vx * fwdX + ch.vy * fwdY;
       const cap = tr.maxSpeed * BOOST_MAX_MULT;
       if (fwdSpeed < cap) {
-        const thrust = groundedCount > 0 ? tr.mass * 24 : tr.mass * 11; // light kick in air
+        const bMult = tr.boostForceMult || 1.0;
+        const thrust = (groundedCount > 0 ? tr.mass * 24 : tr.mass * 11) * bMult; // light kick in air
         fx += fwdX * thrust;
         fy += fwdY * thrust;
       }
@@ -760,7 +810,8 @@ export class VoxelPhysics {
         this.logHopAssistTimer = 0;
         this.logHopStreak = 0;
 
-        const dmg = Math.round(38 + excess * 4.8);
+        const armor = tr.armorMult || 1.0;
+        const dmg = Math.round((38 + excess * 4.8) / armor);
         this.damage = clamp(this.damage + dmg, 0, 100);
         o.shake = 0.24;
         o.vrot = -15;
@@ -776,7 +827,13 @@ export class VoxelPhysics {
         });
 
         if (this.damage >= 100) {
-          this._triggerCrash("Smashed axle on a log! Too fast!");
+          this._triggerCrash("Ripped apart on a log! Too fast!", {
+            ripApart: true,
+            impactX: o.x,
+            impactY: o.y + 0.4,
+            impactVx: ch.vx * 0.85,
+            impactVy: 9.5,
+          });
         }
       }
     }
@@ -844,6 +901,139 @@ export class VoxelPhysics {
     }
   }
 
+  _stepPlatforms(dt) {
+    for (const p of this.platforms) {
+      const omega = (Math.PI * 2) / (p.period || 5.5);
+      const arg = this.worldTime * omega + (p.phase || 0);
+      const u = 0.5 * (1 - Math.cos(arg));
+      const du = 0.5 * Math.sin(arg) * omega;
+      p.px = p.x1 + (p.x2 - p.x1) * u;
+      p.py = p.y1 + (p.y2 - p.y1) * u;
+      p.pvx = (p.x2 - p.x1) * du;
+      p.pvy = (p.y2 - p.y1) * du;
+    }
+  }
+
+  _stepDynamicHazards(dt, checkCollisions = true) {
+    const ch = this.chassis;
+    const tr = this.truck;
+    const canCollide = checkCollisions && this.state === "playing" && !this.splineMode;
+
+    for (const o of this.obstacles) {
+      if (o.type === "pendulum") {
+        const omega = (Math.PI * 2) / (o.period || 2.8);
+        const arg = this.worldTime * omega + (o.phase || 0);
+        const amp = o.amplitude || 1.06;
+        const len = o.length || 7.4;
+        const theta = Math.sin(arg) * amp;
+        const dTheta = Math.cos(arg) * amp * omega;
+        o.theta = theta;
+        o.bx = o.x + Math.sin(theta) * len;
+        o.by = o.pivotY - Math.cos(theta) * len;
+        o.bvx = Math.cos(theta) * len * dTheta;
+        o.bvy = Math.sin(theta) * len * dTheta;
+
+        if (canCollide && Math.abs(ch.z - (o.zOffset || 0)) <= 2.4) {
+          const dx = ch.x - o.bx;
+          const dy = (ch.y + 0.45) - o.by;
+          const hitR = (o.radius || 1.4) + 1.25;
+          if (dx * dx + dy * dy < hitR * hitR) {
+            this._triggerCrash("Wiped out by a swinging boulder!", {
+              ripApart: true,
+              impactX: o.bx,
+              impactY: o.by,
+              impactVx: o.bvx * 1.15 + ch.vx * 0.45,
+              impactVy: 10.5,
+            });
+            return;
+          }
+        }
+      } else if (o.type === "crusher") {
+        const period = o.period || 2.8;
+        const cyc = (((this.worldTime + (o.phase || 0)) % period) + period) % period;
+        const u = cyc / period;
+        const roadY = o.roadY || 0;
+        const stroke = o.stroke || 4.5;
+        let lift = 1; // 1 = retracted high, 0 = slammed on deck
+        o.warning = false;
+        let isDown = false;
+        if (u < 0.52) {
+          lift = 1;
+        } else if (u < 0.64) {
+          lift = 1 - Math.sin(((u - 0.52) / 0.12) * Math.PI * 3) * 0.04;
+          o.warning = true;
+        } else if (u < 0.74) {
+          const s = (u - 0.64) / 0.10;
+          lift = 1 - s * s; // accelerating hydraulic slam
+          o.warning = true;
+        } else if (u < 0.85) {
+          lift = 0;
+          isDown = true;
+        } else {
+          const r = (u - 0.85) / 0.15;
+          lift = r * r * (3 - 2 * r); // smooth retract
+        }
+        if (isDown && !o.wasDown && checkCollisions) {
+          this.onEvent("crusher_slam", { x: o.x, y: roadY, z: o.zOffset || 0 });
+        }
+        o.wasDown = isDown;
+        o.pressY = roadY + 0.18 + lift * stroke;
+
+        if (canCollide && Math.abs(ch.z - (o.zOffset || 0)) <= 2.4) {
+          const halfW = (o.width || 3.4) * 0.5 + 1.05;
+          if (Math.abs(ch.x - o.x) < halfW && o.pressY < ch.y + 1.15 && ch.y > roadY - 1.5) {
+            this._triggerCrash("Crushed by a hydraulic press!", {
+              ripApart: true,
+              crush: true,
+              impactX: o.x,
+              impactY: o.pressY,
+              impactVx: ch.vx * 0.55,
+              impactVy: 7.5,
+            });
+            return;
+          }
+        }
+      } else if (o.type === "launchPad") {
+        if (o.popTimer > 0) o.popTimer = Math.max(0, o.popTimer - dt);
+        if (canCollide && Math.abs(ch.z - (o.zOffset || 0)) <= 2.4) {
+          const halfW = (o.width || 4.2) * 0.5;
+          if (
+            ch.x >= o.x - halfW &&
+            ch.x <= o.x + halfW &&
+            Math.abs(ch.y - (o.y + tr.wheelRadius + tr.suspRest * 0.5)) < 2.0 &&
+            this.elapsed - o.lastLaunchTime > 0.65
+          ) {
+            o.lastLaunchTime = this.elapsed;
+            o.popTimer = 0.45;
+            ch.vy = Math.max(ch.vy, o.boostVy || 13.8);
+            ch.vx = Math.max(ch.vx + (o.boostVx || 4.5), 18);
+            ch.angVel = clamp(ch.angVel * 0.25 + 0.6, -2, 2);
+            this.onEvent("spring_launch", { x: o.x, y: o.y, z: o.zOffset || 0 });
+          }
+        }
+      } else if (o.type === "hurdle" && canCollide) {
+        // High-speed hurdle smash rips the truck apart instead of stopping dead!
+        const hw = (o.w || 1.2) * 0.5;
+        const armor = tr.armorMult || 1.0;
+        if (
+          ch.x + 1.4 >= o.x - hw &&
+          ch.x - 1.0 <= o.x + hw &&
+          ch.y < o.y + o.h + 1.0 &&
+          ch.vx > 19.5 * armor
+        ) {
+          this._triggerCrash("Ripped apart slamming a barrier too fast!", {
+            ripApart: true,
+            impactX: o.x,
+            impactY: o.y + o.h * 0.5,
+            impactVx: ch.vx * 0.9,
+            impactVy: 9.0,
+          });
+          return;
+        }
+      }
+    }
+  }
+
   _checkFinishAndCrash() {
     const ch = this.chassis;
     const lv = this.level;
@@ -882,17 +1072,34 @@ export class VoxelPhysics {
         const roofY = ch.y + cosA * 1.25;
         const surf = this.sampleSurface(roofX, roofY + 1.0, ch.z);
         if (surf && roofY <= surf.y + 0.18) {
-          this._triggerCrash("Flipped upside down!");
+          const spd = Math.hypot(ch.vx, ch.vy);
+          this._triggerCrash("Flipped upside down!", {
+            ripApart: spd > 8.5,
+            impactX: roofX,
+            impactY: roofY,
+            impactVx: ch.vx * 0.85,
+            impactVy: Math.max(6, Math.abs(ch.vy) * 0.6),
+          });
         }
       }
     }
   }
 
-  _triggerCrash(reason) {
+  _triggerCrash(reason, info = {}) {
     if (this.state === "crashed") return;
     this.state = "crashed";
     this.crashReason = reason;
-    this.onEvent("crash", { reason, x: this.chassis.x, y: this.chassis.y, z: this.chassis.z });
+    this.lastCrashInfo = {
+      reason,
+      x: this.chassis.x,
+      y: this.chassis.y,
+      z: this.chassis.z,
+      vx: this.chassis.vx,
+      vy: this.chassis.vy,
+      ripApart: !!info.ripApart,
+      ...info,
+    };
+    this.onEvent("crash", this.lastCrashInfo);
   }
 
   _evaluateObjective(isFinished) {
