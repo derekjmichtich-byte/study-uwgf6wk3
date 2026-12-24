@@ -1,4 +1,6 @@
 import * as THREE from "./vendor/three.module.min.js";
+import { GLTFLoader } from "./vendor/GLTFLoader.js";
+import { RGBELoader } from "./vendor/RGBELoader.js";
 import { TRUCKS, LEVELS, getLevelOverview } from "./levels.js";
 import { VoxelPhysics } from "./physics.js";
 
@@ -618,14 +620,16 @@ class VoxelAudio {
   }
 }
 
-// ---------- Voxel Truck 3D Builder ----------
-function buildVoxelTruck(spec) {
+// ---------- Voxel Truck 3D Builder (v2.0.0 HD PBR + Sculpted GLB) ----------
+function buildVoxelTruck(spec, hdAssets = null) {
   const root = new THREE.Group();
   const chassisGroup = new THREE.Group();
   root.add(chassisGroup);
+  const hdTex = hdAssets && hdAssets.textures ? hdAssets.textures : null;
+  const hdModels = hdAssets && hdAssets.models ? hdAssets.models : null;
 
-  const mat = (color, rough = 0.55, metal = 0.08) =>
-    new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+  const mat = (color, rough = 0.55, metal = 0.08, envInt = 1.35) =>
+    new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal, envMapIntensity: envInt });
 
   const box = (w, h, d, material, x, y, z, parent = chassisGroup) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
@@ -636,21 +640,35 @@ function buildVoxelTruck(spec) {
     return m;
   };
 
-  const emMat = (color, emissive, emInt = 1.6, rough = 0.2, metal = 0.1) =>
+  const emMat = (color, emissive, emInt = 1.8, rough = 0.2, metal = 0.1) =>
     new THREE.MeshStandardMaterial({ color, emissive, emissiveIntensity: emInt, roughness: rough, metalness: metal });
-  const darkFrame = mat(0x1e242e, 0.55, 0.52);
-  const cabMat = mat(spec.cabColor, spec.id === "voltWedge" ? 0.22 : 0.32, spec.id === "voltWedge" ? 0.88 : 0.45);
-  const stripeMat = mat(spec.stripeColor, 0.35, 0.38);
-  const bedMat = mat(spec.bedColor, 0.42, 0.32);
-  const accentMat = mat(spec.accentColor, 0.32, 0.45);
-  const glassMat = mat(0x112033, 0.12, 0.75);
-  const lightMat = emMat(0xfffbeb, 0xfef08a, 1.9);
-  const tailMat = emMat(0xff2a3c, 0xff1e33, 1.8);
-  const cyanLedMat = emMat(0x67e8f9, 0x22d3ee, 2.2);
-  const chromeMat = mat(0xe2e8f0, 0.16, 0.92);
+  const darkFrame = hdTex && hdTex.steelDiff
+    ? new THREE.MeshStandardMaterial({
+        color: 0x424a58,
+        map: hdTex.steelDiff,
+        normalMap: hdTex.steelNor,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: hdTex.steelRough,
+        roughness: 0.52,
+        metalness: 0.78,
+        envMapIntensity: 1.4,
+      })
+    : mat(0x1e242e, 0.55, 0.52);
+  const cabMat = mat(spec.cabColor, spec.id === "voltWedge" ? 0.18 : 0.24, spec.id === "voltWedge" ? 0.90 : 0.56, 1.55);
+  const stripeMat = mat(spec.stripeColor, 0.28, 0.45, 1.45);
+  const bedMat = mat(spec.bedColor, 0.34, 0.40, 1.4);
+  const accentMat = mat(spec.accentColor, 0.26, 0.52, 1.5);
+  const glassMat = mat(0x0c1a2e, 0.08, 0.86, 1.85);
+  const lightMat = emMat(0xfffbeb, 0xfef08a, 2.2);
+  const tailMat = emMat(0xff2a3c, 0xff1e33, 2.2);
+  const cyanLedMat = emMat(0x67e8f9, 0x22d3ee, 2.5);
+  const chromeMat = mat(0xe2e8f0, 0.12, 0.94, 1.85);
 
-  // Main chassis underframe
-  box(spec.chassisW, 0.36, spec.chassisD * 0.85, darkFrame, 0, -0.05, 0);
+  // Main chassis underframe (skip for bigfoot when sculpted GLB chassis is active)
+  const useBigfootGLB = spec.id === "bigfoot" && hdModels && hdModels.monsterTruck;
+  if (!useBigfootGLB) {
+    box(spec.chassisW, 0.36, spec.chassisD * 0.85, darkFrame, 0, -0.05, 0);
+  }
 
   if (spec.id === "hauler6x6") {
     // Drive Mad iconic 6x6 Flatbed Hauler: blocky white/yellow cab in front + pink/white slatted flatbed behind!
@@ -684,8 +702,48 @@ function buildVoxelTruck(spec) {
     // Tail lights
     box(0.1, 0.2, 0.28, tailMat, -1.9, 0.26, 0.55);
     box(0.1, 0.2, 0.28, tailMat, -1.9, 0.26, -0.55);
+  } else if (useBigfootGLB) {
+    // Real sculpted 8,884-tri Monster Truck GLB (crimson metallic PBR, roll cage, VXL-CHAOS plate, quad LED taillights)
+    const glbRig = hdModels.monsterTruck.clone(true);
+    glbRig.rotation.y = -Math.PI / 2; // Align -Z front of GLB to +X track direction
+    glbRig.scale.setScalar(0.86);
+    glbRig.position.set(0.02, -0.34, 0);
+    glbRig.traverse((child) => {
+      if (child.name && /^wheel_(fl|fr|rl|rr)/.test(child.name)) {
+        child.visible = false; // Real articulated suspension wheelAssemblies drive the 4 knobby tires below!
+        return;
+      }
+      if (!child.isMesh) return;
+      child.castShadow = true;
+      child.receiveShadow = true;
+      const mName = child.material && child.material.name ? child.material.name : "";
+      if (mName === "truck_paint_crimson") {
+        child.material = new THREE.MeshStandardMaterial({
+          color: 0xd91f28,
+          roughness: 0.20,
+          metalness: 0.62,
+          envMapIntensity: 1.65,
+        });
+      } else if (mName === "truck_chrome") {
+        child.material = chromeMat;
+      } else if (mName === "truck_steel") {
+        child.material = darkFrame;
+      } else if (mName === "truck_glass") {
+        child.material = glassMat;
+      } else if (mName === "truck_taillight") {
+        child.material = tailMat;
+      } else if (mName === "truck_headlight") {
+        child.material = lightMat;
+      } else if (mName === "truck_plate") {
+        child.material = emMat(0xfef08a, 0xfacc15, 1.35, 0.35, 0.2);
+      } else if (child.material && child.material.isMeshStandardMaterial) {
+        child.material = child.material.clone();
+        child.material.envMapIntensity = 1.4;
+      }
+    });
+    chassisGroup.add(glbRig);
   } else if (spec.id === "bigfoot") {
-    // Bigfoot Monster: lifted red & royal-blue pickup body
+    // Fallback procedural Bigfoot Monster before GLB finishes loading
     box(3.35, 0.62, spec.chassisD, cabMat, 0, 0.44, 0);
     box(3.40, 0.22, spec.chassisD + 0.04, stripeMat, 0, 0.42, 0);
     // Raised pickup cab
@@ -864,8 +922,17 @@ function buildVoxelTruck(spec) {
   }
 
   // Build sculpted 12-lug knobby tires & visible coilover suspension shocks per axle
-  const tireMat = mat(0x1b1f27, 0.88, 0.06);
-  const treadMat = mat(0x111419, 0.94, 0.04);
+  const tireMat = hdTex && hdTex.boulderNor
+    ? new THREE.MeshStandardMaterial({
+        color: 0x1b1f27,
+        normalMap: hdTex.boulderNor,
+        normalScale: new THREE.Vector2(0.38, 0.38),
+        roughness: 0.86,
+        metalness: 0.08,
+        envMapIntensity: 0.9,
+      })
+    : mat(0x1b1f27, 0.88, 0.06, 0.9);
+  const treadMat = mat(0x111419, 0.94, 0.05, 0.7);
   const rimMat = mat(spec.id === "bigfoot" ? 0xfacc15 : spec.id === "apexRally" ? 0xef4444 : 0xdbe4ee, 0.22, 0.82);
   const coilMat = mat(spec.id === "bigfoot" ? 0xfacc15 : spec.id === "duneRipper" ? 0xf97316 : 0x38bdf8, 0.28, 0.65);
 
@@ -983,6 +1050,18 @@ class VoxelDriveGame {
     this._crashOverlayTimer = null;
     this._finishOverlayTimer = null;
 
+    this.hdAssets = {
+      ready: false,
+      hdriLoaded: false,
+      hdrBgTex: null,
+      hdrEnvRT: null,
+      textures: {},
+      models: {},
+      textureCount: 0,
+      modelCount: 0,
+      error: null,
+    };
+
     this._initThree();
     this._initPostProcessing();
     this._initSkyAndBackdrop();
@@ -992,10 +1071,206 @@ class VoxelDriveGame {
     this._syncAdFreeBadge();
     this._renderMenuCards();
     this.loadLevel(this.currentLevelIdx, true, { skipOverview: true });
+    this._loadHDAssets();
 
     this.lastTime = performance.now();
     this._exposeQAHooks();
     requestAnimationFrame((t) => this._loop(t));
+  }
+
+  async _loadHDAssets() {
+    const texLoader = new THREE.TextureLoader();
+    const gltfLoader = new GLTFLoader();
+    const rgbeLoader = new RGBELoader();
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy ? this.renderer.capabilities.getMaxAnisotropy() : 4);
+
+    const loadTex = (path, isColor, repeatX = 1, repeatY = 1) =>
+      new Promise((resolve, reject) => {
+        texLoader.load(
+          path,
+          (t) => {
+            t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            t.repeat.set(repeatX, repeatY);
+            t.anisotropy = maxAniso;
+            if (isColor) t.colorSpace = THREE.SRGBColorSpace;
+            resolve(t);
+          },
+          undefined,
+          reject
+        );
+      });
+
+    const loadGLB = (path) =>
+      new Promise((resolve, reject) => {
+        gltfLoader.load(path, (gltf) => resolve(gltf.scene), undefined, reject);
+      });
+
+    const loadHDR = (path) =>
+      new Promise((resolve, reject) => {
+        rgbeLoader.load(
+          path,
+          (hdr) => {
+            hdr.mapping = THREE.EquirectangularReflectionMapping;
+            resolve(hdr);
+          },
+          undefined,
+          reject
+        );
+      });
+
+    try {
+      const [
+        hdrTex,
+        asphaltDiff, asphaltNor, asphaltRough,
+        cliffDiff, cliffNor, cliffRough,
+        boulderDiff, boulderNor, boulderRough,
+        steelDiff, steelNor, steelRough,
+        monsterTruck, gantryTruss, boulderJagged, canyonMesa,
+      ] = await Promise.all([
+        loadHDR("./assets/hdri/sunset_canyon_1k.hdr"),
+        loadTex("./assets/textures/asphalt_diff.jpg", true, 3, 1.5),
+        loadTex("./assets/textures/asphalt_nor.jpg", false, 3, 1.5),
+        loadTex("./assets/textures/asphalt_rough.jpg", false, 3, 1.5),
+        loadTex("./assets/textures/cliff_diff.jpg", true, 2, 2),
+        loadTex("./assets/textures/cliff_nor.jpg", false, 2, 2),
+        loadTex("./assets/textures/cliff_rough.jpg", false, 2, 2),
+        loadTex("./assets/textures/boulder_diff.jpg", true, 1.5, 1.5),
+        loadTex("./assets/textures/boulder_nor.jpg", false, 1.5, 1.5),
+        loadTex("./assets/textures/boulder_rough.jpg", false, 1.5, 1.5),
+        loadTex("./assets/textures/steel_diff.jpg", true, 2, 2),
+        loadTex("./assets/textures/steel_nor.jpg", false, 2, 2),
+        loadTex("./assets/textures/steel_rough.jpg", false, 2, 2),
+        loadGLB("./assets/models/monster_truck.glb"),
+        loadGLB("./assets/models/gantry_truss.glb"),
+        loadGLB("./assets/models/boulder_jagged.glb"),
+        loadGLB("./assets/models/canyon_mesa.glb"),
+      ]);
+
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      pmrem.compileEquirectangularShader();
+      const hdrEnvRT = pmrem.fromEquirectangular(hdrTex);
+      pmrem.dispose();
+
+      this.hdAssets.hdrBgTex = hdrTex;
+      this.hdAssets.hdrEnvRT = hdrEnvRT;
+      this.hdAssets.hdriLoaded = true;
+      this.hdAssets.textures = {
+        asphaltDiff, asphaltNor, asphaltRough,
+        cliffDiff, cliffNor, cliffRough,
+        boulderDiff, boulderNor, boulderRough,
+        steelDiff, steelNor, steelRough,
+      };
+      this.hdAssets.textureCount = 12;
+      this.hdAssets.models = {
+        monsterTruck,
+        gantryTruss,
+        boulderJagged,
+        canyonMesa,
+      };
+      this.hdAssets.modelCount = 4;
+      this.hdAssets.ready = true;
+
+      // Activate REAL sunset HDRI sky & metallic environment reflections!
+      this.scene.background = hdrTex;
+      if ("backgroundIntensity" in this.scene) this.scene.backgroundIntensity = 0.54;
+      if (this.scene.backgroundRotation) this.scene.backgroundRotation.y = Math.PI * 0.72;
+      if (this.scene.environmentRotation) this.scene.environmentRotation.y = Math.PI * 0.72;
+      if ("environmentIntensity" in this.scene) this.scene.environmentIntensity = this.gfxMode === "ultra" ? 1.05 : 0.75;
+      this.scene.environment = hdrEnvRT.texture;
+      if (this.skyDome) this.skyDome.visible = false;
+
+      // Upgrade canyon backdrop to sculpted canyon_mesa.glb + Poly Haven cliff PBR maps!
+      this._upgradeBackdropToHD();
+
+      // Upgrade active level & truck & Garage showroom seamlessly without resetting physics!
+      this._rebuildShowroomVehicle();
+      if (this.physics) {
+        const keepMenu = this.inMenu;
+        const keepOv = this.inOverview;
+        const lv = LEVELS[this.currentLevelIdx];
+        this._clearWorld();
+        this._buildLevelMesh(lv);
+        const spec = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
+        this.truckObj = buildVoxelTruck(spec, this.hdAssets);
+        this.worldGroup.add(this.truckObj.root);
+        this.inMenu = keepMenu;
+        this.inOverview = keepOv;
+        this._syncTruckMesh();
+      }
+    } catch (err) {
+      this.hdAssets.error = String(err && err.message ? err.message : err);
+      console.warn("[VoxelDrive v2.0 HD] Fallback to procedural assets:", err);
+    }
+  }
+
+  _upgradeBackdropToHD() {
+    if (!this.hdAssets.ready || !this.backdropGroup) return;
+    const tex = this.hdAssets.textures;
+    const mesaModel = this.hdAssets.models.canyonMesa;
+    if (!mesaModel) return;
+
+    while (this.backdropGroup.children.length > 0) {
+      this.backdropGroup.remove(this.backdropGroup.children[0]);
+    }
+    this.clouds = [];
+
+    const cliffMat = new THREE.MeshStandardMaterial({
+      map: tex.cliffDiff,
+      normalMap: tex.cliffNor,
+      normalScale: new THREE.Vector2(1.45, 1.45),
+      roughnessMap: tex.cliffRough,
+      roughness: 0.94,
+      metalness: 0.04,
+      color: 0xd99b6a,
+    });
+    const farCliffMat = cliffMat.clone();
+    farCliffMat.color = new THREE.Color(0xc28056);
+
+    const floorMat = new THREE.MeshStandardMaterial({
+      map: tex.cliffDiff,
+      roughness: 0.96,
+      color: 0x7e4a2b,
+    });
+    const canyonFloor = new THREE.Mesh(new THREE.PlaneGeometry(1100, 520), floorMat);
+    canyonFloor.rotation.x = -Math.PI / 2;
+    canyonFloor.position.set(220, -34, 0);
+    this.backdropGroup.add(canyonFloor);
+
+    const addMesa = (x, y, z, sx, sy, sz, ry, isFar = false) => {
+      const m = mesaModel.clone(true);
+      m.traverse((child) => {
+        if (child.isMesh) {
+          child.material = isFar ? farCliffMat : cliffMat;
+          child.receiveShadow = !isFar;
+        }
+      });
+      m.position.set(x, y, z);
+      m.scale.set(sx, sy, sz);
+      m.rotation.y = ry;
+      this.backdropGroup.add(m);
+    };
+
+    // Left/background sculpted Poly Haven canyon wall range (visible in BOTH Side View & 3D Chase View)
+    for (let i = -2; i < 16; i++) {
+      const x = i * 44 - 30;
+      const z = -44 - (Math.abs(i * 17) % 18);
+      const sx = 1.25 + ((Math.abs(i * 7) % 35) / 100);
+      const sy = 1.35 + ((Math.abs(i * 13) % 45) / 100);
+      const sz = 1.25 + ((Math.abs(i * 11) % 30) / 100);
+      addMesa(x, -36, z, sx, sy, sz, (i * 1.37) % (Math.PI * 2), false);
+    }
+    // Far-back towering silhouette mesas for deep canyon parallax
+    for (let i = -2; i < 11; i++) {
+      addMesa(i * 72 - 40, -40, -108 - (i % 3) * 18, 2.5, 2.4 + (i % 3) * 0.35, 2.3, (i * 2.1) % (Math.PI * 2), true);
+    }
+    // Right-hand sculpted canyon wall (frames 3D Chase View cleanly without ever blocking Side View camera!)
+    for (let i = -1; i < 15; i++) {
+      const x = i * 48 - 10;
+      const z = 54 + (Math.abs(i * 13) % 18);
+      const sx = 1.3 + ((Math.abs(i * 9) % 35) / 100);
+      const sy = 1.4 + ((Math.abs(i * 11) % 45) / 100);
+      addMesa(x, -36, z, sx, sy, 1.35, (i * 1.71) % (Math.PI * 2), false);
+    }
   }
 
   _loadSave() {
@@ -1046,7 +1321,7 @@ class VoxelDriveGame {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0xc97848);
-    this.scene.fog = new THREE.FogExp2(0xd88c58, 0.0046);
+    this.scene.fog = new THREE.FogExp2(0xc97b49, 0.0028);
 
     this.camera = new THREE.PerspectiveCamera(44, window.innerWidth / window.innerHeight, 0.4, 340);
     this.camPos = new THREE.Vector3(0, 10, 22);
@@ -1176,7 +1451,7 @@ class VoxelDriveGame {
         depthWrite: false,
         uniforms: {
           tDiffuse: { value: sceneRT.texture },
-          uThreshold: { value: 0.90 },
+          uThreshold: { value: 0.95 },
         },
         vertexShader: baseVS,
         fragmentShader: `
@@ -1309,7 +1584,10 @@ class VoxelDriveGame {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMappingExposure = isUltra ? 1.12 : 1.04;
 
-    if (this.envRT) {
+    if (this.hdAssets && this.hdAssets.hdrEnvRT) {
+      this.scene.environment = this.hdAssets.hdrEnvRT.texture;
+      if ("environmentIntensity" in this.scene) this.scene.environmentIntensity = isUltra ? 1.05 : 0.72;
+    } else if (this.envRT) {
       this.scene.environment = isUltra ? this.envRT.texture : null;
     }
     this.rimLight.intensity = isUltra ? 0.65 : 0.28;
@@ -1333,7 +1611,7 @@ class VoxelDriveGame {
       this._clearWorld();
       this._buildLevelMesh(lv);
       const spec = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
-      this.truckObj = buildVoxelTruck(spec);
+      this.truckObj = buildVoxelTruck(spec, this.hdAssets);
       this.worldGroup.add(this.truckObj.root);
       this.inMenu = keepMenu;
       this.inOverview = keepOv;
@@ -1572,7 +1850,7 @@ class VoxelDriveGame {
       this.showroomRigHolder.remove(this.showroomRigHolder.children[0]);
     }
     const spec = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
-    const rig = buildVoxelTruck(spec);
+    const rig = buildVoxelTruck(spec, this.hdAssets);
     // Position tires resting cleanly on turntable y = 0
     for (const wa of rig.wheelAssemblies) {
       wa.axleGroup.position.set(wa.ax, -spec.suspRest * 0.72, 0);
@@ -1614,21 +1892,44 @@ class VoxelDriveGame {
     const trackW = 5.4;
     const isUltra = this.gfxMode === "ultra";
 
-    // High-res PBR road & canyon materials (bump maps active in ULTRA mode!)
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: isUltra ? this.textures.asphalt512 : this.textures.asphalt,
-      bumpMap: isUltra ? this.textures.asphaltBump : null,
-      bumpScale: isUltra ? 0.12 : 0,
-      roughness: 0.72,
-      metalness: 0.12,
-    });
-    const cliffMat = new THREE.MeshStandardMaterial({
-      map: isUltra ? this.textures.canyonCliff : this.textures.cliff,
-      bumpMap: isUltra ? this.textures.rockBump : null,
-      bumpScale: isUltra ? 0.18 : 0,
-      roughness: 0.9,
-      metalness: 0.04,
-    });
+    // Real Poly Haven Photoscanned PBR road & canyon materials (with procedural fallback before load)
+    const hdTex = this.hdAssets && this.hdAssets.ready ? this.hdAssets.textures : null;
+    const hdModels = this.hdAssets && this.hdAssets.ready ? this.hdAssets.models : null;
+
+    const roadMat = hdTex
+      ? new THREE.MeshStandardMaterial({
+          map: hdTex.asphaltDiff,
+          normalMap: isUltra ? hdTex.asphaltNor : null,
+          normalScale: new THREE.Vector2(1.7, 1.7),
+          roughnessMap: hdTex.asphaltRough,
+          roughness: 0.92,
+          metalness: 0.05,
+          color: 0xc2b9b0,
+        })
+      : new THREE.MeshStandardMaterial({
+          map: isUltra ? this.textures.asphalt512 : this.textures.asphalt,
+          bumpMap: isUltra ? this.textures.asphaltBump : null,
+          bumpScale: isUltra ? 0.12 : 0,
+          roughness: 0.72,
+          metalness: 0.12,
+        });
+    const cliffMat = hdTex
+      ? new THREE.MeshStandardMaterial({
+          map: hdTex.cliffDiff,
+          normalMap: isUltra ? hdTex.cliffNor : null,
+          normalScale: new THREE.Vector2(1.4, 1.4),
+          roughnessMap: hdTex.cliffRough,
+          roughness: 0.94,
+          metalness: 0.04,
+          color: 0xd99b6a,
+        })
+      : new THREE.MeshStandardMaterial({
+          map: isUltra ? this.textures.canyonCliff : this.textures.cliff,
+          bumpMap: isUltra ? this.textures.rockBump : null,
+          bumpScale: isUltra ? 0.18 : 0,
+          roughness: 0.9,
+          metalness: 0.04,
+        });
     const rampMat = new THREE.MeshStandardMaterial({
       map: this.textures.ramp,
       bumpMap: isUltra ? this.textures.steelBump : null,
@@ -1649,18 +1950,40 @@ class VoxelDriveGame {
       roughness: 0.45,
       metalness: 0.35,
     });
-    const steelMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      bumpMap: isUltra ? this.textures.steelBump : null,
-      bumpScale: isUltra ? 0.06 : 0,
-      roughness: 0.36,
-      metalness: 0.78,
-    });
-    const guardrailMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.42,
-      metalness: 0.68,
-    });
+    const steelMat = hdTex
+      ? new THREE.MeshStandardMaterial({
+          map: hdTex.steelDiff,
+          normalMap: isUltra ? hdTex.steelNor : null,
+          normalScale: new THREE.Vector2(1.15, 1.15),
+          roughnessMap: hdTex.steelRough,
+          roughness: 0.60,
+          metalness: 0.82,
+          color: 0x7a808a,
+          envMapIntensity: 1.35,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0x334155,
+          bumpMap: isUltra ? this.textures.steelBump : null,
+          bumpScale: isUltra ? 0.06 : 0,
+          roughness: 0.36,
+          metalness: 0.78,
+        });
+    const guardrailMat = hdTex
+      ? new THREE.MeshStandardMaterial({
+          map: hdTex.steelDiff,
+          normalMap: isUltra ? hdTex.steelNor : null,
+          normalScale: new THREE.Vector2(1.0, 1.0),
+          roughnessMap: hdTex.steelRough,
+          roughness: 0.62,
+          metalness: 0.80,
+          color: 0x8a909a,
+          envMapIntensity: 1.3,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0x475569,
+          roughness: 0.42,
+          metalness: 0.68,
+        });
 
     // 1. Track Segments
     for (const s of level.segments) {
@@ -1830,14 +2153,24 @@ class VoxelDriveGame {
     // 4. Obstacles (logs, crates, hurdles, boulders, + v1.4.0 pendulums, crushers, launchPads)
     const logMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.85 });
     const hurdleMat = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.5, metalness: 0.2 });
-    const boulderMat = new THREE.MeshStandardMaterial({
-      color: 0x57534e,
-      bumpMap: isUltra ? this.textures.rockBump : null,
-      bumpScale: isUltra ? 0.22 : 0,
-      roughness: 0.88,
-      metalness: 0.08,
-      flatShading: true,
-    });
+    const boulderMat = hdTex
+      ? new THREE.MeshStandardMaterial({
+          map: hdTex.boulderDiff,
+          normalMap: isUltra ? hdTex.boulderNor : null,
+          normalScale: new THREE.Vector2(1.45, 1.45),
+          roughnessMap: hdTex.boulderRough,
+          roughness: 0.92,
+          metalness: 0.06,
+          color: 0xa69483,
+        })
+      : new THREE.MeshStandardMaterial({
+          color: 0x57534e,
+          bumpMap: isUltra ? this.textures.rockBump : null,
+          bumpScale: isUltra ? 0.22 : 0,
+          roughness: 0.88,
+          metalness: 0.08,
+          flatShading: true,
+        });
     const chainMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.32, metalness: 0.85 });
     const shadowDiscMat = new THREE.MeshBasicMaterial({ color: 0x090b10, transparent: true, opacity: 0.48, depthWrite: false });
     const launchGlowMat = new THREE.MeshStandardMaterial({
@@ -1877,84 +2210,75 @@ class VoxelDriveGame {
         this.worldGroup.add(mesh);
         this.obstacleMeshes.set(i, mesh);
       } else if (o.type === "boulder") {
-        const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(o.r, 0), boulderMat);
+        let mesh;
+        if (hdModels && hdModels.boulderJagged) {
+          mesh = hdModels.boulderJagged.clone(true);
+          mesh.scale.setScalar((o.r || 1.2) / 1.75);
+          mesh.traverse((c) => {
+            if (c.isMesh) {
+              c.castShadow = true;
+              c.receiveShadow = true;
+              if (c.material && c.material.name === "boulder_rock") c.material = boulderMat;
+            }
+          });
+        } else {
+          mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(o.r, 0), boulderMat);
+          mesh.castShadow = true;
+        }
         mesh.position.set(o.x, o.y, 0);
-        mesh.castShadow = true;
         this.worldGroup.add(mesh);
         this.obstacleMeshes.set(i, mesh);
       } else if (o.type === "pendulum") {
-        // Open Steel-Truss Gantry Arch + Alternating Oval Steel Chain Links + Jagged Multi-Cluster Rock Boulder!
+        // Real Sculpted X-Braced Steel-Truss Gantry (.glb) + Alternating Oval Steel Chain Links + Jagged Poly Haven Boulder (.glb)!
         const pz = o.zOffset || 0;
         const pivotY = o.pivotY || 9.2;
         const roadY = pivotY - (o.length || 7.4) - (o.radius || 1.4) - 0.35;
-        const gantryH = pivotY - roadY + 2.0;
-        const gantryGrp = new THREE.Group();
-        gantryGrp.position.set(o.x, 0, pz);
+        const gantryH = Math.max(7.0, pivotY - roadY);
 
-        const trussW = 0.86;
-        const bayCount = Math.max(4, Math.round(gantryH / 2.2));
-        const bayH = gantryH / bayCount;
-        const diagLen = Math.hypot(trussW, bayH);
-        const diagAng = Math.atan2(trussW, bayH);
-
-        for (const side of [-1, 1]) {
-          const zCol = side * (trackW * 0.5 + 1.05);
-          // 4 open steel corner columns per tower
-          for (const cxOff of [-trussW * 0.5, trussW * 0.5]) {
-            for (const czOff of [-trussW * 0.5, trussW * 0.5]) {
-              const col = new THREE.Mesh(new THREE.BoxGeometry(0.16, gantryH, 0.16), steelMat);
-              col.position.set(cxOff, roadY + gantryH * 0.5 - 0.8, zCol + czOff);
-              col.castShadow = true;
-              gantryGrp.add(col);
+        if (hdModels && hdModels.gantryTruss) {
+          const gantry = hdModels.gantryTruss.clone(true);
+          gantry.position.set(o.x, roadY, pz);
+          // gantry_truss.glb spans X from -7.03..+7.03 (height ~9.45 to beam); rotate Y=PI/2 to span Z across our +X track!
+          gantry.rotation.y = Math.PI / 2;
+          gantry.scale.set(0.62, gantryH / 9.45, 0.78);
+          gantry.traverse((c) => {
+            if (c.isMesh) {
+              c.castShadow = true;
+              c.receiveShadow = true;
+              if (c.material && c.material.name === "gantry_steel") {
+                c.material = steelMat;
+              }
             }
+          });
+          this.worldGroup.add(gantry);
+        } else {
+          const gantryGrp = new THREE.Group();
+          gantryGrp.position.set(o.x, 0, pz);
+          const zSpan = trackW * 0.5 + 1.05;
+          for (const side of [-1, 1]) {
+            const col = new THREE.Mesh(new THREE.BoxGeometry(0.65, gantryH + 1.5, 0.65), steelMat);
+            col.position.set(0, roadY + gantryH * 0.5, side * zSpan);
+            col.castShadow = true;
+            gantryGrp.add(col);
           }
-          // Horizontal cross-members & diagonal X-bracing
-          for (let b = 0; b < bayCount; b++) {
-            const by = roadY - 0.8 + b * bayH;
-            const ringX = new THREE.Mesh(new THREE.BoxGeometry(trussW, 0.12, 0.12), steelMat);
-            ringX.position.set(0, by + bayH, zCol + trussW * 0.5);
-            gantryGrp.add(ringX);
-            const ringX2 = ringX.clone();
-            ringX2.position.z = zCol - trussW * 0.5;
-            gantryGrp.add(ringX2);
-
-            const diag1 = new THREE.Mesh(new THREE.BoxGeometry(0.10, diagLen, 0.10), steelMat);
-            diag1.position.set(0, by + bayH * 0.5, zCol + trussW * 0.5);
-            diag1.rotation.z = (b % 2 === 0 ? 1 : -1) * diagAng;
-            gantryGrp.add(diag1);
-            const diag2 = new THREE.Mesh(new THREE.BoxGeometry(0.10, diagLen, 0.10), steelMat);
-            diag2.position.set(0, by + bayH * 0.5, zCol - trussW * 0.5);
-            diag2.rotation.z = (b % 2 === 0 ? -1 : 1) * diagAng;
-            gantryGrp.add(diag2);
-          }
-          // Yellow-black hazard concrete footing
-          const collar = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.15, 1.18), hazardMat);
-          collar.position.set(0, roadY + 0.45, zCol);
-          collar.castShadow = true;
-          gantryGrp.add(collar);
+          const topBeam = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, trackW + 3.2), hazardMat);
+          topBeam.position.set(0, pivotY + 0.52, 0);
+          topBeam.castShadow = true;
+          gantryGrp.add(topBeam);
+          this.worldGroup.add(gantryGrp);
         }
-        // Overhead yellow-and-black steel truss cross-beam
-        const topBeam = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, trackW + 3.2), hazardMat);
-        topBeam.position.set(0, pivotY + 0.52, 0);
-        topBeam.castShadow = true;
-        gantryGrp.add(topBeam);
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.35, 10), steelMat);
-        hub.rotation.x = Math.PI / 2;
-        hub.position.set(0, pivotY, 0);
-        gantryGrp.add(hub);
-        this.worldGroup.add(gantryGrp);
 
-        // Pivoting chain (alternating oval steel torus links) + jagged multi-cluster rock boulder!
+        // Pivoting chain (alternating oval steel torus links) + sculpted Poly Haven boulder_jagged.glb!
         const armGrp = new THREE.Group();
         armGrp.position.set(o.x, pivotY, pz);
         const len = o.length || 7.4;
         const r = o.radius || 1.4;
         const linkCount = Math.max(9, Math.round((len - r * 0.65) / 0.44));
-        const linkGeo = new THREE.TorusGeometry(0.20, 0.068, 6, 10);
+        const linkGeo = new THREE.TorusGeometry(0.18, 0.058, 8, 12);
         for (let k = 0; k < linkCount; k++) {
           const ly = -(k + 0.5) * ((len - r * 0.55) / linkCount);
           const link = new THREE.Mesh(linkGeo, chainMat);
-          link.scale.set(0.75, 1.28, 1.0);
+          link.scale.set(0.78, 1.30, 0.95);
           link.rotation.y = k % 2 === 0 ? 0 : Math.PI / 2;
           link.position.set(0, ly, 0);
           link.castShadow = true;
@@ -1963,31 +2287,24 @@ class VoxelDriveGame {
 
         const ballGrp = new THREE.Group();
         ballGrp.position.set(0, -len, 0);
-        const stoneMats = [
-          new THREE.MeshStandardMaterial({ color: 0x78716c, bumpMap: isUltra ? this.textures.rockBump : null, bumpScale: isUltra ? 0.24 : 0, roughness: 0.86, metalness: 0.08, flatShading: true }),
-          new THREE.MeshStandardMaterial({ color: 0x5c5652, roughness: 0.90, metalness: 0.06, flatShading: true }),
-          new THREE.MeshStandardMaterial({ color: 0x92877d, roughness: 0.82, metalness: 0.10, flatShading: true }),
-        ];
-        const core = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), stoneMats[0]);
-        core.castShadow = true;
-        core.receiveShadow = true;
-        ballGrp.add(core);
-        // 16 jagged multi-cluster faceted rock chunks catching warm golden rim light!
-        const rockGeo = new THREE.DodecahedronGeometry(r * 0.36, 0);
-        const rockDirs = [
-          [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1],
-          [0.72,0.68,0.35], [-0.72,0.62,-0.45], [0.64,-0.68,-0.45], [-0.62,-0.64,0.55],
-          [0.45,0.45,-0.78], [-0.48,0.52,0.72], [0.55,-0.42,0.72], [-0.52,-0.48,-0.72],
-          [0.85,-0.32,0.22], [-0.85,0.28,-0.22],
-        ];
-        for (let rk = 0; rk < rockDirs.length; rk++) {
-          const [dx, dy, dz] = rockDirs[rk];
-          const ch = new THREE.Mesh(rockGeo, stoneMats[rk % stoneMats.length]);
-          ch.position.set(dx * r * 0.68, dy * r * 0.68, dz * r * 0.68);
-          ch.scale.set(0.85 + (rk % 3) * 0.22, 0.78 + ((rk + 1) % 3) * 0.24, 0.82 + ((rk + 2) % 3) * 0.2);
-          ch.rotation.set(rk * 0.7, rk * 1.1, rk * 0.5);
-          ch.castShadow = true;
-          ballGrp.add(ch);
+        if (hdModels && hdModels.boulderJagged) {
+          const bModel = hdModels.boulderJagged.clone(true);
+          bModel.scale.setScalar(r / 1.75);
+          bModel.traverse((c) => {
+            if (c.isMesh) {
+              c.castShadow = true;
+              c.receiveShadow = true;
+              if (c.material && c.material.name === "boulder_rock") {
+                c.material = boulderMat;
+              }
+            }
+          });
+          ballGrp.add(bModel);
+        } else {
+          const core = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), boulderMat);
+          core.castShadow = true;
+          core.receiveShadow = true;
+          ballGrp.add(core);
         }
         armGrp.add(ballGrp);
         this.worldGroup.add(armGrp);
@@ -2603,7 +2920,7 @@ class VoxelDriveGame {
 
     this._clearWorld();
     this._buildLevelMesh(level);
-    this.truckObj = buildVoxelTruck(truck);
+    this.truckObj = buildVoxelTruck(truck, this.hdAssets);
     this.worldGroup.add(this.truckObj.root);
 
     this.physics = new VoxelPhysics(level, truck, (ev, data) => this._onPhysicsEvent(ev, data));
@@ -2875,8 +3192,8 @@ class VoxelDriveGame {
       // Frame the rotating 3D vehicle squarely in the upper #garageStage window!
       this.camera.fov = 38;
       this.camera.updateProjectionMatrix();
-      this.camera.position.set(0.6, 3.15, 13.4);
-      this.camera.lookAt(0, -1.95, 0);
+      this.camera.position.set(0.8, 3.55, 16.4);
+      this.camera.lookAt(0, -1.42, 0);
       if (this.skyDome) this.skyDome.position.copy(this.camera.position);
       this.sun.position.set(16, 18, 14);
       this.sun.target.position.set(0, 0.8, 0);
@@ -3352,7 +3669,7 @@ class VoxelDriveGame {
       const entry = {
         id: "VD-" + Date.now().toString(36),
         game: "Voxel Drive Chaos",
-        version: "1.5.0",
+        version: "2.0.0",
         level: lv.num + " " + lv.name,
         truck: this.currentTruckId,
         type,
@@ -3403,7 +3720,7 @@ class VoxelDriveGame {
     const tr = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
     const stars = "★".repeat(p.starsEarned) + "☆".repeat(3 - p.starsEarned);
     const card = [
-      `🚚 Voxel Drive Chaos v1.5.0 — Level ${lv.num}`,
+      `🚚 Voxel Drive Chaos v2.0.0 HD — Level ${lv.num}`,
       `${stars} · ${p.elapsed.toFixed(2)}s (Par ${lv.parTime}s)`,
       `Rig: ${tr.name} · Flips: ${p.flips} · Mode: ${this.cameraMode === "chase" ? "3D Chase" : "Side View"} (${this.gfxMode.toUpperCase()})`,
       `Play free on Boring Hub!`,
@@ -3451,6 +3768,11 @@ class VoxelDriveGame {
         gfxMode: this.gfxMode,
         postActive: !!(this.gfxMode === "ultra" && this.post && this.post.ok),
         envMapActive: !!this.scene.environment,
+        hdAssetsReady: !!(this.hdAssets && this.hdAssets.ready),
+        hdriLoaded: !!(this.hdAssets && this.hdAssets.hdriLoaded),
+        hdTextureCount: this.hdAssets ? this.hdAssets.textureCount : 0,
+        hdModelCount: this.hdAssets ? this.hdAssets.modelCount : 0,
+        hdError: this.hdAssets ? this.hdAssets.error : null,
         debrisCount: this.debrisParts.length,
         ripApartActive: this.ripApartActive,
         levelCount: LEVELS.length,
@@ -3486,7 +3808,7 @@ class VoxelDriveGame {
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "1.5.0",
+      version: "2.0.0",
       bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };
