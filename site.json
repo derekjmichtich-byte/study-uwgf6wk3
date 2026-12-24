@@ -468,6 +468,12 @@
         "title": "Park Havoc",
         "note": "Try Dad's new game and tell him what you think!",
         "localPath": "games/park-havoc/index.html"
+      },
+      {
+        "slug": "voxel-drive-hd",
+        "title": "Voxel Drive HD (Prototype)",
+        "note": "Try Dad's new game and tell him what you think!",
+        "localPath": "games/voxel-drive-hd/index.html"
       }
     ]
   }
