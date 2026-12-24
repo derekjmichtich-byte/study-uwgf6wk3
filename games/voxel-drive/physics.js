@@ -921,29 +921,38 @@ export class VoxelPhysics {
 
     for (const o of this.obstacles) {
       if (o.type === "pendulum") {
+        // Swing PERPENDICULAR to the track (side-to-side across the Z-axis!)
         const omega = (Math.PI * 2) / (o.period || 2.8);
         const arg = this.worldTime * omega + (o.phase || 0);
         const amp = o.amplitude || 1.06;
         const len = o.length || 7.4;
         const theta = Math.sin(arg) * amp;
         const dTheta = Math.cos(arg) * amp * omega;
+        const baseZ = o.zOffset || 0;
         o.theta = theta;
-        o.bx = o.x + Math.sin(theta) * len;
+        o.bx = o.x;
+        o.bz = baseZ + Math.sin(theta) * len;
         o.by = o.pivotY - Math.cos(theta) * len;
-        o.bvx = Math.cos(theta) * len * dTheta;
+        o.bvx = 0;
+        o.bvz = Math.cos(theta) * len * dTheta;
         o.bvy = Math.sin(theta) * len * dTheta;
 
-        if (canCollide && Math.abs(ch.z - (o.zOffset || 0)) <= 2.4) {
-          const dx = ch.x - o.bx;
-          const dy = (ch.y + 0.45) - o.by;
-          const hitR = (o.radius || 1.4) + 1.25;
-          if (dx * dx + dy * dy < hitR * hitR) {
+        if (canCollide) {
+          const r = o.radius || 1.4;
+          const halfW = (tr.chassisW || 3.4) * 0.45;
+          const halfD = (tr.chassisD || 1.8) * 0.46;
+          const xOverlap = Math.abs(ch.x - o.bx) < (r + halfW);
+          const zOverlap = Math.abs(ch.z - o.bz) < (r + halfD * 0.92);
+          const yOverlap = (o.by - r < ch.y + 1.25) && (o.by + r > ch.y - 0.65);
+          if (xOverlap && zOverlap && yOverlap) {
             this._triggerCrash("Wiped out by a swinging boulder!", {
               ripApart: true,
               impactX: o.bx,
               impactY: o.by,
-              impactVx: o.bvx * 1.15 + ch.vx * 0.45,
+              impactZ: o.bz,
+              impactVx: ch.vx * 0.65,
               impactVy: 10.5,
+              impactVz: o.bvz * 0.75,
             });
             return;
           }

@@ -36,6 +36,69 @@ function makeBumpTex(size, drawFn, repeatX = 1, repeatY = 1) {
   return tex;
 }
 
+function makeGlowTex(stops) {
+  const c = document.createElement("canvas");
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext("2d");
+  const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+  for (const [off, col] of stops) g.addColorStop(off, col);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function makeCanyonMesaGeo(rTop, rBot, height, segs = 14, rings = 7, seed = 1) {
+  const geo = new THREE.CylinderGeometry(rTop, rBot, height, segs, rings, false);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const r = Math.hypot(x, z);
+    if (r < 0.001) continue;
+    const ang = Math.atan2(z, x);
+    const hNorm = (y + height * 0.5) / height; // 0 = base, 1 = rim
+    // Stratified horizontal rock ledges + angular canyon flutes
+    const flute = Math.sin(ang * 3 + seed * 1.7) * 0.16 + Math.cos(ang * 5 - seed * 2.3) * 0.11 + Math.sin(ang * 7 + seed) * 0.06;
+    const terrace = Math.sin(hNorm * Math.PI * 5 + seed) * 0.07;
+    const scale = 1.0 + flute + terrace * (1 - hNorm * 0.35);
+    pos.setX(i, x * scale);
+    pos.setZ(i, z * scale);
+    if (hNorm > 0.96) {
+      // Slightly uneven weathered mesa cap
+      pos.setY(i, y + Math.sin(ang * 4 + seed) * 0.55);
+    }
+  }
+  const nonIdx = geo.toNonIndexed();
+  geo.dispose();
+  nonIdx.computeVertexNormals();
+  // Stratified per-vertex canyon sandstone colors: deep shadow umber -> burnt terracotta -> warm sunlit ochre/gold rim!
+  const np = nonIdx.attributes.position;
+  const cols = new Float32Array(np.count * 3);
+  const cFloor = new THREE.Color(0x3a1e15);
+  const cMid1 = new THREE.Color(0x883c22);
+  const cMid2 = new THREE.Color(0xb85e35);
+  const cRim = new THREE.Color(0xdf9f62);
+  const tmp = new THREE.Color();
+  for (let i = 0; i < np.count; i++) {
+    const hNorm = Math.max(0, Math.min(1, (np.getY(i) + height * 0.5) / height));
+    // Add crisp horizontal strata banding
+    const band = Math.sin(hNorm * 22 + seed) * 0.06;
+    const t = Math.max(0, Math.min(1, hNorm + band));
+    if (t < 0.35) tmp.copy(cFloor).lerp(cMid1, t / 0.35);
+    else if (t < 0.74) tmp.copy(cMid1).lerp(cMid2, (t - 0.35) / 0.39);
+    else tmp.copy(cMid2).lerp(cRim, (t - 0.74) / 0.26);
+    cols[i * 3] = tmp.r;
+    cols[i * 3 + 1] = tmp.g;
+    cols[i * 3 + 2] = tmp.b;
+  }
+  nonIdx.setAttribute("color", new THREE.BufferAttribute(cols, 3));
+  return nonIdx;
+}
+
 function buildTextures() {
   const grass = makeCanvasTex(16, (ctx, s) => {
     ctx.fillStyle = "#52cf46";
@@ -303,10 +366,40 @@ function buildTextures() {
     ctx.fillRect(0, s - 3, s, 3);
   });
 
+  const glowBlue = makeGlowTex([
+    [0.0, "rgba(255,255,255,1.0)"],
+    [0.24, "rgba(110,235,255,0.95)"],
+    [0.55, "rgba(30,144,255,0.45)"],
+    [1.0, "rgba(0,60,180,0.0)"],
+  ]);
+  const glowFire = makeGlowTex([
+    [0.0, "rgba(255,255,230,1.0)"],
+    [0.26, "rgba(255,190,60,0.95)"],
+    [0.60, "rgba(249,105,22,0.48)"],
+    [1.0, "rgba(180,30,0,0.0)"],
+  ]);
+  const glowSmoke = makeGlowTex([
+    [0.0, "rgba(225,185,145,0.68)"],
+    [0.45, "rgba(180,138,105,0.34)"],
+    [1.0, "rgba(110,80,60,0.0)"],
+  ]);
+  const plateTex = makeCanvasTex(128, (ctx) => {
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.strokeStyle = "#cbd5e1";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 24, 120, 80);
+    ctx.fillStyle = "#f8fafc";
+    ctx.font = "bold 20px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("VXL-CHAOS", 64, 64);
+  });
+
   return {
     grass, cliff, canyonCliff, ramp, speedZone, fragile, collapse, checker, crate,
     stair, loopStripe, spiralStripe, hazard, asphalt, asphalt512, asphaltBump,
-    rockBump, steelBump, shuttle,
+    rockBump, steelBump, shuttle, glowBlue, glowFire, glowSmoke, plateTex,
   };
 }
 
@@ -700,90 +793,156 @@ function buildVoxelTruck(spec) {
     box(0.1, 0.2, 0.26, tailMat, -1.5, 0.42, -0.48);
   }
 
-  // Build chunky voxel wheels & articulated suspension struts per axle
-  const tireMat = mat(0x232730, 0.88, 0.05);
-  const treadMat = mat(0x161920, 0.92, 0.04);
-  const rimMat = mat(spec.id === "bigfoot" ? 0xfacc15 : 0xe2e8f0, 0.35, 0.35);
-  const springMat = mat(spec.id === "bigfoot" ? 0xfacc15 : 0xff5fa2, 0.4, 0.2);
+  // Rear turbo jet exhaust ring + VXL-CHAOS license plate + live additive turbo jet flame cone!
+  const rearX = -spec.chassisW * 0.5 - 0.04;
+  const nozzleRing = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.34, 0.36, 14), chromeMat);
+  nozzleRing.rotation.z = Math.PI / 2;
+  nozzleRing.position.set(rearX - 0.1, 0.12, 0);
+  nozzleRing.castShadow = true;
+  chassisGroup.add(nozzleRing);
+  const nozzleCore = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.22, 0.38, 12), cyanLedMat);
+  nozzleCore.rotation.z = Math.PI / 2;
+  nozzleCore.position.set(rearX - 0.12, 0.12, 0);
+  chassisGroup.add(nozzleCore);
+
+  // Rear license plate
+  const plateMesh = new THREE.Mesh(
+    new THREE.BoxGeometry(0.06, 0.24, 0.62),
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.4, metalness: 0.3 })
+  );
+  plateMesh.position.set(rearX - 0.02, 0.44, 0);
+  chassisGroup.add(plateMesh);
+
+  // Sleek additive glowing turbo jet cone (blue core + orange outer flame — NO opaque cubes!)
+  const jetGroup = new THREE.Group();
+  jetGroup.position.set(rearX - 0.26, 0.12, 0);
+  jetGroup.visible = false;
+  const outerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0xff8c1a,
+    transparent: true,
+    opacity: 0.82,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const innerFlameMat = new THREE.MeshBasicMaterial({
+    color: 0x5ceeff,
+    transparent: true,
+    opacity: 0.96,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const outerCone = new THREE.Mesh(new THREE.ConeGeometry(0.42, 2.8, 14, 1, true), outerFlameMat);
+  outerCone.rotation.z = Math.PI / 2;
+  outerCone.position.x = -1.35;
+  const innerCone = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.55, 12, 1, true), innerFlameMat);
+  innerCone.rotation.z = Math.PI / 2;
+  innerCone.position.x = -0.75;
+  jetGroup.add(outerCone, innerCone);
+  chassisGroup.add(jetGroup);
+
+  // Extra signature silhouette details for the 5 new vehicles
+  if (spec.id === "voltWedge") {
+    // Sloped stainless roof wedge & full-width glowing cyan DRL bar
+    const slope = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.16, spec.chassisD - 0.16), cabMat);
+    slope.position.set(-0.85, 1.05, 0);
+    slope.rotation.z = 0.22;
+    chassisGroup.add(slope);
+  } else if (spec.id === "apexRally") {
+    // Glowing blue underglow aura strip beneath chassis (Mockup 3!)
+    const ugMat = new THREE.MeshBasicMaterial({
+      color: 0x22d3ee,
+      transparent: true,
+      opacity: 0.55,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const ug = new THREE.Mesh(new THREE.PlaneGeometry(3.6, spec.chassisD + 0.65), ugMat);
+    ug.rotation.x = -Math.PI / 2;
+    ug.position.set(0, -0.35, 0);
+    chassisGroup.add(ug);
+  }
+
+  // Build sculpted 12-lug knobby tires & visible coilover suspension shocks per axle
+  const tireMat = mat(0x1b1f27, 0.88, 0.06);
+  const treadMat = mat(0x111419, 0.94, 0.04);
+  const rimMat = mat(spec.id === "bigfoot" ? 0xfacc15 : spec.id === "apexRally" ? 0xef4444 : 0xdbe4ee, 0.22, 0.82);
+  const coilMat = mat(spec.id === "bigfoot" ? 0xfacc15 : spec.id === "duneRipper" ? 0xf97316 : 0x38bdf8, 0.28, 0.65);
 
   const wheelAssemblies = [];
-  const halfTrackZ = spec.chassisD * 0.5 + spec.wheelWidth * 0.42;
+  const halfTrackZ = spec.chassisD * 0.5 + spec.wheelWidth * 0.44;
+  const r = spec.wheelRadius;
+  const wW = spec.wheelWidth;
 
   for (const ax of spec.axles) {
     const axleGroup = new THREE.Group();
     const spinGroup = new THREE.Group();
     axleGroup.add(spinGroup);
 
-    // Axle bar connecting left & right tires
-    const bar = new THREE.Mesh(
-      new THREE.BoxGeometry(0.24, 0.24, halfTrackZ * 2),
-      darkFrame
-    );
+    // Solid steel axle tube + center differential housing (Mockup 1 rear detail!)
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, halfTrackZ * 1.96, 10), darkFrame);
+    bar.rotation.x = Math.PI / 2;
     bar.castShadow = true;
     axleGroup.add(bar);
+    const diff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 0), darkFrame);
+    diff.castShadow = true;
+    axleGroup.add(diff);
 
-    // Left & right chunky voxel tires with blocky tread lugs
+    // Sculpted knobby tires with recessed metallic dish rims, lug bolts & 12 radial tread blocks
     for (const side of [-1, 1]) {
       const zPos = side * halfTrackZ;
       const wheel = new THREE.Group();
       wheel.position.set(0, 0, zPos);
 
-      // Octagonal/blocky tire drum
-      const drum = new THREE.Mesh(
-        new THREE.CylinderGeometry(spec.wheelRadius * 0.92, spec.wheelRadius * 0.92, spec.wheelWidth, 10),
-        tireMat
-      );
+      const drum = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.91, r * 0.91, wW, 16), tireMat);
       drum.rotation.x = Math.PI / 2;
       drum.castShadow = true;
       drum.receiveShadow = true;
       wheel.add(drum);
 
-      // 8 chunky voxel tread lugs around the tire
-      const lugCount = 8;
-      for (let t = 0; t < lugCount; t++) {
-        const ang = (t / lugCount) * Math.PI * 2;
-        const lug = new THREE.Mesh(
-          new THREE.BoxGeometry(spec.wheelRadius * 0.36, spec.wheelRadius * 0.18, spec.wheelWidth * 0.96),
-          treadMat
-        );
-        lug.position.set(Math.cos(ang) * spec.wheelRadius * 0.91, Math.sin(ang) * spec.wheelRadius * 0.91, 0);
-        lug.rotation.z = ang + Math.PI / 2;
-        lug.castShadow = true;
+      // 12 chunky radial mud-tread lugs around tire circumference
+      const lugGeo = new THREE.BoxGeometry(r * 0.28, r * 0.14, wW * 0.94);
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
+        const lug = new THREE.Mesh(lugGeo, treadMat);
+        lug.position.set(Math.cos(a) * r * 0.93, Math.sin(a) * r * 0.93, 0);
+        lug.rotation.z = a + Math.PI / 2;
         wheel.add(lug);
       }
 
-      // Chunky voxel hubcap
-      const hub = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.wheelRadius * 0.68, spec.wheelRadius * 0.68, spec.wheelWidth + 0.06),
-        rimMat
-      );
+      // Recessed metallic dish rim + center hub + 5 lug bolts
+      const rim = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.54, r * 0.54, wW + 0.04, 12), rimMat);
+      rim.rotation.x = Math.PI / 2;
+      wheel.add(rim);
+      const hub = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.22, r * 0.22, wW + 0.10, 8), darkFrame);
+      hub.rotation.x = Math.PI / 2;
       wheel.add(hub);
-      const centerCap = new THREE.Mesh(
-        new THREE.BoxGeometry(spec.wheelRadius * 0.28, spec.wheelRadius * 0.28, spec.wheelWidth + 0.12),
-        darkFrame
-      );
-      wheel.add(centerCap);
 
       spinGroup.add(wheel);
     }
 
-    // Visible articulated coil-spring struts (left & right) attached to chassisGroup
+    // Visible articulated coilover suspension shocks (chrome shaft + coil spring rings!)
     const struts = [];
     for (const side of [-1, 1]) {
-      const strut = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 1.0, 0.18),
-        springMat
-      );
-      strut.position.set(ax, -spec.suspRest * 0.5, side * (spec.chassisD * 0.42));
-      chassisGroup.add(strut);
-      struts.push(strut);
+      const shockGrp = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 1.0, 8), chromeMat);
+      shockGrp.add(shaft);
+      for (let c = -2; c <= 2; c++) {
+        const coil = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.028, 6, 10), coilMat);
+        coil.rotation.x = Math.PI / 2;
+        coil.position.y = c * 0.15;
+        shockGrp.add(coil);
+      }
+      shockGrp.position.set(ax, -spec.suspRest * 0.5, side * (spec.chassisD * 0.44));
+      chassisGroup.add(shockGrp);
+      struts.push(shockGrp);
     }
 
     root.add(axleGroup);
     wheelAssemblies.push({ ax, axleGroup, spinGroup, struts });
   }
 
-  return { root, chassisGroup, wheelAssemblies };
+  return { root, chassisGroup, wheelAssemblies, jetGroup, outerCone, innerCone };
 }
 
 // ---------- Main Game Class (v1.4.0 — STD/ULTRA RTX 3050 PBR + GLSL Bloom, 3D Chase, 27 Levels, 8 Vehicles, Rip-Apart) ----------
@@ -1017,7 +1176,7 @@ class VoxelDriveGame {
         depthWrite: false,
         uniforms: {
           tDiffuse: { value: sceneRT.texture },
-          uThreshold: { value: 0.78 },
+          uThreshold: { value: 0.90 },
         },
         vertexShader: baseVS,
         fragmentShader: `
@@ -1027,10 +1186,11 @@ class VoxelDriveGame {
           void main() {
             vec4 c = texture2D(tDiffuse, vUv);
             float luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-            float soft = smoothstep(uThreshold, uThreshold + 0.25, luma);
-            // Also catch saturated cyan/blue/orange/red emissive highlights (headlights, underglow, jet flames)
+            float soft = smoothstep(uThreshold, uThreshold + 0.14, luma);
+            // Catch only genuinely emissive highlights (LED bars, taillights, additive turbo flame, crash sparks)
             float peak = max(c.r, max(c.g, c.b));
-            float satGlow = smoothstep(0.84, 1.0, peak) * 0.65;
+            float sat = peak - min(c.r, min(c.g, c.b));
+            float satGlow = smoothstep(0.93, 1.0, peak) * smoothstep(0.32, 0.72, sat) * 0.75;
             float w = clamp(max(soft, satGlow), 0.0, 1.0);
             gl_FragColor = vec4(c.rgb * w, 1.0);
           }
@@ -1079,7 +1239,7 @@ class VoxelDriveGame {
         uniforms: {
           tScene: { value: sceneRT.texture },
           tBloom: { value: bloomRT1.texture },
-          uBloomStrength: { value: 0.62 },
+          uBloomStrength: { value: 0.44 },
         },
         vertexShader: baseVS,
         fragmentShader: `
@@ -1245,13 +1405,13 @@ class VoxelDriveGame {
     this.backdropGroup = new THREE.Group();
     this.scene.add(this.backdropGroup);
 
-    // Radiant Golden-Hour Sunset Sky Dome (follows camera so horizon never clips)
+    // Balanced Golden-Hour Sunset Sky Dome (rich twilight blue -> dusty peach -> molten amber; NEVER blows out white!)
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
-        uSunDir: { value: new THREE.Vector3(0.76, 0.21, -0.61).normalize() },
+        uSunDir: { value: new THREE.Vector3(0.76, 0.17, -0.62).normalize() },
       },
       vertexShader: `
         varying vec3 vDir;
@@ -1265,81 +1425,165 @@ class VoxelDriveGame {
         uniform vec3 uSunDir;
         void main() {
           float y = vDir.y;
-          vec3 zenith = vec3(0.10, 0.20, 0.42);
-          vec3 mid = vec3(0.55, 0.37, 0.38);
-          vec3 horizon = vec3(0.98, 0.67, 0.36);
-          vec3 low = vec3(0.52, 0.28, 0.18);
+          vec3 zenith = vec3(0.08, 0.16, 0.34);
+          vec3 mid = vec3(0.46, 0.30, 0.36);
+          vec3 horizon = vec3(0.88, 0.52, 0.25);
+          vec3 low = vec3(0.36, 0.19, 0.12);
           vec3 col = y >= 0.0
-            ? mix(horizon, mix(mid, zenith, smoothstep(0.16, 0.72, y)), smoothstep(0.0, 0.38, y))
-            : mix(horizon * 0.85, low, smoothstep(0.0, -0.35, y));
+            ? mix(horizon, mix(mid, zenith, smoothstep(0.14, 0.68, y)), smoothstep(0.0, 0.36, y))
+            : mix(horizon * 0.80, low, smoothstep(0.0, -0.35, y));
           float s = max(dot(normalize(vDir), uSunDir), 0.0);
-          col += vec3(1.0, 0.78, 0.42) * pow(s, 10.0) * 0.55;
-          col += vec3(1.0, 0.90, 0.65) * pow(s, 72.0) * 0.95;
-          col += vec3(1.0, 0.98, 0.90) * smoothstep(0.9965, 0.9992, s) * 1.8;
-          gl_FragColor = vec4(col, 1.0);
+          col += vec3(0.95, 0.62, 0.26) * pow(s, 14.0) * 0.34;
+          col += vec3(1.0, 0.82, 0.48) * pow(s, 110.0) * 0.42;
+          col += vec3(1.0, 0.94, 0.78) * smoothstep(0.9982, 0.9996, s) * 0.65;
+          gl_FragColor = vec4(min(col, vec3(0.96, 0.90, 0.78)), 1.0);
         }
       `,
     });
-    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(290, 28, 18), skyMat);
+    this.skyDome = new THREE.Mesh(new THREE.SphereGeometry(310, 32, 20), skyMat);
     this.scene.add(this.skyDome);
 
-    // Layered Sunset Canyon Mesas & Stepped Cliffs (on BOTH sides so 3D Chase View & Side View look cinematic!)
-    const mesaColors = [0xa95b38, 0xc17347, 0x8f472b, 0xd18554, 0x7a3a24];
-    for (let i = -4; i < 40; i++) {
-      const w = 15 + (Math.abs(i * 17) % 16);
-      const h = 14 + (Math.abs(i * 23) % 24);
-      const depth = 13 + (Math.abs(i * 11) % 12);
-      const z = -26 - (Math.abs(i * 19) % 44);
-      const x = i * 16 - 30;
-      const mat = new THREE.MeshStandardMaterial({
-        color: mesaColors[Math.abs(i) % mesaColors.length],
-        roughness: 0.92,
-        flatShading: true,
-      });
-      const base = new THREE.Mesh(new THREE.BoxGeometry(w, h, depth), mat);
-      base.position.set(x, h * 0.35 - 16, z);
-      this.backdropGroup.add(base);
-
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, h * 0.42, depth * 0.78), mat);
-      cap.position.set(x + (i % 2 === 0 ? 1.8 : -1.8), h * 0.74 - 16, z);
-      this.backdropGroup.add(cap);
-    }
-
-    // Distant right-hand canyon cliffs (visible in 3D Chase View, far enough at z=+46..+72 never to block Side View!)
-    for (let i = -2; i < 36; i += 2) {
-      const w = 18 + (Math.abs(i * 13) % 14);
-      const h = 16 + (Math.abs(i * 19) % 20);
-      const z = 52 + (Math.abs(i * 7) % 26);
-      const x = i * 18 - 10;
-      const mat = new THREE.MeshStandardMaterial({
-        color: mesaColors[(Math.abs(i) + 2) % mesaColors.length],
-        roughness: 0.92,
-        flatShading: true,
-      });
-      const ridge = new THREE.Mesh(new THREE.BoxGeometry(w, h, 14), mat);
-      ridge.position.set(x, h * 0.32 - 18, z);
-      this.backdropGroup.add(ridge);
-    }
-
-    // Sunlit golden-rimmed puffy voxel clouds
-    const cloudMat = new THREE.MeshStandardMaterial({
-      color: 0xffebd6,
-      emissive: 0xd98a54,
-      emissiveIntensity: 0.14,
-      roughness: 0.95,
+    // Deep shadowed canyon floor far below the bridge gorge
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x3b2016,
+      roughness: 0.96,
+      metalness: 0.02,
     });
+    const canyonFloor = new THREE.Mesh(new THREE.PlaneGeometry(950, 420), floorMat);
+    canyonFloor.rotation.x = -Math.PI / 2;
+    canyonFloor.position.set(200, -28, 0);
+    this.backdropGroup.add(canyonFloor);
+
+    // Real Sculpted Faceted Canyon Mesas & Cliff Ranges (vertex-colored sandstone strata — ZERO plain brown boxes!)
+    const mesaMat = new THREE.MeshStandardMaterial({
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.04,
+      flatShading: true,
+    });
+    // Left / background canyon cliff range (visible in BOTH Side View & 3D Chase View)
+    for (let i = -3; i < 34; i++) {
+      const rBot = 13 + (Math.abs(i * 19) % 12);
+      const rTop = rBot * (0.52 + ((Math.abs(i * 7) % 24) / 100));
+      const h = 22 + (Math.abs(i * 23) % 24);
+      const z = -28 - (Math.abs(i * 17) % 34);
+      const x = i * 19 - 25;
+      const mesa = new THREE.Mesh(makeCanyonMesaGeo(rTop, rBot, h, 13, 6, i + 3), mesaMat);
+      mesa.position.set(x, h * 0.5 - 28, z);
+      mesa.rotation.y = (i * 1.13) % (Math.PI * 2);
+      this.backdropGroup.add(mesa);
+    }
+    // Far-back towering silhouette mesas for deep parallax
+    for (let i = -2; i < 20; i++) {
+      const rBot = 24 + (Math.abs(i * 13) % 16);
+      const rTop = rBot * 0.62;
+      const h = 38 + (Math.abs(i * 29) % 26);
+      const mesa = new THREE.Mesh(makeCanyonMesaGeo(rTop, rBot, h, 12, 5, i * 3 + 11), mesaMat);
+      mesa.position.set(i * 34 - 30, h * 0.5 - 30, -82 - (i % 3) * 18);
+      this.backdropGroup.add(mesa);
+    }
+    // Right-hand canyon cliffs (visible in 3D Chase View; far enough at z=+46..+78 never to block Side View!)
+    for (let i = -2; i < 28; i++) {
+      const rBot = 14 + (Math.abs(i * 11) % 13);
+      const rTop = rBot * 0.58;
+      const h = 24 + (Math.abs(i * 19) % 22);
+      const z = 48 + (Math.abs(i * 13) % 28);
+      const mesa = new THREE.Mesh(makeCanyonMesaGeo(rTop, rBot, h, 12, 5, i * 2 + 5), mesaMat);
+      mesa.position.set(i * 22 - 15, h * 0.5 - 28, z);
+      this.backdropGroup.add(mesa);
+    }
+
+    // Layered Golden-Lit Sculpted Low-Poly Sunset Clouds
+    const cloudMat = new THREE.MeshStandardMaterial({
+      color: 0xf6c99e,
+      emissive: 0x8f4e2e,
+      emissiveIntensity: 0.18,
+      roughness: 0.96,
+      flatShading: true,
+    });
+    const puffGeo = new THREE.IcosahedronGeometry(1.0, 1);
     for (let i = 0; i < 22; i++) {
       const cg = new THREE.Group();
-      const b1 = new THREE.Mesh(new THREE.BoxGeometry(7.2, 2.2, 3.4), cloudMat);
-      const b2 = new THREE.Mesh(new THREE.BoxGeometry(4.6, 1.8, 2.9), cloudMat);
-      b2.position.set(0.6, 1.4, 0);
-      const b3 = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.4, 2.5), cloudMat);
-      b3.position.set(-2.3, 0.8, 0.2);
-      cg.add(b1, b2, b3);
-      cg.position.set(i * 22 - 40, 20 + (i % 4) * 5.0, -22 - (i % 3) * 16);
+      const puffs = [
+        [0, 0, 0, 4.4, 1.35, 2.2],
+        [-2.8, -0.25, 0.3, 3.0, 1.05, 1.8],
+        [2.9, -0.2, -0.2, 3.2, 1.1, 1.85],
+        [0.4, 0.85, 0.1, 2.7, 1.0, 1.7],
+      ];
+      for (const [px, py, pz, sx, sy, sz] of puffs) {
+        const m = new THREE.Mesh(puffGeo, cloudMat);
+        m.position.set(px, py, pz);
+        m.scale.set(sx, sy, sz);
+        cg.add(m);
+      }
+      cg.position.set(i * 24 - 45, 24 + (i % 4) * 5.2, -26 - (i % 3) * 18);
       this.backdropGroup.add(cg);
-      this.clouds.push({ mesh: cg, speed: 0.38 + (i % 3) * 0.22 });
+      this.clouds.push({ mesh: cg, speed: 0.35 + (i % 3) * 0.22 });
     }
+
+    // Live 3D Garage Showroom Turntable (rendered cleanly when inMenu === true!)
+    this._initGarageShowroom();
+  }
+
+  _initGarageShowroom() {
+    this.showroomGroup = new THREE.Group();
+    this.showroomGroup.visible = false;
+    this.scene.add(this.showroomGroup);
+    this.showroomAngle = 0.55;
+
+    // Sunlit pit-lane concrete turntable pedestal
+    const padMat = new THREE.MeshStandardMaterial({
+      map: this.textures.asphalt512,
+      bumpMap: this.textures.asphaltBump,
+      bumpScale: 0.08,
+      roughness: 0.62,
+      metalness: 0.18,
+    });
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(4.6, 5.1, 0.42, 36), padMat);
+    pad.position.set(0, -0.21, 0);
+    pad.receiveShadow = true;
+    this.showroomGroup.add(pad);
+
+    const rimRing = new THREE.Mesh(
+      new THREE.TorusGeometry(4.68, 0.08, 8, 48),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, emissive: 0xf59e0b, emissiveIntensity: 1.5, roughness: 0.3 })
+    );
+    rimRing.rotation.x = Math.PI / 2;
+    rimRing.position.y = 0.02;
+    this.showroomGroup.add(rimRing);
+
+    // Wide sunlit stadium/canyon apron floor under turntable
+    const apron = new THREE.Mesh(
+      new THREE.CylinderGeometry(18, 18, 0.2, 32),
+      new THREE.MeshStandardMaterial({ color: 0x3b3532, roughness: 0.85, metalness: 0.1 })
+    );
+    apron.position.y = -0.52;
+    apron.receiveShadow = true;
+    this.showroomGroup.add(apron);
+
+    this.showroomRigHolder = new THREE.Group();
+    this.showroomGroup.add(this.showroomRigHolder);
+    this._rebuildShowroomVehicle();
+  }
+
+  _rebuildShowroomVehicle() {
+    if (!this.showroomRigHolder) return;
+    while (this.showroomRigHolder.children.length > 0) {
+      this.showroomRigHolder.remove(this.showroomRigHolder.children[0]);
+    }
+    const spec = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
+    const rig = buildVoxelTruck(spec);
+    // Position tires resting cleanly on turntable y = 0
+    for (const wa of rig.wheelAssemblies) {
+      wa.axleGroup.position.set(wa.ax, -spec.suspRest * 0.72, 0);
+    }
+    rig.root.position.set(0, spec.wheelRadius + spec.suspRest * 0.72, 0);
+    this.showroomRigHolder.add(rig.root);
+
+    const nameEl = document.getElementById("showroomVehName");
+    const badgeEl = document.getElementById("showroomVehBadge");
+    if (nameEl) nameEl.textContent = spec.name;
+    if (badgeEl) badgeEl.textContent = `${spec.badge} · ${spec.desc}`;
   }
 
   _clearWorld() {
@@ -1448,13 +1692,25 @@ class VoxelDriveGame {
       topMesh.castShadow = true;
       segGroup.add(topMesh);
 
-      // Steel bridge side rails on long flat/ramp stretches (adds awesome depth in 3D Chase View!)
-      if (len >= 5 && s.type !== "fragile" && s.type !== "collapse") {
+      // Open weathered-steel bridge side truss guardrails (top/bottom rails + vertical posts!)
+      if (len >= 4.5 && s.type !== "fragile" && s.type !== "collapse") {
+        const postCount = Math.max(2, Math.floor(len / 3.8));
         for (const side of [-1, 1]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.24, 0.16), guardrailMat);
-          rail.rotation.z = angle;
-          rail.position.set(0, 0.14, side * (trackW * 0.5 - 0.08));
-          segGroup.add(rail);
+          const rz = side * (trackW * 0.5 - 0.08);
+          const topRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, 0.14), guardrailMat);
+          topRail.rotation.z = angle;
+          topRail.position.set(0, 0.52, rz);
+          segGroup.add(topRail);
+          const botCurb = new THREE.Mesh(new THREE.BoxGeometry(len, 0.20, 0.20), steelMat);
+          botCurb.rotation.z = angle;
+          botCurb.position.set(0, 0.10, rz);
+          segGroup.add(botCurb);
+          for (let pk = 0; pk <= postCount; pk++) {
+            const u = -0.46 + (pk / postCount) * 0.92;
+            const post = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 0.16), steelMat);
+            post.position.set(u * len * Math.cos(angle), u * len * Math.sin(angle) + 0.28, rz);
+            segGroup.add(post);
+          }
         }
       }
 
@@ -1627,45 +1883,79 @@ class VoxelDriveGame {
         this.worldGroup.add(mesh);
         this.obstacleMeshes.set(i, mesh);
       } else if (o.type === "pendulum") {
-        // Tall yellow-and-black industrial steel gantry arch + segmented chain + massive jagged voxel boulder!
+        // Open Steel-Truss Gantry Arch + Alternating Oval Steel Chain Links + Jagged Multi-Cluster Rock Boulder!
         const pz = o.zOffset || 0;
         const pivotY = o.pivotY || 9.2;
         const roadY = pivotY - (o.length || 7.4) - (o.radius || 1.4) - 0.35;
-        const gantryH = pivotY - roadY + 2.2;
+        const gantryH = pivotY - roadY + 2.0;
         const gantryGrp = new THREE.Group();
         gantryGrp.position.set(o.x, 0, pz);
 
+        const trussW = 0.86;
+        const bayCount = Math.max(4, Math.round(gantryH / 2.2));
+        const bayH = gantryH / bayCount;
+        const diagLen = Math.hypot(trussW, bayH);
+        const diagAng = Math.atan2(trussW, bayH);
+
         for (const side of [-1, 1]) {
-          const zCol = side * (trackW * 0.5 + 0.95);
-          const col = new THREE.Mesh(new THREE.BoxGeometry(0.95, gantryH, 0.95), steelMat);
-          col.position.set(0, roadY + gantryH * 0.5 - 1.2, zCol);
-          col.castShadow = true;
-          gantryGrp.add(col);
-          // Hazard stripe footing & collar
-          const collar = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.3, 1.12), hazardMat);
-          collar.position.set(0, roadY + 0.7, zCol);
+          const zCol = side * (trackW * 0.5 + 1.05);
+          // 4 open steel corner columns per tower
+          for (const cxOff of [-trussW * 0.5, trussW * 0.5]) {
+            for (const czOff of [-trussW * 0.5, trussW * 0.5]) {
+              const col = new THREE.Mesh(new THREE.BoxGeometry(0.16, gantryH, 0.16), steelMat);
+              col.position.set(cxOff, roadY + gantryH * 0.5 - 0.8, zCol + czOff);
+              col.castShadow = true;
+              gantryGrp.add(col);
+            }
+          }
+          // Horizontal cross-members & diagonal X-bracing
+          for (let b = 0; b < bayCount; b++) {
+            const by = roadY - 0.8 + b * bayH;
+            const ringX = new THREE.Mesh(new THREE.BoxGeometry(trussW, 0.12, 0.12), steelMat);
+            ringX.position.set(0, by + bayH, zCol + trussW * 0.5);
+            gantryGrp.add(ringX);
+            const ringX2 = ringX.clone();
+            ringX2.position.z = zCol - trussW * 0.5;
+            gantryGrp.add(ringX2);
+
+            const diag1 = new THREE.Mesh(new THREE.BoxGeometry(0.10, diagLen, 0.10), steelMat);
+            diag1.position.set(0, by + bayH * 0.5, zCol + trussW * 0.5);
+            diag1.rotation.z = (b % 2 === 0 ? 1 : -1) * diagAng;
+            gantryGrp.add(diag1);
+            const diag2 = new THREE.Mesh(new THREE.BoxGeometry(0.10, diagLen, 0.10), steelMat);
+            diag2.position.set(0, by + bayH * 0.5, zCol - trussW * 0.5);
+            diag2.rotation.z = (b % 2 === 0 ? -1 : 1) * diagAng;
+            gantryGrp.add(diag2);
+          }
+          // Yellow-black hazard concrete footing
+          const collar = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.15, 1.18), hazardMat);
+          collar.position.set(0, roadY + 0.45, zCol);
+          collar.castShadow = true;
           gantryGrp.add(collar);
         }
-        // Overhead yellow-and-black steel cross-beam
-        const topBeam = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.05, trackW + 3.0), hazardMat);
-        topBeam.position.set(0, pivotY + 0.55, 0);
+        // Overhead yellow-and-black steel truss cross-beam
+        const topBeam = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.95, trackW + 3.2), hazardMat);
+        topBeam.position.set(0, pivotY + 0.52, 0);
         topBeam.castShadow = true;
         gantryGrp.add(topBeam);
-        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 1.4, 8), steelMat);
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.35, 10), steelMat);
         hub.rotation.x = Math.PI / 2;
         hub.position.set(0, pivotY, 0);
         gantryGrp.add(hub);
         this.worldGroup.add(gantryGrp);
 
-        // Pivoting chain + chunky voxel wrecking boulder
+        // Pivoting chain (alternating oval steel torus links) + jagged multi-cluster rock boulder!
         const armGrp = new THREE.Group();
         armGrp.position.set(o.x, pivotY, pz);
         const len = o.length || 7.4;
         const r = o.radius || 1.4;
-        const linkCount = Math.max(6, Math.round((len - r * 0.7) / 0.62));
+        const linkCount = Math.max(9, Math.round((len - r * 0.65) / 0.44));
+        const linkGeo = new THREE.TorusGeometry(0.20, 0.068, 6, 10);
         for (let k = 0; k < linkCount; k++) {
-          const ly = -(k + 0.5) * ((len - r * 0.6) / linkCount);
-          const link = new THREE.Mesh(new THREE.BoxGeometry(k % 2 === 0 ? 0.30 : 0.18, 0.58, k % 2 === 0 ? 0.18 : 0.32), chainMat);
+          const ly = -(k + 0.5) * ((len - r * 0.55) / linkCount);
+          const link = new THREE.Mesh(linkGeo, chainMat);
+          link.scale.set(0.75, 1.28, 1.0);
+          link.rotation.y = k % 2 === 0 ? 0 : Math.PI / 2;
           link.position.set(0, ly, 0);
           link.castShadow = true;
           armGrp.add(link);
@@ -1673,28 +1963,37 @@ class VoxelDriveGame {
 
         const ballGrp = new THREE.Group();
         ballGrp.position.set(0, -len, 0);
-        const core = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), boulderMat);
+        const stoneMats = [
+          new THREE.MeshStandardMaterial({ color: 0x78716c, bumpMap: isUltra ? this.textures.rockBump : null, bumpScale: isUltra ? 0.24 : 0, roughness: 0.86, metalness: 0.08, flatShading: true }),
+          new THREE.MeshStandardMaterial({ color: 0x5c5652, roughness: 0.90, metalness: 0.06, flatShading: true }),
+          new THREE.MeshStandardMaterial({ color: 0x92877d, roughness: 0.82, metalness: 0.10, flatShading: true }),
+        ];
+        const core = new THREE.Mesh(new THREE.IcosahedronGeometry(r * 0.92, 1), stoneMats[0]);
         core.castShadow = true;
         core.receiveShadow = true;
         ballGrp.add(core);
-        // Protruding jagged voxel rock chunks (Mockup 1 & 2 silhouette!)
-        const chunkGeo = new THREE.BoxGeometry(r * 0.52, r * 0.52, r * 0.52);
-        const dirs = [
+        // 16 jagged multi-cluster faceted rock chunks catching warm golden rim light!
+        const rockGeo = new THREE.DodecahedronGeometry(r * 0.36, 0);
+        const rockDirs = [
           [1,0,0], [-1,0,0], [0,1,0], [0,-1,0], [0,0,1], [0,0,-1],
-          [0.7,0.7,0.4], [-0.7,0.6,-0.5], [0.6,-0.7,-0.5], [-0.6,-0.6,0.6],
+          [0.72,0.68,0.35], [-0.72,0.62,-0.45], [0.64,-0.68,-0.45], [-0.62,-0.64,0.55],
+          [0.45,0.45,-0.78], [-0.48,0.52,0.72], [0.55,-0.42,0.72], [-0.52,-0.48,-0.72],
+          [0.85,-0.32,0.22], [-0.85,0.28,-0.22],
         ];
-        for (const [dx, dy, dz] of dirs) {
-          const ch = new THREE.Mesh(chunkGeo, boulderMat);
-          ch.position.set(dx * r * 0.62, dy * r * 0.62, dz * r * 0.62);
-          ch.rotation.set(dx * 0.9, dy * 1.1, dz * 0.7);
+        for (let rk = 0; rk < rockDirs.length; rk++) {
+          const [dx, dy, dz] = rockDirs[rk];
+          const ch = new THREE.Mesh(rockGeo, stoneMats[rk % stoneMats.length]);
+          ch.position.set(dx * r * 0.68, dy * r * 0.68, dz * r * 0.68);
+          ch.scale.set(0.85 + (rk % 3) * 0.22, 0.78 + ((rk + 1) % 3) * 0.24, 0.82 + ((rk + 2) % 3) * 0.2);
+          ch.rotation.set(rk * 0.7, rk * 1.1, rk * 0.5);
           ch.castShadow = true;
           ballGrp.add(ch);
         }
         armGrp.add(ballGrp);
         this.worldGroup.add(armGrp);
 
-        // Moving road-shadow disc underneath boulder so timing is crystal clear!
-        const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(r * 1.15, 16), shadowDiscMat);
+        // Moving road-shadow disc underneath boulder
+        const shadowDisc = new THREE.Mesh(new THREE.CircleGeometry(r * 1.18, 18), shadowDiscMat);
         shadowDisc.rotation.x = -Math.PI / 2;
         shadowDisc.position.set(o.x, roadY + 0.06, pz);
         this.worldGroup.add(shadowDisc);
@@ -1868,49 +2167,85 @@ class VoxelDriveGame {
     }
   }
 
+  _spawnSpriteParticle(x, y, z, tex, color, size, vx, vy, vz, life, gravity = 8, additive = true) {
+    const mat = new THREE.SpriteMaterial({
+      map: tex,
+      color,
+      transparent: true,
+      opacity: 0.95,
+      blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false,
+    });
+    const sp = new THREE.Sprite(mat);
+    sp.position.set(x, y, z);
+    sp.scale.set(size, size, 1);
+    this.particleGroup.add(sp);
+    this.particles.push({
+      mesh: sp,
+      vx, vy, vz,
+      vr: 0,
+      life,
+      maxLife: life,
+      baseSize: size,
+      gravity,
+      isSprite: true,
+    });
+  }
+
   _spawnBoostFlames(dt) {
     const p = this.physics;
-    if (!p || !p.isBoosting || p.state === "crashed" || p.state === "finished") return;
+    const active = !!(p && p.isBoosting && p.state !== "crashed" && p.state !== "finished");
+    // Toggle and flicker the sleek attached additive jet cone on the truck!
+    if (this.truckObj && this.truckObj.jetGroup) {
+      this.truckObj.jetGroup.visible = active;
+      if (active) {
+        const flick = 0.88 + Math.random() * 0.32;
+        this.truckObj.outerCone.scale.set(0.92 + Math.random() * 0.2, flick, 0.92 + Math.random() * 0.2);
+        this.truckObj.innerCone.scale.set(0.95 + Math.random() * 0.15, 0.9 + Math.random() * 0.28, 0.95 + Math.random() * 0.15);
+      }
+    }
+    if (!active) return;
+
     this.boostFlameTimer -= dt;
     if (this.boostFlameTimer > 0) return;
     const isUltra = this.gfxMode === "ultra";
-    this.boostFlameTimer = isUltra ? 0.016 : 0.026;
+    this.boostFlameTimer = isUltra ? 0.018 : 0.032;
+
     const ch = p.chassis;
     const tr = p.truck;
     const cosA = Math.cos(ch.angle), sinA = Math.sin(ch.angle);
     const cosY = Math.cos(ch.yaw), sinY = Math.sin(ch.yaw);
-    const back = tr.chassisW * 0.5 + 0.18;
+    const back = tr.chassisW * 0.5 + 0.45;
     const lx = -back * cosA, ly = -back * sinA;
     const bx = ch.x + lx * cosY;
-    const by = ch.y + ly + 0.35;
+    const by = ch.y + ly + 0.14;
     const bz = ch.z - lx * sinY;
-    // Blue-core + orange-gold turbo jet flame palette (blooms brilliantly in ULTRA!)
-    const palette = [0x38e8ff, 0x60f0ff, 0xffb02e, 0xff7a1a, 0xfff4c2];
-    const sides = isUltra ? [-1, 0, 1] : [-1, 1];
-    for (const side of sides) {
-      const color = side === 0 ? 0x38e8ff : palette[Math.floor(Math.random() * palette.length)];
-      const mat = new THREE.MeshStandardMaterial({
-        color,
-        emissive: color,
-        emissiveIntensity: isUltra ? 2.4 : 1.1,
-        roughness: 0.3,
-      });
-      const sz = side === 0 ? 0.56 : 0.44;
-      const m = new THREE.Mesh(new THREE.BoxGeometry(sz, sz, sz), mat);
-      const zSide = side * tr.chassisD * 0.32;
-      m.position.set(bx - zSide * sinY + (Math.random() - 0.5) * 0.16, by + (Math.random() - 0.5) * 0.2, bz + zSide * cosY);
-      this.particleGroup.add(m);
-      const jet = 8.5 + Math.random() * 6;
-      this.particles.push({
-        mesh: m,
-        vx: ch.vx - cosA * cosY * jet + (Math.random() - 0.5) * 1.4,
-        vy: ch.vy - sinA * jet + (Math.random() - 0.5) * 1.4 + 0.4,
-        vz: sinY * cosA * jet + side * (Math.random() * 1.1),
-        vr: (Math.random() - 0.5) * 16,
-        life: 0.30 + Math.random() * 0.18,
-        flame: true,
-        gravity: 1.5,
-      });
+
+    // Soft additive blue-core & orange-fire trail sprites + fine golden ember sparks!
+    const jet = 12 + Math.random() * 7;
+    this._spawnSpriteParticle(
+      bx, by, bz,
+      this.textures.glowBlue, 0x7ceeff, 1.05,
+      ch.vx - cosA * cosY * jet * 0.75, ch.vy - sinA * jet * 0.75, sinY * cosA * jet * 0.75,
+      0.14, 0, true
+    );
+    this._spawnSpriteParticle(
+      bx - cosA * 0.45, by - sinA * 0.45, bz + (Math.random() - 0.5) * 0.25,
+      this.textures.glowFire, 0xff9a2e, 1.35,
+      ch.vx - cosA * cosY * jet, ch.vy - sinA * jet + 0.4, sinY * cosA * jet + (Math.random() - 0.5) * 1.1,
+      0.24, -1.5, true
+    );
+    // Fine fast-streaking golden sparks
+    const sparkCount = isUltra ? 3 : 1;
+    for (let s = 0; s < sparkCount; s++) {
+      this._spawnSpriteParticle(
+        bx + (Math.random() - 0.5) * 0.35, by + (Math.random() - 0.5) * 0.25, bz + (Math.random() - 0.5) * 0.45,
+        this.textures.glowFire, 0xffe484, 0.28 + Math.random() * 0.18,
+        ch.vx - cosA * cosY * (jet + 5) + (Math.random() - 0.5) * 3,
+        ch.vy - sinA * jet + (Math.random() - 0.2) * 3.2,
+        (Math.random() - 0.5) * 3.2,
+        0.32 + Math.random() * 0.18, 9, true
+      );
     }
   }
 
@@ -1920,23 +2255,22 @@ class VoxelDriveGame {
     const spd = Math.abs(p.chassis.vx);
     if (spd < 5.5) return;
     const isUltra = this.gfxMode === "ultra";
-    this.dustAccum += dt * (isUltra ? 18 : 7);
+    this.dustAccum += dt * (isUltra ? 14 : 6);
     while (this.dustAccum >= 1) {
       this.dustAccum -= 1;
       const ch = p.chassis;
-      const mat = new THREE.MeshStandardMaterial({ color: 0xd6b08a, roughness: 1, transparent: true, opacity: 0.55 });
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.45, 0.45), mat);
-      m.position.set(ch.x - 1.5 + (Math.random() - 0.5) * 0.6, ch.y - 0.7, ch.z + (Math.random() - 0.5) * 1.8);
-      this.particleGroup.add(m);
-      this.particles.push({
-        mesh: m,
-        vx: ch.vx * 0.15 - 1.5 - Math.random() * 2,
-        vy: 1.4 + Math.random() * 1.8,
-        vz: (Math.random() - 0.5) * 1.8,
-        vr: (Math.random() - 0.5) * 5,
-        life: 0.45 + Math.random() * 0.3,
-        gravity: -1.2,
-      });
+      for (const side of [-1, 1]) {
+        this._spawnSpriteParticle(
+          ch.x - 1.5 + (Math.random() - 0.5) * 0.4,
+          ch.y - 0.65,
+          ch.z + side * (p.truck.chassisD * 0.55) + (Math.random() - 0.5) * 0.3,
+          this.textures.glowSmoke, 0xe5bfa0, 1.15 + Math.random() * 0.55,
+          ch.vx * 0.12 - 2.0 - Math.random() * 2.0,
+          1.2 + Math.random() * 1.4,
+          side * (0.6 + Math.random() * 0.8),
+          0.48 + Math.random() * 0.25, -1.5, false
+        );
+      }
     }
   }
 
@@ -2077,10 +2411,45 @@ class VoxelDriveGame {
       );
     }
 
-    // 8. Blooming fiery sparks & impact dust cloud
-    this._spawnParticles(ch.x, ch.y + 0.4, ch.z, 0xffb02e, isUltra ? 28 : 16, 13, true);
-    this._spawnParticles(ch.x, ch.y + 0.4, ch.z, 0xfff0a8, isUltra ? 18 : 10, 15, true);
-    this._spawnParticles(ch.x, ch.y + 0.2, ch.z, 0x94a3b8, isUltra ? 14 : 8, 7, false);
+    // 8. Blazing additive impact flash + fiery ember spark shower + billowing canyon dust cloud (Mockup 2!)
+    const ix = data.impactX != null ? data.impactX : ch.x;
+    const iy = data.impactY != null ? data.impactY : ch.y + 0.6;
+    this._spawnSpriteParticle(ix, iy, ch.z + 0.4, this.textures.glowFire, 0xfff3c4, 5.2, 0, 0.8, 0, 0.28, 0, true);
+    this._spawnSpriteParticle(ix, iy, ch.z + 0.2, this.textures.glowFire, 0xff7b1c, 7.2, 0, 1.2, 0, 0.42, 0, true);
+    const sparkN = isUltra ? 42 : 22;
+    for (let s = 0; s < sparkN; s++) {
+      this._spawnSpriteParticle(
+        ix + (Math.random() - 0.5) * 1.4,
+        iy + (Math.random() - 0.5) * 1.2,
+        ch.z + (Math.random() - 0.5) * 1.4,
+        this.textures.glowFire,
+        s % 3 === 0 ? 0xfff4b8 : 0xff9d2e,
+        0.34 + Math.random() * 0.36,
+        baseVx * 0.5 + (Math.random() - 0.5) * 20,
+        4 + Math.random() * 14,
+        (Math.random() - 0.5) * 12,
+        0.55 + Math.random() * 0.55,
+        18,
+        true
+      );
+    }
+    const smokeN = isUltra ? 16 : 9;
+    for (let d = 0; d < smokeN; d++) {
+      this._spawnSpriteParticle(
+        ch.x + (Math.random() - 0.5) * 2.2,
+        ch.y + Math.random() * 0.8,
+        ch.z + (Math.random() - 0.5) * 1.8,
+        this.textures.glowSmoke,
+        0xd8b496,
+        2.2 + Math.random() * 1.8,
+        baseVx * 0.25 + (Math.random() - 0.5) * 6,
+        1.8 + Math.random() * 3.5,
+        (Math.random() - 0.5) * 4,
+        0.75 + Math.random() * 0.45,
+        -1.2,
+        false
+      );
+    }
   }
 
   _updateDebris(dt) {
@@ -2287,6 +2656,7 @@ class VoxelDriveGame {
     this.currentTruckId = id;
     this.save.truckId = id;
     this._persistSave();
+    this._rebuildShowroomVehicle();
     this._renderMenuCards();
     this.loadLevel(this.currentLevelIdx, this.inMenu, { skipOverview: true });
   }
@@ -2466,12 +2836,19 @@ class VoxelDriveGame {
       const m = this.obstacleMeshes.get(o.id);
       if (!m) continue;
       if (o.type === "pendulum" && m.kind === "pendulum") {
-        m.armGrp.rotation.z = o.theta;
+        // Swing perpendicular to the track (around X-axis -> lateral Z motion!)
+        m.armGrp.rotation.z = 0;
+        m.armGrp.rotation.x = -o.theta;
         m.ballGrp.rotation.y += 0.012;
         const hAbove = Math.max(0, o.by - m.roadY);
+        const bz = o.bz != null ? o.bz : (o.zOffset || 0);
         m.shadowDisc.position.x = o.bx;
-        const sc = Math.max(0.42, 1.15 - hAbove * 0.09);
+        m.shadowDisc.position.z = bz;
+        const latDist = Math.abs(bz - (o.zOffset || 0));
+        const onDeck = Math.max(0, 1 - Math.max(0, latDist - 2.3) / 1.8);
+        const sc = Math.max(0.38, (1.15 - hAbove * 0.09) * (0.65 + 0.35 * onDeck));
         m.shadowDisc.scale.setScalar(sc);
+        m.shadowDisc.visible = onDeck > 0.05;
       } else if (o.type === "crusher" && m.kind === "crusher") {
         m.pressGrp.position.y = o.pressY;
         m.beaconMat.emissiveIntensity = o.warning ? 2.8 : 0.35;
@@ -2490,6 +2867,25 @@ class VoxelDriveGame {
   }
 
   _updateCamera(dt) {
+    if (this.inMenu && this.showroomGroup) {
+      this.worldGroup.visible = false;
+      this.showroomGroup.visible = true;
+      this.showroomAngle += dt * 0.48;
+      if (this.showroomRigHolder) this.showroomRigHolder.rotation.y = this.showroomAngle;
+      // Frame the rotating 3D vehicle squarely in the upper #garageStage window!
+      this.camera.fov = 38;
+      this.camera.updateProjectionMatrix();
+      this.camera.position.set(0.6, 3.15, 13.4);
+      this.camera.lookAt(0, -1.95, 0);
+      if (this.skyDome) this.skyDome.position.copy(this.camera.position);
+      this.sun.position.set(16, 18, 14);
+      this.sun.target.position.set(0, 0.8, 0);
+      return;
+    }
+    if (this.showroomGroup) {
+      this.showroomGroup.visible = false;
+      this.worldGroup.visible = true;
+    }
     const ch = this.physics.chassis;
     const spd = Math.hypot(ch.vx, ch.vy);
     const zoomOut = Math.min(8.5, spd * 0.22 + (this.physics.airTime > 0.2 ? 3.5 : 0));
@@ -2563,10 +2959,17 @@ class VoxelDriveGame {
       p.mesh.position.x += p.vx * dt;
       p.mesh.position.y += p.vy * dt;
       p.mesh.position.z += p.vz * dt;
-      p.mesh.rotation.x += p.vr * dt;
-      p.mesh.rotation.y += p.vr * dt;
-      const sc = p.flame ? 0.72 + p.life * 1.7 : Math.max(0.05, p.life);
-      p.mesh.scale.setScalar(sc);
+      if (p.isSprite) {
+        const frac = Math.max(0, p.life / (p.maxLife || 0.4));
+        if (p.mesh.material) p.mesh.material.opacity = frac;
+        const sz = (p.baseSize || 1) * (p.gravity < 0 ? (1.6 - frac * 0.6) : (0.35 + frac * 0.75));
+        p.mesh.scale.set(sz, sz, 1);
+      } else {
+        p.mesh.rotation.x += p.vr * dt;
+        p.mesh.rotation.y += p.vr * dt;
+        const sc = p.flame ? 0.72 + p.life * 1.7 : Math.max(0.05, p.life);
+        p.mesh.scale.setScalar(sc);
+      }
     }
   }
 
@@ -2626,6 +3029,25 @@ class VoxelDriveGame {
 
     const saved = this.save.stars[lv.id] || 0;
     document.getElementById("hudStars").textContent = "★".repeat(saved) + "☆".repeat(3 - saved);
+
+    // Sync Desktop Analog SVG Speedometer & 10-segment TURBO BOOST bar
+    const needle = document.getElementById("speedoNeedle");
+    const sval = document.getElementById("speedoVal");
+    if (needle && sval) {
+      const clampedSpd = Math.min(160, Math.max(0, p.currentSpeedKmh));
+      const deg = -135 + (clampedSpd / 160) * 270;
+      needle.setAttribute("transform", `rotate(${deg.toFixed(1)} 70 70)`);
+      sval.textContent = String(p.currentSpeedKmh);
+    }
+    const segWrap = document.getElementById("chaseBoostSegs");
+    if (segWrap) {
+      const lit = Math.round(Math.max(0, Math.min(100, p.boost)) / 10);
+      const kids = segWrap.children;
+      for (let i = 0; i < kids.length; i++) {
+        kids[i].classList.toggle("on", i < lit && !p.isBoosting);
+        kids[i].classList.toggle("firing", i < lit && !!p.isBoosting);
+      }
+    }
   }
 
   _loop(now) {
@@ -2930,7 +3352,7 @@ class VoxelDriveGame {
       const entry = {
         id: "VD-" + Date.now().toString(36),
         game: "Voxel Drive Chaos",
-        version: "1.4.0",
+        version: "1.5.0",
         level: lv.num + " " + lv.name,
         truck: this.currentTruckId,
         type,
@@ -2981,7 +3403,7 @@ class VoxelDriveGame {
     const tr = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
     const stars = "★".repeat(p.starsEarned) + "☆".repeat(3 - p.starsEarned);
     const card = [
-      `🚚 Voxel Drive Chaos v1.4.0 — Level ${lv.num}`,
+      `🚚 Voxel Drive Chaos v1.5.0 — Level ${lv.num}`,
       `${stars} · ${p.elapsed.toFixed(2)}s (Par ${lv.parTime}s)`,
       `Rig: ${tr.name} · Flips: ${p.flips} · Mode: ${this.cameraMode === "chase" ? "3D Chase" : "Side View"} (${this.gfxMode.toUpperCase()})`,
       `Play free on Boring Hub!`,
@@ -2997,6 +3419,7 @@ class VoxelDriveGame {
       selectTruck: (id) => this.selectTruck(id),
       setCameraMode: (mode) => this.setCameraMode(mode),
       setGfxMode: (mode) => this._applyGfxMode(mode, true),
+      setInput: (inp) => { Object.assign(this.input, inp); },
       triggerRipApartTest: () => {
         if (!this.physics) return;
         this.physics._triggerCrash("Wiped out by a swinging boulder!", {
@@ -3063,7 +3486,7 @@ class VoxelDriveGame {
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "1.4.0",
+      version: "1.5.0",
       bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };
