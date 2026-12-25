@@ -642,7 +642,7 @@ function getVxlPlateTexture() {
   return _vxlPlateTex;
 }
 
-// ---------- Voxel Truck 3D Builder (v2.1.0 HD Physical Clearcoat + Sculpted GLB) ----------
+// ---------- Voxel Truck 3D Builder (v2.1.1 HD Physical Clearcoat + Sculpted GLB) ----------
 function buildVoxelTruck(spec, hdAssets = null) {
   const root = new THREE.Group();
   const chassisGroup = new THREE.Group();
@@ -2486,19 +2486,38 @@ class VoxelDriveGame {
       }
       for (const sx of [-lp.radius, lp.radius]) {
         const pillar = new THREE.Mesh(new THREE.BoxGeometry(1.1, lp.radius + 8, 1.1), cliffMat);
-        pillar.position.set(cx + sx, cy - (lp.radius + 8) * 0.5, lp.zShift * 0.5);
+        // v2.1.1: park loop support pillars on the FAR side of the track so the 3D Chase camera
+        // (looking straight down the track) is never blocked by a cliff-textured column.
+        pillar.position.set(cx + sx, cy - (lp.radius + 8) * 0.5, lp.zShift * 0.5 - trackW * 0.5 - 1.1);
         this.worldGroup.add(pillar);
       }
     }
 
-    // 6. 3D Helical Corkscrew Spirals
-    const spiralTopMat = new THREE.MeshStandardMaterial({ map: this.textures.spiralStripe, roughness: 0.5 });
+    // 6. 3D Helical Corkscrew Spirals (v2.1.1: use heightGain — levels define heightGain, not totalRise,
+    //    so the old sp.totalRise produced NaN positions and the whole corkscrew was invisible)
+    const spiralTopMat = new THREE.MeshStandardMaterial({
+      map: this.textures.spiralStripe,
+      roughness: 0.42,
+      metalness: 0.12,
+      emissive: 0x0e7490,
+      emissiveMap: this.textures.spiralStripe,
+      emissiveIntensity: 0.55,
+    });
+    const spiralRailMat = new THREE.MeshStandardMaterial({
+      color: 0xfde047,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.9,
+      roughness: 0.35,
+      metalness: 0.3,
+    });
+    const spiralPostMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.4, metalness: 0.7 });
     for (const sp of (level.spirals || [])) {
       const steps = 64;
+      const rise = Number.isFinite(sp.heightGain) ? sp.heightGain : (Number.isFinite(sp.totalRise) ? sp.totalRise : 0);
       const totalAngle = sp.turns * Math.PI * 2;
-      const arcLen = Math.hypot(totalAngle * sp.radius, sp.totalRise);
+      const arcLen = Math.hypot(totalAngle * sp.radius, rise);
       const segLen = arcLen / steps + 0.18;
-      const slopeAngle = Math.atan2(sp.totalRise, totalAngle * sp.radius);
+      const slopeAngle = Math.atan2(rise, totalAngle * sp.radius);
       const czCenter = sp.entryZ - sp.radius;
 
       for (let i = 0; i <= steps; i++) {
@@ -2506,7 +2525,7 @@ class VoxelDriveGame {
         const phi = prog * totalAngle;
         const px = sp.entryX + sp.radius * Math.sin(phi);
         const pz = czCenter + sp.radius * Math.cos(phi);
-        const py = sp.entryY + sp.totalRise * prog;
+        const py = sp.entryY + rise * prog;
 
         const grp = new THREE.Group();
         grp.position.set(px, py, pz);
@@ -2520,10 +2539,14 @@ class VoxelDriveGame {
         deck.receiveShadow = true;
         grp.add(deck);
 
-        const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.48, 0.22), railMat);
-        rail.position.set(0, 0.2, trackW * 0.45);
-        grp.add(rail);
+        // Bold glowing gold side rails on BOTH edges so the helix reads clearly in Side + 3D Chase views
+        for (const side of [-1, 1]) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(segLen, 0.5, 0.26), spiralRailMat);
+          rail.position.set(0, 0.22, side * (trackW * 0.45));
+          grp.add(rail);
+        }
         this.worldGroup.add(grp);
+
       }
     }
 
@@ -3738,7 +3761,7 @@ class VoxelDriveGame {
       const entry = {
         id: "VD-" + Date.now().toString(36),
         game: "Voxel Drive Chaos",
-        version: "2.1.0",
+        version: "2.1.1",
         level: lv.num + " " + lv.name,
         truck: this.currentTruckId,
         type,
@@ -3789,7 +3812,7 @@ class VoxelDriveGame {
     const tr = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
     const stars = "★".repeat(p.starsEarned) + "☆".repeat(3 - p.starsEarned);
     const card = [
-      `🚚 Voxel Drive Chaos v2.1.0 HD — Level ${lv.num}`,
+      `🚚 Voxel Drive Chaos v2.1.1 HD — Level ${lv.num}`,
       `${stars} · ${p.elapsed.toFixed(2)}s (Par ${lv.parTime}s)`,
       `Rig: ${tr.name} · Flips: ${p.flips} · Mode: ${this.cameraMode === "chase" ? "3D Chase" : "Side View"} (${this.gfxMode.toUpperCase()})`,
       `Play free on Boring Hub!`,
@@ -3877,7 +3900,7 @@ class VoxelDriveGame {
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "2.1.0",
+      version: "2.1.1",
       bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };

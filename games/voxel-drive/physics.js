@@ -424,7 +424,7 @@ export class VoxelPhysics {
           if (surf.seesaw) {
             surf.seesaw.touched = true;
             const prev = seesawTorques.get(surf.seesaw) || 0;
-            seesawTorques.set(surf.seesaw, prev + surf.seesawDx * springF * 0.012);
+            seesawTorques.set(surf.seesaw, prev - surf.seesawDx * springF * 0.012);
           }
 
           if (surf.platform) {
