@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Iron Bridge — Medieval Army-Runner | Boring Hub</title>
+  <style>
+    :root {
+      --gold: #eab308;
+      --gold-light: #fef08a;
+      --gold-border: rgba(234, 179, 8, 0.65);
+      --panel: rgba(15, 20, 28, 0.86);
+      --panel-solid: #11161f;
+      --crimson: #dc2626;
+      --cobalt: #2563eb;
+      --text: #f8fafc;
+      --muted: #cbd5e1;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #0f172a; color: var(--text);
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      touch-action: none;
+    }
+    #gameCanvas {
+      position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+    }
+
+    /* HUD Layer */
+    .hud {
+      position: fixed; inset: 0; pointer-events: none; z-index: 10;
+      display: flex; flex-direction: column; justify-content: space-between;
+      padding: max(8px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+    }
+    .hud-top { display: flex; flex-direction: column; gap: 6px; width: 100%; max-width: 1120px; margin: 0 auto; }
+
+    /* Top Medieval Banner Bar */
+    .top-bar {
+      display: flex; align-items: center; justify-content: space-between; gap: 6px;
+      pointer-events: auto;
+    }
+    .icon-btn {
+      min-width: 44px; min-height: 44px; padding: 0 10px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+      background: var(--panel); border: 1.5px solid var(--gold-border); border-radius: 10px;
+      color: var(--gold-light); font-size: 18px; font-weight: 800; cursor: pointer;
+      text-decoration: none; backdrop-filter: blur(8px);
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+      transition: transform 0.1s, border-color 0.15s;
+    }
+    .icon-btn:active { transform: scale(0.95); }
+    .icon-btn:hover { border-color: #fde047; }
+
+    .title-banner {
+      flex: 1; min-width: 0; min-height: 44px; padding: 4px 12px;
+      display: flex; align-items: center; justify-content: center; gap: 8px;
+      background: linear-gradient(180deg, rgba(24,30,40,0.92), rgba(12,16,22,0.92));
+      border: 1.5px solid var(--gold-border); border-radius: 10px;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.5), inset 0 1px 0 rgba(254,240,138,0.22);
+      overflow: hidden;
+    }
+    .title-banner .crest { font-size: 18px; flex-shrink: 0; }
+    .title-banner .lvl-text {
+      font-weight: 900; letter-spacing: 0.06em; font-size: clamp(12px, 3vw, 17px);
+      color: #fde68a; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .top-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+
+    /* Second Status Row: Squad Counter | Boss HP Bar | GFX Toggle */
+    .status-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      pointer-events: auto;
+    }
+    .squad-pill {
+      min-height: 44px; padding: 4px 12px;
+      display: inline-flex; align-items: center; gap: 7px;
+      background: var(--panel); border: 1.5px solid rgba(96, 165, 250, 0.75); border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45); flex-shrink: 0;
+    }
+    .squad-pill .helm { font-size: 20px; filter: drop-shadow(0 0 6px rgba(59,130,246,0.8)); }
+    .squad-pill .count { font-size: 20px; font-weight: 900; color: #ffffff; font-variant-numeric: tabular-nums; }
+    .weapon-tag {
+      font-size: 11px; font-weight: 800; color: #fde68a; background: rgba(234,179,8,0.18);
+      border: 1px solid rgba(234,179,8,0.45); border-radius: 6px; padding: 2px 6px;
+      white-space: nowrap;
+    }
+
+    .boss-bar-wrap {
+      flex: 1; min-width: 110px; max-width: 440px;
+      background: var(--panel); border: 1.5px solid rgba(239, 68, 68, 0.7); border-radius: 10px;
+      padding: 4px 9px 6px; box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    }
+    .boss-name {
+      font-size: 11px; font-weight: 800; color: #fca5a5; text-align: center;
+      letter-spacing: 0.03em; margin-bottom: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .boss-track {
+      position: relative; width: 100%; height: 16px; background: #1f2937;
+      border-radius: 6px; overflow: hidden; border: 1px solid rgba(255,255,255,0.16);
+    }
+    .boss-fill {
+      height: 100%; width: 100%;
+      background: linear-gradient(90deg, #991b1b, #ef4444, #f97316);
+      transition: width 0.1s linear;
+    }
+    .boss-hp-text {
+      position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 900; color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,0.9);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .gfx-btn {
+      min-height: 44px; min-width: 72px; padding: 0 10px;
+      display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+      background: var(--panel); border: 1.5px solid var(--gold-border); border-radius: 10px;
+      color: #e2e8f0; font-size: 12px; font-weight: 900; letter-spacing: 0.04em;
+      cursor: pointer; flex-shrink: 0; box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    }
+    .gfx-btn.ultra { border-color: #38bdf8; color: #7dd3fc; box-shadow: 0 0 12px rgba(56,189,248,0.35); }
+    .gfx-dot { width: 9px; height: 9px; border-radius: 50%; background: #94a3b8; }
+    .gfx-btn.ultra .gfx-dot { background: #38bdf8; box-shadow: 0 0 8px #38bdf8; }
+
+    /* Right-side Zoom Controls (matches Option 1 mockup!) */
+    .zoom-controls {
+      position: fixed; right: 10px; top: 122px; z-index: 12;
+      display: flex; flex-direction: column; gap: 6px; pointer-events: auto;
+    }
+    .zoom-btn {
+      width: 44px; height: 44px; border-radius: 10px;
+      background: var(--panel); border: 1.5px solid var(--gold-border);
+      color: #fde68a; font-size: 20px; font-weight: 900; cursor: pointer;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.45);
+    }
+    .zoom-btn:active { transform: scale(0.94); }
+
+    /* Bottom subtle progress bar + ad-free badge */
+    .hud-bottom {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      max-width: 600px; width: 100%; margin: 0 auto; pointer-events: none;
+    }
+    .bridge-progress {
+      flex: 1; height: 8px; background: rgba(15,23,42,0.75);
+      border: 1px solid rgba(234,179,8,0.45); border-radius: 999px; overflow: hidden;
+    }
+    .bridge-progress-fill {
+      height: 100%; width: 0%; background: linear-gradient(90deg, #3b82f6, #fde047);
+      transition: width 0.12s linear;
+    }
+    .adfree-pill {
+      display: none; font-size: 11px; font-weight: 800; color: #86efac;
+      background: rgba(20, 83, 45, 0.85); border: 1px solid #4ade80;
+      padding: 3px 8px; border-radius: 999px; white-space: nowrap;
+    }
+
+    /* Floating Popups (+34 KNIGHTS!, BARRICADE SHATTERED!) */
+    #floatLayer {
+      position: fixed; inset: 0; pointer-events: none; z-index: 15;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .float-msg {
+      position: absolute; top: 38%; font-size: clamp(20px, 5vw, 32px); font-weight: 900;
+      text-shadow: 0 3px 10px rgba(0,0,0,0.9), 0 0 18px rgba(0,0,0,0.6);
+      letter-spacing: 0.04em; animation: floatUp 1.05s ease-out forwards;
+      white-space: nowrap;
+    }
+    @keyframes floatUp {
+      0% { opacity: 0; transform: translateY(16px) scale(0.8); }
+      18% { opacity: 1; transform: translateY(0) scale(1.08); }
+      100% { opacity: 0; transform: translateY(-68px) scale(0.95); }
+    }
+
+    /* Modals (Pre-Level Overview, Level Select, Victory, Defeat) */
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 30;
+      background: rgba(8, 12, 20, 0.68); backdrop-filter: blur(5px);
+      display: none; align-items: center; justify-content: center; padding: 14px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-card {
+      width: 100%; max-width: 440px; max-height: 90vh; overflow-y: auto;
+      background: linear-gradient(180deg, #161d29 0%, #0d121a 100%);
+      border: 2px solid var(--gold-border); border-radius: 16px; padding: 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.75);
+      text-align: center;
+    }
+    .modal-badge {
+      display: inline-block; padding: 4px 12px; border-radius: 999px;
+      background: rgba(234,179,8,0.18); border: 1px solid var(--gold-border);
+      color: #fde68a; font-size: 12px; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase;
+      margin-bottom: 8px;
+    }
+    .modal-title { margin: 0 0 6px; font-size: 24px; font-weight: 900; color: #fff; }
+    .modal-sub { margin: 0 0 14px; font-size: 14px; color: var(--muted); line-height: 1.45; }
+
+    .preview-strip {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 14px;
+    }
+    .preview-box {
+      background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px; padding: 8px 6px;
+    }
+    .preview-box .pv-label { font-size: 11px; color: #94a3b8; font-weight: 700; text-transform: uppercase; }
+    .preview-box .pv-val { font-size: 16px; font-weight: 900; color: #fde68a; margin-top: 2px; }
+
+    .tip-box {
+      background: rgba(37, 99, 235, 0.16); border: 1px solid rgba(96, 165, 250, 0.45);
+      border-radius: 10px; padding: 10px 12px; margin-bottom: 16px;
+      font-size: 13px; color: #dbeafe; text-align: left; line-height: 1.4;
+    }
+
+    .btn-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    .primary-btn {
+      flex: 1; min-width: 140px; min-height: 48px; padding: 12px 18px;
+      border-radius: 12px; border: 2px solid #fde047;
+      background: linear-gradient(180deg, #eab308, #b45309);
+      color: #0f172a; font-size: 16px; font-weight: 900; letter-spacing: 0.06em;
+      cursor: pointer; text-transform: uppercase;
+      box-shadow: 0 6px 20px rgba(234,179,8,0.35);
+    }
+    .primary-btn:active { transform: scale(0.97); }
+    .secondary-btn {
+      min-height: 48px; padding: 12px 16px; border-radius: 12px;
+      border: 1.5px solid rgba(148,163,184,0.45); background: rgba(30,41,59,0.85);
+      color: #f1f5f9; font-size: 14px; font-weight: 800; cursor: pointer;
+    }
+
+    /* Level Select Grid */
+    .level-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0 16px;
+    }
+    .lvl-card {
+      min-height: 60px; padding: 8px 6px; border-radius: 10px;
+      background: rgba(30,41,59,0.85); border: 1.5px solid rgba(148,163,184,0.3);
+      color: #fff; cursor: pointer; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 2px;
+    }
+    .lvl-card.active { border-color: #fde047; background: rgba(234,179,8,0.18); }
+    .lvl-card .ln { font-size: 15px; font-weight: 900; }
+    .lvl-card .lname { font-size: 10px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .lvl-card .lstars { font-size: 12px; color: #facc15; }
+
+    .stars-big { font-size: 38px; letter-spacing: 6px; margin: 6px 0 10px; }
+
+    #toast {
+      position: fixed; bottom: 26px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,0.95); border: 1px solid var(--gold-border);
+      color: #fde68a; padding: 10px 16px; border-radius: 999px; font-size: 13px; font-weight: 800;
+      z-index: 60; opacity: 0; pointer-events: none; transition: opacity 0.25s;
+    }
+    #toast.show { opacity: 1; }
+
+    @media (max-width: 520px) {
+      .weapon-tag { display: none; }
+      .squad-pill { padding: 4px 9px; }
+      .gfx-btn { min-width: 60px; padding: 0 7px; font-size: 11px; }
+      .title-banner { padding: 4px 6px; gap: 4px; }
+      .title-banner .crest { display: none; }
+      .title-banner .lvl-text { font-size: 11px; letter-spacing: 0.03em; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="gameCanvas"></canvas>
+
+  <div class="hud">
+    <div class="hud-top">
+      <div class="top-bar">
+        <a id="kidsBackLink" class="icon-btn" href="../../" title="Back to Hub" aria-label="Back to Hub">←</a>
+        <div class="title-banner">
+          <span class="crest">🛡️</span>
+          <span id="hudTitle" class="lvl-text">LVL 1 · RIVER CROSSING</span>
+        </div>
+        <div class="top-actions">
+          <button id="btnLevels" class="icon-btn" title="Levels & Endless" aria-label="Levels">☰</button>
+          <button id="btnMute" class="icon-btn" title="Toggle Sound" aria-label="Sound">🔊</button>
+          <button id="btnBug" class="icon-btn" title="Report a Bug" aria-label="Report Bug">🐞</button>
+        </div>
+      </div>
+
+      <div class="status-row">
+        <div class="squad-pill">
+          <span class="helm">🪖</span>
+          <span id="hudSquad" class="count">6</span>
+          <span id="hudWeapon" class="weapon-tag">🏹 ARCHERS</span>
+        </div>
+
+        <div id="bossBarWrap" class="boss-bar-wrap">
+          <div id="hudBossName" class="boss-name">Crimson Warlord Boss</div>
+          <div class="boss-track">
+            <div id="hudBossFill" class="boss-fill"></div>
+            <div id="hudBossHp" class="boss-hp-text">1,800 / 1,800 HP</div>
+          </div>
+        </div>
+
+        <button id="btnGfx" class="gfx-btn" title="Toggle Graphics (U)">
+          <span class="gfx-dot"></span>
+          <span id="hudGfxLabel">ULTRA</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <div class="bridge-progress"><div id="hudProgress" class="bridge-progress-fill"></div></div>
+      <div id="adFreePill" class="adfree-pill">AD-FREE</div>
+    </div>
+  </div>
+
+  <!-- In-game Camera Zoom Controls -->
+  <div class="zoom-controls">
+    <button id="btnZoomIn" class="zoom-btn" title="Zoom In (+)" aria-label="Zoom In">+</button>
+    <button id="btnZoomOut" class="zoom-btn" title="Zoom Out (-)" aria-label="Zoom Out">−</button>
+  </div>
+
+  <div id="floatLayer"></div>
+
+  <!-- Pre-Level Overview Modal -->
+  <div id="overviewModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div id="ovDiff" class="modal-badge">LEVEL 1 · RECRUIT</div>
+      <h2 id="ovTitle" class="modal-title">River Crossing</h2>
+      <p id="ovSub" class="modal-sub">Slide left &amp; right to shoot gates, multiply your knights, and shatter the Citadel Boss.</p>
+      <div class="preview-strip">
+        <div class="preview-box">
+          <div class="pv-label">Start Squad</div>
+          <div id="ovSquad" class="pv-val">🪖 6</div>
+        </div>
+        <div class="preview-box">
+          <div class="pv-label">Gates &amp; Waves</div>
+          <div id="ovEvents" class="pv-val">3 Gates · 1 Wall</div>
+        </div>
+        <div class="preview-box">
+          <div class="pv-label">Citadel Boss</div>
+          <div id="ovBoss" class="pv-val">1,800 HP</div>
+        </div>
+      </div>
+      <div id="ovTip" class="tip-box">💡 Tip: Shoot red gates to flip them blue!</div>
+      <div class="btn-row">
+        <button id="btnStartMarch" class="primary-btn">⚔️ MARCH!</button>
+        <button id="btnOvLevels" class="secondary-btn">☰ Levels</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Level Select & Endless Siege Modal -->
+  <div id="levelsModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div id="lvlStarsSummary" class="modal-badge">⭐ 0 / 45 STARS</div>
+      <h2 class="modal-title">Select Campaign Level</h2>
+      <div id="levelGrid" class="level-grid"></div>
+      <div class="btn-row">
+        <button id="btnEndless" class="primary-btn">🔥 Endless Siege</button>
+        <button id="btnCloseLevels" class="secondary-btn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Victory Modal -->
+  <div id="victoryModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-badge">CITADEL CONQUERED!</div>
+      <h2 id="vicTitle" class="modal-title">Victory!</h2>
+      <div id="vicStars" class="stars-big">⭐⭐⭐</div>
+      <div class="preview-strip">
+        <div class="preview-box"><div class="pv-label">Knights Left</div><div id="vicSquad" class="pv-val">42</div></div>
+        <div class="preview-box"><div class="pv-label">Peak Army</div><div id="vicPeak" class="pv-val">88</div></div>
+        <div class="preview-box"><div class="pv-label">Horde Slain</div><div id="vicKills" class="pv-val">95</div></div>
+      </div>
+      <div class="btn-row">
+        <button id="btnNextLevel" class="primary-btn">Next Level →</button>
+        <button id="btnShare" class="secondary-btn">📋 Share</button>
+        <button id="btnVicRetry" class="secondary-btn">↻ Replay</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Defeat Modal -->
+  <div id="defeatModal" class="modal-backdrop">
+    <div class="modal-card">
+      <div class="modal-badge" style="color:#fca5a5; border-color:rgba(239,68,68,0.6);">SQUAD OVERRUN</div>
+      <h2 class="modal-title">The Bridge Held… For Now</h2>
+      <p id="defSub" class="modal-sub">Rally your knights and shoot those gates early!</p>
+      <div class="preview-strip">
+        <div class="preview-box"><div class="pv-label">Peak Army</div><div id="defPeak" class="pv-val">24</div></div>
+        <div class="preview-box"><div class="pv-label">Horde Slain</div><div id="defKills" class="pv-val">48</div></div>
+        <div class="preview-box"><div class="pv-label">Boss HP Left</div><div id="defBoss" class="pv-val">1,200</div></div>
+      </div>
+      <div class="btn-row">
+        <button id="btnRetry" class="primary-btn">↻ Instant Retry</button>
+        <button id="btnDefLevels" class="secondary-btn">☰ Levels</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <script src="./feedback-client.js"></script>
+  <script type="module">
+    import { IronBridgeGame } from "./game.js";
+    import { LEVELS } from "./levels.js";
+    import { sound } from "./audio.js";
+
+    const $ = (id) => document.getElementById(id);
+    let lastVictoryPayload = null;
+
+    function showToast(msg) {
+      const t = $("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      clearTimeout(showToast._tid);
+      showToast._tid = setTimeout(() => t.classList.remove("show"), 2200);
+    }
+
+    const ui = {
+      showToast,
+      clearFloatTexts() {
+        $("floatLayer").innerHTML = "";
+      },
+      spawnFloatText(text, color = "#fde047") {
+        const el = document.createElement("div");
+        el.className = "float-msg";
+        el.style.color = color;
+        el.textContent = text;
+        $("floatLayer").appendChild(el);
+        setTimeout(() => el.remove(), 1100);
+      },
+      hideAllModals() {
+        $("overviewModal").classList.remove("open");
+        $("levelsModal").classList.remove("open");
+        $("victoryModal").classList.remove("open");
+        $("defeatModal").classList.remove("open");
+      },
+      showOverview(lvl) {
+        this.hideAllModals();
+        const gatesCount = lvl.events.filter((e) => e.type === "gatePair" || e.type === "vault" || e.type === "weaponGate").length;
+        const barCount = lvl.events.filter((e) => e.type === "barricade").length;
+        $("ovDiff").textContent = lvl.isEndless
+          ? `ENDLESS SIEGE · WAVE ${lvl.waveNum}`
+          : `LEVEL ${lvl.id} · ${lvl.difficulty.toUpperCase()}`;
+        $("ovTitle").textContent = lvl.name;
+        $("ovSquad").textContent = `🪖 ${lvl.startSquad}`;
+        $("ovEvents").textContent = `${gatesCount} Gates · ${barCount} Wall${barCount === 1 ? "" : "s"}`;
+        $("ovBoss").textContent = `${lvl.boss.hp.toLocaleString()} HP`;
+        $("ovTip").textContent = `💡 ${lvl.tip}`;
+        $("overviewModal").classList.add("open");
+      },
+      showVictory(data) {
+        lastVictoryPayload = data;
+        this.hideAllModals();
+        $("vicTitle").textContent = data.isEndless
+          ? `Wave ${data.endlessWave} Cleared!`
+          : `LVL ${data.level.id} · ${data.level.name}`;
+        $("vicStars").textContent = "⭐".repeat(data.starsEarned) + "☆".repeat(3 - data.starsEarned);
+        $("vicSquad").textContent = String(data.squadRemaining);
+        $("vicPeak").textContent = String(data.maxSquad);
+        $("vicKills").textContent = String(data.kills);
+        $("btnNextLevel").textContent = data.isEndless
+          ? `Wave ${data.endlessWave + 1} →`
+          : (data.level.id < LEVELS.length ? `Level ${data.level.id + 1} →` : "🔥 Endless Siege →");
+        $("victoryModal").classList.add("open");
+      },
+      showDefeat(data) {
+        this.hideAllModals();
+        $("defPeak").textContent = String(data.maxSquad);
+        $("defKills").textContent = String(data.kills);
+        $("defBoss").textContent = data.bossHpLeft.toLocaleString();
+        $("defeatModal").classList.add("open");
+      },
+      updateHud(h) {
+        $("hudTitle").textContent = h.isEndless
+          ? h.levelName.toUpperCase()
+          : `LVL ${h.levelId} · ${h.levelName.toUpperCase()}`;
+        $("hudSquad").textContent = String(h.squadCount);
+        $("hudWeapon").textContent = `${h.weapon.icon} ${h.weapon.shortName}`;
+        $("hudProgress").style.width = `${Math.round(h.progress * 100)}%`;
+
+        if (h.boss) {
+          $("hudBossName").textContent = h.boss.name;
+          const pct = Math.max(0, Math.min(100, (h.boss.hp / Math.max(1, h.boss.maxHp)) * 100));
+          $("hudBossFill").style.width = `${pct.toFixed(1)}%`;
+          $("hudBossHp").textContent = `${h.boss.hp.toLocaleString()} / ${h.boss.maxHp.toLocaleString()} HP`;
+        }
+
+        const btnGfx = $("btnGfx");
+        btnGfx.classList.toggle("ultra", h.gfxMode === "ULTRA");
+        $("hudGfxLabel").textContent = h.gfxMode;
+      },
+    };
+
+    const game = new IronBridgeGame($("gameCanvas"), ui);
+    window.__IRON_BRIDGE__ = game;
+
+    // Populate Level Select Grid
+    function renderLevelGrid() {
+      const grid = $("levelGrid");
+      grid.innerHTML = "";
+      let total = 0;
+      for (const lvl of LEVELS) {
+        const s = game.stars[String(lvl.id)] || 0;
+        total += s;
+        const btn = document.createElement("button");
+        btn.className = "lvl-card" + (!game.isEndless && game.levelData.id === lvl.id ? " active" : "");
+        btn.innerHTML = `<span class="ln">LVL ${lvl.id}</span><span class="lname">${lvl.name}</span><span class="lstars">${"★".repeat(s)}${"☆".repeat(3 - s)}</span>`;
+        btn.onclick = () => {
+          ui.hideAllModals();
+          game.loadLevel(lvl.id, { showOverview: true });
+        };
+        grid.appendChild(btn);
+      }
+      $("lvlStarsSummary").textContent = `⭐ ${total} / ${LEVELS.length * 3} STARS`;
+    }
+
+    // Wire buttons
+    $("btnStartMarch").onclick = () => game.startMarch();
+    $("btnLevels").onclick = () => { renderLevelGrid(); $("levelsModal").classList.add("open"); };
+    $("btnOvLevels").onclick = () => { renderLevelGrid(); $("overviewModal").classList.remove("open"); $("levelsModal").classList.add("open"); };
+    $("btnDefLevels").onclick = () => { renderLevelGrid(); $("defeatModal").classList.remove("open"); $("levelsModal").classList.add("open"); };
+    $("btnCloseLevels").onclick = () => $("levelsModal").classList.remove("open");
+    $("btnEndless").onclick = () => { ui.hideAllModals(); game.loadLevel(0, { wave: 1, showOverview: true }); };
+    $("btnNextLevel").onclick = () => game.nextLevel();
+    $("btnRetry").onclick = () => game.retryLevel();
+    $("btnVicRetry").onclick = () => game.retryLevel();
+    $("btnGfx").onclick = () => { game.toggleGfxMode(); showToast(`Graphics: ${game.gfxMode}`); };
+    $("btnZoomIn").onclick = () => game.adjustZoom(-0.12);
+    $("btnZoomOut").onclick = () => game.adjustZoom(0.12);
+
+    function syncMuteIcon() {
+      $("btnMute").textContent = sound.muted ? "🔇" : "🔊";
+    }
+    syncMuteIcon();
+    $("btnMute").onclick = () => { sound.toggleMute(); syncMuteIcon(); };
+
+    // Spoiler-Free Share Card
+    $("btnShare").onclick = async () => {
+      if (!lastVictoryPayload) return;
+      const d = lastVictoryPayload;
+      const stars = "⭐".repeat(d.starsEarned);
+      const title = d.isEndless ? `Endless Wave ${d.endlessWave}` : `LVL ${d.level.id} (${d.level.name})`;
+      const text = `🛡️ Iron Bridge — ${title}\n${stars} | 🪖 ${d.squadRemaining} Knights Left | ⚔️ ${d.kills} Slain\nPlay free on Boring Hub!`;
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast("Share card copied!");
+      } catch {
+        showToast("Result ready to share!");
+      }
+    };
+
+    // Bug report button (feedback-client.js)
+    $("btnBug").onclick = () => {
+      if (window.BoringFeedback && typeof window.BoringFeedback.open === "function") {
+        window.BoringFeedback.open({ gameId: "iron-bridge", version: "1.0.0" });
+      } else {
+        showToast("Bug report ready on Boring Hub!");
+      }
+    };
+    if (window.BoringFeedback && typeof window.BoringFeedback.init === "function") {
+      window.BoringFeedback.init({ gameId: "iron-bridge", version: "1.0.0", hideFloatingButton: true });
+    }
+
+    // Synced 30-min Ad-Free Timer (boringHub_adFreeUntil)
+    function updateAdFree() {
+      const until = parseInt(localStorage.getItem("boringHub_adFreeUntil") || "0", 10);
+      const rem = until - Date.now();
+      const pill = $("adFreePill");
+      if (rem > 0) {
+        const mins = Math.ceil(rem / 60000);
+        pill.style.display = "inline-block";
+        pill.textContent = `✨ AD-FREE ${mins}m`;
+      } else {
+        pill.style.display = "none";
+      }
+    }
+    updateAdFree();
+    setInterval(updateAdFree, 15000);
+  </script>
+<script>/* Kids study site: send the back link to the kid's own practice page when known. */(function(){try{var a=document.getElementById("kidsBackLink");if(!a)return;var k=null;try{k=sessionStorage.getItem("kidsGameBack");}catch(e){}var r=document.referrer||"";var m=r.match(/\/(owen|eli|kathryn)\/(index\.html)?([?#].*)?$/);if(m&&new URL(r).origin===location.origin){k=m[1];try{sessionStorage.setItem("kidsGameBack",k);}catch(e){}}if(k==="owen"||k==="eli"||k==="kathryn")a.setAttribute("href","../../"+k+"/");}catch(e){}})();</script>
+</body>
+</html>
