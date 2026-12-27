@@ -1,4 +1,4 @@
-// Iron Bridge v1.0.0 — Procedural Web Audio SFX Engine (Zero external audio files)
+// Iron Bridge v1.1.1 — Procedural Web Audio SFX Engine (Zero external audio files)
 
 class SoundEngine {
   constructor() {
@@ -178,21 +178,54 @@ class SoundEngine {
     thud.stop(now + 0.18);
   }
 
-  playBossSlam() {
+  playBossSlam(titan = false) {
     const ctx = this._ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(115, now);
-    osc.frequency.exponentialRampToValueAtTime(32, now + 0.32);
-    gain.gain.setValueAtTime(0.24, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.35);
+
+    // Deep sub-bass thud
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = "sine";
+    sub.frequency.setValueAtTime(titan ? 78 : 96, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 0.42);
+    subGain.gain.setValueAtTime(titan ? 0.34 : 0.26, now);
+    subGain.gain.exponentialRampToValueAtTime(0.001, now + 0.46);
+    sub.connect(subGain);
+    subGain.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.48);
+
+    // Metallic axe clang
+    const clang = ctx.createOscillator();
+    const clangGain = ctx.createGain();
+    clang.type = "square";
+    clang.frequency.setValueAtTime(titan ? 620 : 740, now);
+    clang.frequency.exponentialRampToValueAtTime(180, now + 0.16);
+    clangGain.gain.setValueAtTime(0.07, now);
+    clangGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    clang.connect(clangGain);
+    clangGain.connect(ctx.destination);
+    clang.start(now);
+    clang.stop(now + 0.2);
+
+    // Stone crunch
+    const bufSize = Math.floor(ctx.sampleRate * 0.2);
+    const buf = ctx.createBuffer(1, bufSize, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < bufSize; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufSize * 0.22));
+    const noise = ctx.createBufferSource();
+    noise.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(480, now);
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.2, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+    noise.connect(filter);
+    filter.connect(nGain);
+    nGain.connect(ctx.destination);
+    noise.start(now);
   }
 
   playVictory() {

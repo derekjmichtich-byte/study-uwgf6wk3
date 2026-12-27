@@ -174,6 +174,8 @@ export class IronBridgeGame {
     this.extraBosses = [];
     this.bolts = [];
     this.particles = [];
+    this.flyingKnights = [];
+    this.slamFx = [];
     this.floatTexts = [];
 
     // Input state
@@ -526,6 +528,13 @@ export class IronBridgeGame {
     this.blueInstanced.count = 0;
     this.scene.add(this.blueInstanced);
 
+    // Tumbling launched knights reuse the same blue knight mesh so they match the squad.
+    this.flyInstanced = new THREE.InstancedMesh(blue.geometry, blue.material, 48);
+    this.flyInstanced.castShadow = true;
+    this.flyInstanced.frustumCulled = false;
+    this.flyInstanced.count = 0;
+    this.scene.add(this.flyInstanced);
+
     // 2. Red Horde InstancedMesh (up to 650 red soldiers!)
     const red = this._extractFirstMesh(
       this.models.soldierRed,
@@ -660,6 +669,11 @@ export class IronBridgeGame {
     this.extraBosses = [];
     this.bolts = [];
     this.particles = [];
+    this.flyingKnights = [];
+    for (const fx of this.slamFx || []) {
+      this.scene.remove(fx.group);
+    }
+    this.slamFx = [];
     this.floatTexts = [];
     this.ui.clearFloatTexts();
   }
@@ -1454,12 +1468,16 @@ export class IronBridgeGame {
   }
 
   _update(dt) {
+    if (this.qaFreeze) return;
     this.time += dt;
     if (this.waterUniforms) this.waterUniforms.uTime.value = this.time;
 
+    this._updateFlyingKnights(dt);
+    this._updateSlamFx(dt);
+
     if (this.state !== "playing") {
       // Gentle idle animation on boss & squad during overview/victory
-      if (this.boss && this.boss.alive && this.boss.weaponArm) {
+      if (this.boss && this.boss.alive && this.boss.weaponArm && !this.boss.slam) {
         this.boss.weaponArm.rotation.x = Math.sin(this.time * 2.2) * 0.35 - 0.15;
       }
       this._syncInstances(dt);
@@ -1765,7 +1783,7 @@ export class IronBridgeGame {
     // 9. Crimson Warlord Boss AI & Axe Slam
     if (this.boss && this.boss.alive) {
       const distToBoss = this.playerZ - this.boss.z;
-      if (this.boss.weaponArm) {
+      if (this.boss.weaponArm && !this.boss.slam) {
         const swingSpeed = distToBoss < 32 ? 4.8 : 2.4;
         this.boss.weaponArm.rotation.x = Math.sin(this.time * swingSpeed) * 0.65 - 0.15;
       }
@@ -1790,22 +1808,14 @@ export class IronBridgeGame {
         this.boss.group.position.set(this.boss.x, 0.25, this.boss.z);
       }
 
-      if (distToBoss < 24) {
+      if (distToBoss < 24 && !this.boss.slam) {
         this.boss.attackTimer -= dt;
         if (this.boss.attackTimer <= 0) {
           this.boss.attackTimer = this.boss.attackRate;
-          sound.playBossSlam();
-          this._triggerShake(0.35, 0.65);
-          this._spawnParticles(this.boss.x, 0.6, this.boss.z + 2.2, 20, 0xff5500, 9);
-          // Boss shockwave knocks out a handful of front-line knights
-          const slamFrac = this.boss.titan ? 0.13 : ((this.extraBosses && this.extraBosses.length) ? 0.11 : 0.08);
-          const slamCap = this.boss.titan ? 16 : 10;
-          const loss = Math.max(1, Math.min(Math.ceil(this.squadCount * slamFrac), slamCap));
-          this.squadCount = Math.max(0, this.squadCount - loss);
-          this.ui.spawnFloatText(this.boss.titan ? `⚔️ TITAN SLAM -${loss}!` : `⚔️ AXE SLAM -${loss}!`, "#fb7185");
-          if (this.squadCount <= 0) this._triggerDefeat();
+          this._startBossSlam();
         }
       }
+      if (this.boss.slam) this._updateBossSlam(dt);
     }
 
     // 10. Update particles (gravity + spin)
@@ -1835,6 +1845,277 @@ export class IronBridgeGame {
     this.ui.updateHud(this.getHudState());
   }
 
+
+  _startBossSlam() {
+    if (!this.boss || !this.boss.alive) return;
+    const dramatic = !!(this.boss.titan || (this.levelData && this.levelData.id >= 25));
+    this.boss.slam = {
+      phase: "windup",
+      t: 0,
+      windup: dramatic ? 0.48 : 0.36,
+      swing: dramatic ? 0.18 : 0.16,
+      hold: 0.55,
+      recover: 0.32,
+      impacted: false,
+      dramatic,
+    };
+  }
+
+  _poseBossSlam(armX, lean, armZ = 0, armY = 0) {
+    if (this.boss && this.boss.weaponArm) {
+      this.boss.weaponArm.rotation.x = armX;
+      this.boss.weaponArm.rotation.y = armY;
+      this.boss.weaponArm.rotation.z = armZ;
+    }
+    if (this.boss && this.boss.group) {
+      const body = this.boss.group.getObjectByName("Body");
+      if (body) body.rotation.x = lean;
+    }
+  }
+
+  _updateBossSlam(dt) {
+    const slam = this.boss && this.boss.slam;
+    if (!slam) return;
+    slam.t += dt;
+    const wind = -0.35;
+    const windZ = -1.35;
+    const windY = 0.15;
+    const impact = 2.38;
+    const impactZ = 0;
+    const impactY = 0.72;
+    if (slam.phase === "windup") {
+      const u = Math.min(1, slam.t / slam.windup);
+      const e = u * u * (3 - 2 * u);
+      this._poseBossSlam(-0.15 + (wind + 0.15) * e, -0.22 * e, windZ * e, windY * e);
+      if (slam.t >= slam.windup) {
+        slam.phase = "swing";
+        slam.t = 0;
+      }
+    } else if (slam.phase === "swing") {
+      const u = Math.min(1, slam.t / slam.swing);
+      const e = u * u;
+      this._poseBossSlam(wind + (impact - wind) * e, -0.22 + 0.58 * e, windZ + (impactZ - windZ) * e, windY + (impactY - windY) * e);
+      if (slam.t >= slam.swing) {
+        slam.phase = "hold";
+        slam.t = 0;
+        if (!slam.impacted) {
+          slam.impacted = true;
+          this._impactBossSlam();
+        }
+      }
+    } else if (slam.phase === "hold") {
+      this._poseBossSlam(impact, 0.36, impactZ, impactY);
+      if (slam.t >= slam.hold) {
+        slam.phase = "recover";
+        slam.t = 0;
+      }
+    } else {
+      const u = Math.min(1, slam.t / slam.recover);
+      this._poseBossSlam(impact + (-0.15 - impact) * u, 0.36 * (1 - u), impactZ * (1 - u), impactY * (1 - u));
+      if (slam.t >= slam.recover) {
+        this._poseBossSlam(-0.15, 0, 0, 0);
+        this.boss.slam = null;
+      }
+    }
+  }
+
+  _impactBossSlam() {
+    const boss = this.boss;
+    if (!boss) return;
+    const s = boss.scale || 1.2;
+    // Blade tip lands on the flagstones in front of the boss at ~140° arm swing.
+    let strikeX = boss.x + (-1.24) * s - s * 1.6;
+    let strikeZ = boss.z + s * 1.15;
+    if (boss.weaponArm) {
+      boss.weaponArm.updateWorldMatrix(true, true);
+      const axe = boss.weaponArm.children[0];
+      if (axe && axe.geometry && axe.geometry.attributes.position) {
+        const pos = axe.geometry.attributes.position;
+        const tmp = new THREE.Vector3();
+        let sx = 0, sz = 0, n = 0;
+        for (let i = 0; i < pos.count; i++) {
+          if (!(pos.getZ(i) > 1.35 && pos.getY(i) > 1.0)) continue;
+          tmp.set(pos.getX(i), pos.getY(i), pos.getZ(i));
+          axe.localToWorld(tmp);
+          sx += tmp.x; sz += tmp.z; n++;
+        }
+        if (n) {
+          strikeX = sx / n;
+          strikeZ = sz / n;
+        }
+      }
+    }
+    const strike = { x: strikeX, y: 0.06, z: strikeZ };
+
+    // Blast the citadel garrison out of the strike lane so the blade hitting the flagstones stays visible.
+    for (const en of this.enemies) {
+      if (!en.alive || !en.isGarrison) continue;
+      const side = en.x >= strike.x ? 1 : -1;
+      const push = 3.4 + Math.random() * 1.8;
+      en.x = side * Math.min(6.1, Math.max(Math.abs(en.x) + push, 3.6));
+      en.z -= 0.4 + Math.random() * 0.8;
+    }
+
+    sound.playBossSlam(!!boss.titan);
+    this._triggerShake(boss.titan ? 0.7 : 0.45, boss.titan ? 1.15 : 0.75);
+
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(1.6, 2.7, 48),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(3.4, 2.1, 0.55),
+        transparent: true,
+        opacity: 1,
+        side: THREE.DoubleSide,
+        toneMapped: false,
+        depthWrite: false,
+        depthTest: false,
+      })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(strike.x, 0.12, strike.z);
+    ring.renderOrder = 8;
+
+    const crack = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 20),
+      new THREE.MeshBasicMaterial({
+        color: 0x2a1a12,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        depthTest: false,
+      })
+    );
+    crack.rotation.x = -Math.PI / 2;
+    crack.position.set(strike.x, 0.09, strike.z);
+    crack.renderOrder = 7;
+    crack.scale.setScalar(1.6);
+
+    const flash = new THREE.Mesh(
+      new THREE.CircleGeometry(0.7, 18),
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color(4.2, 2.8, 0.85),
+        transparent: true,
+        opacity: 1,
+        toneMapped: false,
+        depthWrite: false,
+        depthTest: true,
+      })
+    );
+    flash.rotation.x = -Math.PI / 2;
+    flash.position.set(strike.x, 0.14, strike.z);
+    flash.renderOrder = 9;
+    flash.scale.setScalar(0.85);
+    flash.material.opacity = 0.55;
+
+    const group = new THREE.Group();
+    group.add(ring, crack, flash);
+    this.scene.add(group);
+    const crackMat = new THREE.MeshBasicMaterial({
+      color: 0x1c120c,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      depthTest: false,
+    });
+    for (let i = 0; i < 7; i++) {
+      const spoke = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 2.4 + (i % 3) * 0.5), crackMat);
+      spoke.rotation.x = -Math.PI / 2;
+      spoke.rotation.z = (i / 7) * Math.PI * 2;
+      spoke.position.set(strike.x, 0.1, strike.z);
+      spoke.renderOrder = 7;
+      group.add(spoke);
+    }
+    this.slamFx.push({ group, ring, crack, flash, life: 1.15, maxLife: 1.15, dramatic: !!boss.titan });
+
+    const debris = boss.titan ? 42 : 26;
+    this._spawnParticles(strike.x, 0.3, strike.z, debris, 0xb7a48a, 11, true);
+    this._spawnParticles(strike.x, 0.4, strike.z, boss.titan ? 28 : 16, 0xff9f1c, 10);
+    this._spawnParticles(strike.x, 0.5, strike.z, boss.titan ? 18 : 10, 0xd6d3d1, 6);
+
+    const slamFrac = boss.titan ? 0.13 : ((this.extraBosses && this.extraBosses.length) ? 0.11 : 0.08);
+    const slamCap = boss.titan ? 16 : 10;
+    const loss = Math.max(1, Math.min(Math.ceil(this.squadCount * slamFrac), slamCap));
+    const from = [];
+    const vis = Math.min(this.squadCount, 80);
+    for (let i = 0; i < Math.min(loss, vis); i++) {
+      const col = (i % 5) - 2;
+      const row = Math.floor(i / 5);
+      from.push({
+        x: this.playerX + col * 0.72,
+        y: 0.4,
+        z: this.playerZ + row * 0.7,
+      });
+    }
+    this.squadCount = Math.max(0, this.squadCount - loss);
+    this._spawnFlyingKnights(from, strike);
+    this.ui.spawnFloatText(boss.titan ? `⚔️ TITAN SLAM -${loss}!` : `⚔️ AXE SLAM -${loss}!`, "#fb7185");
+    this.lastSlam = {
+      strike,
+      loss,
+      flyingSpawned: from.length,
+      weaponAngle: boss.weaponArm ? +boss.weaponArm.rotation.x.toFixed(3) : null,
+    };
+    if (this.squadCount <= 0) this._triggerDefeat();
+  }
+
+  _spawnFlyingKnights(origins, strike) {
+    for (let i = 0; i < origins.length; i++) {
+      if (this.flyingKnights.length >= 48) this.flyingKnights.shift();
+      const o = origins[i];
+      const side = (i % 2 === 0 ? -1 : 1);
+      const outward = 16 + Math.random() * 7;
+      this.flyingKnights.push({
+        x: o.x,
+        y: o.y + 0.6,
+        z: o.z,
+        vx: side * outward + (Math.random() - 0.5) * 2.2,
+        vy: 13.5 + Math.random() * 4.5,
+        vz: 3.2 + Math.random() * 4.5, // backward, away from the boss, plus outward
+        rx: Math.random() * 6,
+        ry: Math.random() * 6,
+        rz: Math.random() * 6,
+        vrx: (Math.random() - 0.5) * 14,
+        vry: (Math.random() - 0.5) * 12,
+        vrz: (Math.random() - 0.5) * 16,
+        scale: 0.9,
+      });
+    }
+  }
+
+  _updateFlyingKnights(dt) {
+    if (!this.flyingKnights) this.flyingKnights = [];
+    for (let i = this.flyingKnights.length - 1; i >= 0; i--) {
+      const k = this.flyingKnights[i];
+      k.vy -= 20 * dt;
+      k.x += k.vx * dt;
+      k.y += k.vy * dt;
+      k.z += k.vz * dt;
+      k.rx += k.vrx * dt;
+      k.ry += k.vry * dt;
+      k.rz += k.vrz * dt;
+      if (k.y < -25) this.flyingKnights.splice(i, 1);
+    }
+  }
+
+  _updateSlamFx(dt) {
+    if (!this.slamFx) this.slamFx = [];
+    for (let i = this.slamFx.length - 1; i >= 0; i--) {
+      const fx = this.slamFx[i];
+      fx.life -= dt;
+      const u = 1 - Math.max(0, fx.life) / fx.maxLife;
+      const grow = 1 + u * (fx.dramatic ? 7.5 : 5.2);
+      fx.ring.scale.setScalar(grow);
+      fx.ring.material.opacity = Math.max(0, 0.95 * (1 - u));
+      fx.flash.scale.setScalar(1 + u * 2.4);
+      fx.flash.material.opacity = Math.max(0, 0.9 * (1 - u * 1.4));
+      fx.crack.material.opacity = Math.max(0, 0.72 * (1 - u * 0.7));
+      if (fx.life <= 0) {
+        this.scene.remove(fx.group);
+        this.slamFx.splice(i, 1);
+      }
+    }
+  }
+
   _syncInstances() {
     // 1. Blue Squad Phalanx (up to MAX_BLUE_INSTANCES visible knights)
     const visBlue = Math.min(MAX_BLUE_INSTANCES, Math.max(0, this.squadCount));
@@ -1856,6 +2137,20 @@ export class IronBridgeGame {
     }
     this.blueInstanced.count = visBlue;
     this.blueInstanced.instanceMatrix.needsUpdate = true;
+
+    let fIdx = 0;
+    for (const k of this.flyingKnights || []) {
+      if (fIdx >= 48) break;
+      this._dummy.position.set(k.x, k.y, k.z);
+      this._dummy.rotation.set(k.rx, k.ry, k.rz);
+      this._dummy.scale.setScalar(k.scale);
+      this._dummy.updateMatrix();
+      this.flyInstanced.setMatrixAt(fIdx++, this._dummy.matrix);
+    }
+    if (this.flyInstanced) {
+      this.flyInstanced.count = fIdx;
+      this.flyInstanced.instanceMatrix.needsUpdate = true;
+    }
 
     // 2. Red Horde InstancedMesh
     let rIdx = 0;
@@ -2025,6 +2320,12 @@ export class IronBridgeGame {
       barricadesRemaining: this.barricades.filter((b) => !b.destroyed).length,
       barricadesTotal: this.barricades.length,
       bossHp: this.boss ? Math.ceil(this.boss.hp) : 0,
+      flyingKnights: (this.flyingKnights || []).length,
+      flying: (this.flyingKnights || []).map((k) => ({ x: +k.x.toFixed(2), y: +k.y.toFixed(2), z: +k.z.toFixed(2) })),
+      slamPhase: this.boss && this.boss.slam ? this.boss.slam.phase : null,
+      weaponAngle: this.boss && this.boss.weaponArm ? +this.boss.weaponArm.rotation.x.toFixed(3) : null,
+      lastSlam: this.lastSlam || null,
+      slamFx: (this.slamFx || []).length,
       twinBosses: (this.extraBosses || []).length,
       movingGates: this.gates.filter((g) => g.moveAmp).length,
       armoredBarricades: this.barricades.filter((b) => b.armored).length,

@@ -1,4 +1,4 @@
-// Iron Bridge v1.1.0 — 25 Escalating Levels + Endless Siege Mode + Weapon Roster
+// Iron Bridge v1.1.1 — 25 Escalating Levels + Endless Siege Mode + Weapon Roster
 
 export const WEAPONS = [
   {

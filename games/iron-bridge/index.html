@@ -553,13 +553,13 @@
     // Bug report button (feedback-client.js)
     $("btnBug").onclick = () => {
       if (window.BoringFeedback && typeof window.BoringFeedback.open === "function") {
-        window.BoringFeedback.open({ gameId: "iron-bridge", version: "1.1.0" });
+        window.BoringFeedback.open({ gameId: "iron-bridge", version: "1.1.1" });
       } else {
         showToast("Bug report ready on Boring Hub!");
       }
     };
     if (window.BoringFeedback && typeof window.BoringFeedback.init === "function") {
-      window.BoringFeedback.init({ gameId: "iron-bridge", version: "1.1.0", hideFloatingButton: true });
+      window.BoringFeedback.init({ gameId: "iron-bridge", version: "1.1.1", hideFloatingButton: true });
     }
 
     // Synced 30-min Ad-Free Timer (boringHub_adFreeUntil)
