@@ -1197,6 +1197,526 @@ export class IronBridgeGame {
     }
   }
 
+
+  _siegeLaneX(lane) {
+    if (lane === "left") return -4.55;
+    if (lane === "right") return 4.55;
+    return 0;
+  }
+
+  _buildSiegeArena() {
+    const level = this.levelData;
+    const cfg = level.siegeCfg;
+    this.siege = {
+      cfg,
+      leftGates: [],
+      goldGates: [],
+      hazards: [],
+      barrier: null,
+      barrierBroken: false,
+      spawned: 0,
+      killed: 0,
+      quota: cfg.hordeCount,
+      spawnTimer: 0,
+      leftTimer: 0.2,
+      goldReleased: 0,
+      goldSpawned: 0,
+      hazardTimer: 2.4,
+      cleared: false,
+    };
+
+    // Remove the static citadel garrison; the red sea marches instead.
+    this.enemies = this.enemies.filter((e) => !e.isGarrison);
+
+    const wallMat = new THREE.MeshStandardMaterial({
+      color: 0xd6cfc2,
+      map: this.textures.castleDiff || null,
+      roughness: 0.88,
+      metalness: 0.05,
+    });
+
+    // Curved / flared stone choke walls separating the three lanes.
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 16; i++) {
+        const t = i / 15;
+        const z = 4 - t * 46;
+        const flare = 2.15 + t * t * 2.4;
+        const seg = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.55, 3.3), wallMat);
+        seg.position.set(side * flare, 0.78, z);
+        seg.rotation.y = side * (0.08 + t * 0.42);
+        seg.castShadow = true;
+        seg.receiveShadow = true;
+        this.levelGroup.add(seg);
+        if (i % 2 === 0) {
+          const merlon = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.55, 1.15), wallMat);
+          merlon.position.set(side * flare, 1.78, z);
+          merlon.rotation.y = seg.rotation.y;
+          this.levelGroup.add(merlon);
+        }
+      }
+    }
+
+    // Striped caution / iron barrier across the right jackpot lane.
+    const stripe = document.createElement("canvas");
+    stripe.width = 256;
+    stripe.height = 128;
+    const sctx = stripe.getContext("2d");
+    for (let i = -2; i < 12; i++) {
+      sctx.fillStyle = i % 2 === 0 ? "#f5c518" : "#1c1917";
+      sctx.beginPath();
+      sctx.moveTo(i * 28, 0);
+      sctx.lineTo(i * 28 + 28, 0);
+      sctx.lineTo(i * 28 + 8, 128);
+      sctx.lineTo(i * 28 - 20, 128);
+      sctx.closePath();
+      sctx.fill();
+    }
+    const stripeTex = new THREE.CanvasTexture(stripe);
+    stripeTex.colorSpace = THREE.SRGBColorSpace;
+    stripeTex.wrapS = THREE.RepeatWrapping;
+    stripeTex.repeat.set(2, 1);
+    const barrierGroup = new THREE.Group();
+    const barrierMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(3.5, 2.5, 0.55),
+      new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.55, metalness: 0.35 })
+    );
+    barrierMesh.position.y = 1.3;
+    barrierMesh.castShadow = true;
+    barrierGroup.add(barrierMesh);
+    const badge = makeBadgeSprite(String(cfg.barrierHp), "#1c1917", "#facc15");
+    badge.position.set(0, 3.15, 0.2);
+    badge.scale.set(2.4, 0.78, 1);
+    barrierGroup.add(badge);
+    barrierGroup.position.set(this._siegeLaneX("right"), 0, -11.5);
+    this.levelGroup.add(barrierGroup);
+    this.siege.barrier = {
+      hp: cfg.barrierHp,
+      maxHp: cfg.barrierHp,
+      x: this._siegeLaneX("right"),
+      z: -11.5,
+      width: 3.6,
+      group: barrierGroup,
+      badge,
+      destroyed: false,
+    };
+
+    // Gold jackpot stream held behind the barrier.
+    for (let i = 0; i < cfg.gold.length; i++) {
+      this._spawnSiegeGate("gold", cfg.gold[i], -16.5 - i * 3.6, true);
+    }
+
+    // Initial left + stream already marching in.
+    for (let i = 0; i < 7; i++) {
+      const trap = cfg.leftTrap && i > 0 && i % 4 === 3;
+      this._spawnSiegeGate("left", trap ? { op: "-", val: cfg.leftTrap } : { op: cfg.leftOp, val: cfg.leftValue }, -6 - i * 4.4, false);
+    }
+
+    // Dense red sea already filling the center choke.
+    const initial = Math.min(240, cfg.hordeCount);
+    for (let i = 0; i < initial; i++) this._spawnSiegeSoldier(i, true);
+    this.siege.spawned = initial;
+
+    // Place shield boss in the middle of the red tide.
+    if (this.boss) {
+      this.boss.z = -28;
+      this.boss.x = 0;
+      this.boss.group.position.set(0, 0.25, this.boss.z);
+      this.boss.shield = true;
+      this._attachShield(this.boss.group);
+    }
+    for (const tb of this.extraBosses || []) {
+      tb.z = -30;
+      tb.group.position.z = tb.z;
+      this._attachShield(tb.group);
+    }
+
+    this.playerZ = 2.2;
+    this.playerX = 0;
+    this.targetX = 0;
+  }
+
+  _attachShield(group) {
+    if (!group || group.getObjectByName("TowerShield")) return;
+    const shield = new THREE.Group();
+    shield.name = "TowerShield";
+    const face = new THREE.Mesh(
+      new THREE.BoxGeometry(1.55, 2.35, 0.22),
+      new THREE.MeshStandardMaterial({ color: 0xb91c1c, metalness: 0.55, roughness: 0.38 })
+    );
+    const rim = new THREE.Mesh(
+      new THREE.BoxGeometry(1.75, 2.55, 0.12),
+      new THREE.MeshStandardMaterial({ color: 0xf5c518, metalness: 0.7, roughness: 0.32 })
+    );
+    rim.position.z = -0.08;
+    const bossEmblem = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.28, 0.28, 0.12, 12),
+      new THREE.MeshStandardMaterial({ color: 0xfde047, metalness: 0.8, roughness: 0.25 })
+    );
+    bossEmblem.rotation.x = Math.PI / 2;
+    bossEmblem.position.z = 0.16;
+    shield.add(rim, face, bossEmblem);
+    shield.position.set(1.35, 2.15, 0.85);
+    shield.rotation.y = -0.25;
+    group.add(shield);
+  }
+
+  _spawnSiegeGate(lane, def, z, held) {
+    const isWeapon = def.kind === "weapon";
+    const op = def.op || "+";
+    const val = def.val || 0;
+    let theme = lane === "gold" ? "gold" : "blue";
+    let label = op === "x" ? "×" + val : (op === "-" ? "-" + val : "+" + val);
+    let sub = "";
+    if (isWeapon) {
+      const w = WEAPONS[def.weaponId] || WEAPONS[2];
+      theme = "purple";
+      label = w.shortName;
+      sub = "WEAPON";
+    } else if (op === "-") {
+      theme = "red";
+    }
+    const x = this._siegeLaneX(lane === "gold" ? "right" : "left");
+    const width = 3.15;
+    const vis = this._spawnGateMesh(x, z, width, 2.5, label, sub, theme);
+    const gate = {
+      lane,
+      x,
+      z,
+      op,
+      val,
+      kind: isWeapon ? "weapon" : "math",
+      weaponId: def.weaponId,
+      held: !!held,
+      taken: false,
+      vis,
+      trap: op === "-",
+    };
+    if (lane === "gold") this.siege.goldGates.push(gate);
+    else this.siege.leftGates.push(gate);
+    return gate;
+  }
+
+  _spawnSiegeSoldier(i, initial) {
+    const cfg = this.siege.cfg;
+    const col = (i % 11) - 5;
+    const row = Math.floor(i / 11);
+    const x = Math.max(-2.7, Math.min(2.7, col * 0.5 + (Math.random() - 0.5) * 0.12));
+    const z = initial ? (-7.2 - row * 0.58) : (-40 - (row % 8) * 0.55);
+    this.enemies.push({
+      x,
+      z,
+      hp: cfg.hordeHp,
+      maxHp: cfg.hordeHp,
+      speed: cfg.hordeSpeed,
+      phase: Math.random() * Math.PI * 2,
+      alive: true,
+      armored: !!cfg.armored,
+      siege: true,
+    });
+  }
+
+  _applySiegeReward(gate) {
+    if (gate.kind === "weapon") {
+      this.weaponId = gate.weaponId;
+      this._updateBoltColor();
+      const w = WEAPONS[this.weaponId];
+      this.ui.spawnFloatText((w.icon || "⚔️") + " " + w.name.toUpperCase() + "!", "#fde047");
+      return;
+    }
+    if (gate.op === "x") {
+      this.squadCount = Math.min(400, Math.round(this.squadCount * gate.val));
+    } else if (gate.op === "-") {
+      this.squadCount = Math.max(0, this.squadCount - gate.val);
+    } else {
+      this.squadCount += gate.val;
+    }
+    this.maxSquadThisRun = Math.max(this.maxSquadThisRun, this.squadCount);
+    this.gatesCrossedThisRun++;
+    const label = gate.op === "x" ? "×" + gate.val : (gate.op === "-" ? "-" + gate.val : "+" + gate.val);
+    this.ui.spawnFloatText(label + " KNIGHTS", gate.op === "-" ? "#f87171" : "#93c5fd");
+    if (this.squadCount <= 0) this._triggerDefeat();
+  }
+
+  _updateSiege(dt) {
+    const s = this.siege;
+    const cfg = s.cfg;
+    const keySpeed = 14.5;
+    if (this.keys.left) this.targetX = Math.max(-PLAY_HALF, this.targetX - keySpeed * dt);
+    if (this.keys.right) this.targetX = Math.min(PLAY_HALF, this.targetX + keySpeed * dt);
+    this.playerX += (this.targetX - this.playerX) * Math.min(1, dt * 16);
+    this.playerZ = 2.2;
+
+    const w = WEAPONS[this.weaponId] || WEAPONS[0];
+    this.fireTimer -= dt;
+    if (this.fireTimer <= 0 && this.squadCount > 0) {
+      this.fireTimer = 1 / w.fireRate;
+      this._fireVolley();
+    }
+
+    // Left stream keeps marching toward the squad.
+    s.leftTimer -= dt;
+    if (s.leftTimer <= 0) {
+      s.leftTimer = 1.15;
+      const n = s.leftGates.filter((g) => !g.taken).length;
+      const trap = cfg.leftTrap && n > 0 && n % 4 === 3;
+      this._spawnSiegeGate("left", trap ? { op: "-", val: cfg.leftTrap } : { op: cfg.leftOp, val: cfg.leftValue }, -42, false);
+    }
+    for (const gate of s.leftGates) {
+      if (gate.taken) continue;
+      gate.z += 4.6 * dt;
+      gate.vis.group.position.z = gate.z;
+      if (gate.z > this.playerZ + 3.5) {
+        gate.taken = true;
+        gate.vis.group.visible = false;
+        continue;
+      }
+      if (Math.abs(gate.z - this.playerZ) < 1.5 && Math.abs(gate.x - this.playerX) < 2.15) {
+        gate.taken = true;
+        gate.vis.group.visible = false;
+        this._applySiegeReward(gate);
+      }
+    }
+
+    // Gold stream stays held until the barrier shatters.
+    for (const gate of s.goldGates) {
+      if (gate.taken) continue;
+      if (!gate.held) {
+        gate.z += 4.2 * dt;
+        gate.vis.group.position.z = gate.z;
+      }
+      if (gate.z > this.playerZ + 3.5) {
+        gate.taken = true;
+        gate.vis.group.visible = false;
+        continue;
+      }
+      if (!gate.held && Math.abs(gate.z - this.playerZ) < 1.5 && Math.abs(gate.x - this.playerX) < 2.15) {
+        gate.taken = true;
+        gate.vis.group.visible = false;
+        this._applySiegeReward(gate);
+      }
+    }
+
+    // Spawn remaining red tide.
+    if (s.spawned < s.quota) {
+      s.spawnTimer -= dt;
+      if (s.spawnTimer <= 0) {
+        s.spawnTimer = 0.16;
+        const batch = Math.min(6, s.quota - s.spawned);
+        for (let i = 0; i < batch; i++) this._spawnSiegeSoldier(s.spawned + i, false);
+        s.spawned += batch;
+      }
+    }
+
+    // Hazards
+    if (cfg.barrels || cfg.boulders) {
+      s.hazardTimer -= dt;
+      if (s.hazardTimer <= 0) {
+        s.hazardTimer = cfg.boulders ? 3.4 : 4.2;
+        const boulder = !!cfg.boulders && (!cfg.barrels || Math.random() > 0.45);
+        const x = (Math.random() > 0.5 ? -1 : 1) * (1.2 + Math.random() * 1.4);
+        const mesh = new THREE.Mesh(
+          new THREE.SphereGeometry(boulder ? 1.05 : 0.85, 12, 10),
+          new THREE.MeshStandardMaterial({
+            color: boulder ? 0x7c2d12 : 0x8a5a32,
+            emissive: boulder ? 0xff6b2b : 0x000000,
+            emissiveIntensity: boulder ? 0.7 : 0,
+            roughness: 0.7,
+          })
+        );
+        mesh.position.set(x, 0.9, -38);
+        this.levelGroup.add(mesh);
+        s.hazards.push({ x, z: -38, hp: boulder ? 180 : 140, speed: boulder ? 7.2 : 6.2, mesh, alive: true, boulder, dmg: boulder ? 8 : 5 });
+      }
+    }
+    for (const hz of s.hazards) {
+      if (!hz.alive) continue;
+      hz.z += hz.speed * dt;
+      hz.mesh.position.z = hz.z;
+      hz.mesh.rotation.x += dt * 6;
+      if (hz.z > this.playerZ + 2) {
+        hz.alive = false;
+        hz.mesh.visible = false;
+        continue;
+      }
+      if (Math.abs(hz.z - this.playerZ) < 1.5 && Math.abs(hz.x - this.playerX) < 1.8) {
+        hz.alive = false;
+        hz.mesh.visible = false;
+        this.squadCount = Math.max(0, this.squadCount - hz.dmg);
+        this._spawnParticles(hz.x, 1, hz.z, 12, 0xff6b2b, 8);
+        if (this.squadCount <= 0) this._triggerDefeat();
+      }
+    }
+
+    // Projectiles
+    for (const b of this.bolts) {
+      if (!b.alive) continue;
+      b.z += b.vz * dt;
+      if (b.z < this.playerZ - 78) {
+        b.alive = false;
+        continue;
+      }
+
+      const bar = s.barrier;
+      if (bar && !bar.destroyed && Math.abs(b.z - bar.z) < 1.3 && Math.abs(b.x - bar.x) < bar.width * 0.55) {
+        bar.hp -= b.dmg * (b.barricadeMult || 1);
+        b.alive = false;
+        this._spawnParticles(b.x, 1.3, bar.z + 0.4, 3, 0xfacc15, 5);
+        if (bar.hp <= 0) {
+          bar.hp = 0;
+          bar.destroyed = true;
+          bar.group.visible = false;
+          s.barrierBroken = true;
+          sound.playWoodShatter();
+          this._triggerShake(0.32, 0.6);
+          this._spawnParticles(bar.x, 1.2, bar.z, 36, 0xd6a21a, 11, true);
+          this.ui.spawnFloatText("BARRIER SHATTERED!", "#fde047");
+          for (const gate of s.goldGates) gate.held = false;
+        } else {
+          updateBadgeSprite(bar.badge, String(Math.ceil(bar.hp)));
+        }
+        continue;
+      }
+
+      // Shoot -10 traps on the left stream.
+      for (const gate of s.leftGates) {
+        if (gate.taken || !gate.trap) continue;
+        if (Math.abs(b.z - gate.z) < 1.3 && Math.abs(b.x - gate.x) < 1.7) {
+          gate.taken = true;
+          gate.vis.group.visible = false;
+          b.alive = false;
+          this._spawnParticles(gate.x, 1.4, gate.z, 8, 0xef4444, 6);
+          break;
+        }
+      }
+      if (!b.alive) continue;
+
+      for (const hz of s.hazards) {
+        if (!hz.alive) continue;
+        if (Math.abs(b.z - hz.z) < 1.3 && Math.abs(b.x - hz.x) < 1.2) {
+          hz.hp -= b.dmg;
+          b.alive = false;
+          if (hz.hp <= 0) {
+            hz.alive = false;
+            hz.mesh.visible = false;
+            this._spawnParticles(hz.x, 1, hz.z, 10, 0xff9f1c, 7);
+          }
+          break;
+        }
+      }
+      if (!b.alive) continue;
+
+      for (const en of this.enemies) {
+        if (!en.alive) continue;
+        if (Math.abs(b.z - en.z) < 1.15 && Math.abs(b.x - en.x) < 0.72) {
+          if (b.hitSet.has(en)) continue;
+          b.hitSet.add(en);
+          en.hp -= b.dmg;
+          this._spawnParticles(en.x, 1.1, en.z, 4, 0xff6b2b, 7);
+          if (en.hp <= 0) {
+            en.alive = false;
+            s.killed++;
+            this.killsThisRun++;
+            this._spawnParticles(en.x, 1.0, en.z, 6, 0xfb923c, 8);
+          }
+          b.pierceLeft--;
+          if (b.pierceLeft <= 0) {
+            b.alive = false;
+            break;
+          }
+        }
+      }
+      if (!b.alive) continue;
+
+      if (this.boss && this.boss.alive && Math.abs(b.z - this.boss.z) < 2.4 && Math.abs(b.x - this.boss.x) < 2.3) {
+        this.boss.hp -= b.dmg * b.bossMult;
+        this.boss.hitFlash = 0.12;
+        b.alive = false;
+        this._spawnParticles(b.x, 2.2, this.boss.z, 4, 0xffb703, 6);
+        if (this.boss.hp <= 0) {
+          this.boss.hp = 0;
+          this.boss.alive = false;
+          this.boss.group.visible = false;
+          for (const tb of this.extraBosses || []) {
+            tb.group.visible = false;
+          }
+        }
+      }
+    }
+
+    // March the red sea toward the held line.
+    const squadRad = Math.min(3.2, 0.8 + Math.sqrt(Math.max(1, this.squadCount)) * 0.28);
+    for (const en of this.enemies) {
+      if (!en.alive) continue;
+      en.z += en.speed * dt;
+      // funnel toward center as they approach the choke
+      en.x += (0 - en.x) * Math.min(1, dt * 0.35);
+      if (Math.abs(en.z - this.playerZ) < 1.45 && Math.abs(en.x - this.playerX) < squadRad + 0.7) {
+        en.alive = false;
+        s.killed++;
+        this.squadCount = Math.max(0, this.squadCount - (en.armored ? 2 : 1));
+        if (this.squadCount <= 0) {
+          this._triggerDefeat();
+          break;
+        }
+      } else if (en.z > this.playerZ + 4) {
+        en.alive = false;
+      }
+    }
+
+    // Boss advances down the center and slams when it reaches the line.
+    if (this.boss && this.boss.alive) {
+      const stopZ = this.playerZ - 8.2;
+      if (this.boss.z < stopZ) {
+        this.boss.z += (this.levelData.boss.speed || 1.1) * dt;
+        this.boss.group.position.z = this.boss.z;
+      }
+      if (this.boss.weaponArm && !this.boss.slam) {
+        this.boss.weaponArm.rotation.x = Math.sin(this.time * 2.6) * 0.35 - 0.15;
+      }
+      const distToBoss = this.playerZ - this.boss.z;
+      if (distToBoss < 16 && !this.boss.slam) {
+        this.boss.attackTimer -= dt;
+        if (this.boss.attackTimer <= 0) {
+          this.boss.attackTimer = this.boss.attackRate;
+          this._startBossSlam();
+        }
+      }
+      if (this.boss.slam) this._updateBossSlam(dt);
+      for (const tb of this.extraBosses || []) {
+        tb.z = this.boss.z - 1.2;
+        tb.group.position.z = tb.z;
+      }
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.vy -= 22 * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      if (p.y < 0.08) {
+        p.y = 0.08;
+        p.vy *= -0.35;
+        p.vx *= 0.72;
+        p.vz *= 0.72;
+      }
+    }
+
+    const aliveHorde = this.enemies.some((e) => e.alive);
+    if (this.boss && !this.boss.alive && !aliveHorde && s.spawned >= s.quota && this.state === "playing") {
+      this._triggerVictory();
+    }
+
+    this._syncInstances(dt);
+    this._updateCamera(dt);
+    this.ui.updateHud(this.getHudState());
+  }
+
   loadLevel(levelNum, opts = {}) {
     this._clearLevel();
     if (levelNum === 0) {
@@ -1209,8 +1729,10 @@ export class IronBridgeGame {
       this.levelData = LEVELS[this.currentLevelIndex];
     }
 
+    this.siege = null;
     this._buildBridgeForLevel(this.levelData.bridgeLength);
     this._populateLevelEvents(this.levelData);
+    if (this.levelData.siege) this._buildSiegeArena();
 
     this.squadCount = this.levelData.startSquad;
     this.maxSquadThisRun = this.squadCount;
@@ -1219,7 +1741,7 @@ export class IronBridgeGame {
     this.weaponId = 0;
     this.playerX = 0;
     this.targetX = 0;
-    this.playerZ = 0;
+    this.playerZ = this.levelData.siege ? 2.2 : 0;
     this.fireTimer = 0;
 
     this._updateBoltColor();
@@ -1482,6 +2004,11 @@ export class IronBridgeGame {
       }
       this._syncInstances(dt);
       this._updateCamera(dt);
+      return;
+    }
+
+    if (this.levelData && this.levelData.siege && this.siege) {
+      this._updateSiege(dt);
       return;
     }
 
@@ -2298,7 +2825,9 @@ export class IronBridgeGame {
       gfxMode: this.gfxMode,
       zoom: this.zoom,
       totalStars,
-      progress: Math.min(1, Math.max(0, -this.playerZ / Math.max(1, this.levelData.bridgeLength))),
+      progress: this.levelData && this.levelData.siege && this.siege
+        ? Math.min(1, (this.siege.killed + (this.boss ? (1 - Math.max(0, this.boss.hp) / Math.max(1, this.boss.maxHp)) * 40 : 0)) / Math.max(1, this.siege.quota + 40))
+        : Math.min(1, Math.max(0, -this.playerZ / Math.max(1, this.levelData.bridgeLength))),
     };
   }
 
@@ -2320,6 +2849,19 @@ export class IronBridgeGame {
       barricadesRemaining: this.barricades.filter((b) => !b.destroyed).length,
       barricadesTotal: this.barricades.length,
       bossHp: this.boss ? Math.ceil(this.boss.hp) : 0,
+      siege: this.siege ? {
+        barrierHp: this.siege.barrier ? Math.ceil(this.siege.barrier.hp) : null,
+        barrierBroken: !!this.siege.barrierBroken,
+        goldHeld: this.siege.goldGates.filter((g) => g.held && !g.taken).length,
+        goldReleased: this.siege.goldGates.filter((g) => !g.held && !g.taken).length,
+        leftAlive: this.siege.leftGates.filter((g) => !g.taken).length,
+        leftSample: this.siege.leftGates.filter((g) => !g.taken).slice(0, 3).map((g) => ({ z: +g.z.toFixed(2), label: g.op === "-" ? "-" + g.val : "+" + g.val })),
+        goldSample: this.siege.goldGates.filter((g) => !g.taken).slice(0, 3).map((g) => ({ z: +g.z.toFixed(2), held: g.held, op: g.op, val: g.val })),
+        hordeAlive: this.enemies.filter((e) => e.alive).length,
+        killed: this.siege.killed,
+        spawned: this.siege.spawned,
+        quota: this.siege.quota,
+      } : null,
       flyingKnights: (this.flyingKnights || []).length,
       flying: (this.flyingKnights || []).map((k) => ({ x: +k.x.toFixed(2), y: +k.y.toFixed(2), z: +k.z.toFixed(2) })),
       slamPhase: this.boss && this.boss.slam ? this.boss.slam.phase : null,

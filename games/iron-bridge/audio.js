@@ -1,4 +1,4 @@
-// Iron Bridge v1.1.1 — Procedural Web Audio SFX Engine (Zero external audio files)
+// Iron Bridge v1.2.0 — Procedural Web Audio SFX Engine (Zero external audio files)
 
 class SoundEngine {
   constructor() {

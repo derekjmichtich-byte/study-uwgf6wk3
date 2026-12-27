@@ -239,6 +239,7 @@
     .lvl-card.active { border-color: #fde047; background: rgba(234,179,8,0.18); }
     .lvl-card .ln { font-size: 15px; font-weight: 900; }
     .lvl-card .lname { font-size: 10px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .siege-badge { color: #fecaca; font-weight: 900; letter-spacing: 0.04em; }
     .lvl-card .lstars { font-size: 12px; color: #facc15; }
     .lvl-card .ldiff { font-size: 9px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #fde68a; }
 
@@ -438,7 +439,7 @@
         const barCount = lvl.events.filter((e) => e.type === "barricade").length;
         $("ovDiff").textContent = lvl.isEndless
           ? `ENDLESS SIEGE · WAVE ${lvl.waveNum}`
-          : `LEVEL ${lvl.id} · ${lvl.difficulty.toUpperCase()}`;
+          : (lvl.siege ? `LEVEL ${lvl.id} · SIEGE DEFENSE` : `LEVEL ${lvl.id} · ${lvl.difficulty.toUpperCase()}`);
         $("ovTitle").textContent = lvl.name;
         $("ovSquad").textContent = `🪖 ${lvl.startSquad}`;
         const hazards = Array.isArray(lvl.hazards) && lvl.hazards.length
@@ -505,7 +506,8 @@
         total += s;
         const btn = document.createElement("button");
         btn.className = "lvl-card" + (!game.isEndless && game.levelData.id === lvl.id ? " active" : "");
-        btn.innerHTML = `<span class="ln">LVL ${lvl.id}</span><span class="lname">${lvl.name}</span><span class="ldiff">${lvl.difficulty}</span><span class="lstars">${"★".repeat(s)}${"☆".repeat(3 - s)}</span>`;
+        const badge = lvl.siege ? '<span class="ldiff siege-badge">SIEGE DEFENSE</span>' : `<span class="ldiff">${lvl.difficulty}</span>`;
+        btn.innerHTML = `<span class="ln">LVL ${lvl.id}</span><span class="lname">${lvl.name}</span>${badge}<span class="lstars">${"★".repeat(s)}${"☆".repeat(3 - s)}</span>`;
         btn.onclick = () => {
           ui.hideAllModals();
           game.loadLevel(lvl.id, { showOverview: true });
@@ -553,13 +555,13 @@
     // Bug report button (feedback-client.js)
     $("btnBug").onclick = () => {
       if (window.BoringFeedback && typeof window.BoringFeedback.open === "function") {
-        window.BoringFeedback.open({ gameId: "iron-bridge", version: "1.1.1" });
+        window.BoringFeedback.open({ gameId: "iron-bridge", version: "1.2.0" });
       } else {
         showToast("Bug report ready on Boring Hub!");
       }
     };
     if (window.BoringFeedback && typeof window.BoringFeedback.init === "function") {
-      window.BoringFeedback.init({ gameId: "iron-bridge", version: "1.1.1", hideFloatingButton: true });
+      window.BoringFeedback.init({ gameId: "iron-bridge", version: "1.2.0", hideFloatingButton: true });
     }
 
     // Synced 30-min Ad-Free Timer (boringHub_adFreeUntil)
