@@ -240,6 +240,7 @@
     .lvl-card .ln { font-size: 15px; font-weight: 900; }
     .lvl-card .lname { font-size: 10px; color: #cbd5e1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
     .lvl-card .lstars { font-size: 12px; color: #facc15; }
+    .lvl-card .ldiff { font-size: 9px; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; color: #fde68a; }
 
     .stars-big { font-size: 38px; letter-spacing: 6px; margin: 6px 0 10px; }
 
@@ -257,7 +258,7 @@
       .gfx-btn { min-width: 60px; padding: 0 7px; font-size: 11px; }
       .title-banner { padding: 4px 6px; gap: 4px; }
       .title-banner .crest { display: none; }
-      .title-banner .lvl-text { font-size: 11px; letter-spacing: 0.03em; }
+      .title-banner .lvl-text { font-size: 10px; letter-spacing: 0.01em; }
     }
   </style>
 </head>
@@ -346,7 +347,7 @@
   <!-- Level Select & Endless Siege Modal -->
   <div id="levelsModal" class="modal-backdrop">
     <div class="modal-card">
-      <div id="lvlStarsSummary" class="modal-badge">⭐ 0 / 45 STARS</div>
+      <div id="lvlStarsSummary" class="modal-badge">⭐ 0 / 75 STARS</div>
       <h2 class="modal-title">Select Campaign Level</h2>
       <div id="levelGrid" class="level-grid"></div>
       <div class="btn-row">
@@ -440,7 +441,10 @@
           : `LEVEL ${lvl.id} · ${lvl.difficulty.toUpperCase()}`;
         $("ovTitle").textContent = lvl.name;
         $("ovSquad").textContent = `🪖 ${lvl.startSquad}`;
-        $("ovEvents").textContent = `${gatesCount} Gates · ${barCount} Wall${barCount === 1 ? "" : "s"}`;
+        const hazards = Array.isArray(lvl.hazards) && lvl.hazards.length
+          ? lvl.hazards.join(" · ")
+          : `${gatesCount} Gates · ${barCount} Wall${barCount === 1 ? "" : "s"}`;
+        $("ovEvents").textContent = hazards;
         $("ovBoss").textContent = `${lvl.boss.hp.toLocaleString()} HP`;
         $("ovTip").textContent = `💡 ${lvl.tip}`;
         $("overviewModal").classList.add("open");
@@ -501,7 +505,7 @@
         total += s;
         const btn = document.createElement("button");
         btn.className = "lvl-card" + (!game.isEndless && game.levelData.id === lvl.id ? " active" : "");
-        btn.innerHTML = `<span class="ln">LVL ${lvl.id}</span><span class="lname">${lvl.name}</span><span class="lstars">${"★".repeat(s)}${"☆".repeat(3 - s)}</span>`;
+        btn.innerHTML = `<span class="ln">LVL ${lvl.id}</span><span class="lname">${lvl.name}</span><span class="ldiff">${lvl.difficulty}</span><span class="lstars">${"★".repeat(s)}${"☆".repeat(3 - s)}</span>`;
         btn.onclick = () => {
           ui.hideAllModals();
           game.loadLevel(lvl.id, { showOverview: true });
@@ -549,13 +553,13 @@
     // Bug report button (feedback-client.js)
     $("btnBug").onclick = () => {
       if (window.BoringFeedback && typeof window.BoringFeedback.open === "function") {
-        window.BoringFeedback.open({ gameId: "iron-bridge", version: "1.0.0" });
+        window.BoringFeedback.open({ gameId: "iron-bridge", version: "1.1.0" });
       } else {
         showToast("Bug report ready on Boring Hub!");
       }
     };
     if (window.BoringFeedback && typeof window.BoringFeedback.init === "function") {
-      window.BoringFeedback.init({ gameId: "iron-bridge", version: "1.0.0", hideFloatingButton: true });
+      window.BoringFeedback.init({ gameId: "iron-bridge", version: "1.1.0", hideFloatingButton: true });
     }
 
     // Synced 30-min Ad-Free Timer (boringHub_adFreeUntil)

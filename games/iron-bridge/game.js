@@ -171,6 +171,7 @@ export class IronBridgeGame {
     this.barrels = [];
     this.enemies = []; // individual enemy slots rendered via redInstanced
     this.boss = null;
+    this.extraBosses = [];
     this.bolts = [];
     this.particles = [];
     this.floatTexts = [];
@@ -656,6 +657,7 @@ export class IronBridgeGame {
     this.barrels = [];
     this.enemies = [];
     this.boss = null;
+    this.extraBosses = [];
     this.bolts = [];
     this.particles = [];
     this.floatTexts = [];
@@ -804,7 +806,10 @@ export class IronBridgeGame {
       return { theme: "purple", label: w.shortName, sub: `HP ${Math.ceil(g.hp)}` };
     }
     if (g.kind === "vault") {
-      return { theme: "gold", label: `+${g.val}`, sub: g.val >= g.maxVal ? "MAX!" : "SHOOT!" };
+      const locked = g.armored && g.hp > 0;
+      const label = g.op === "x" ? `×${g.val}` : `+${g.val}`;
+      const sub = locked ? `LOCK ${Math.ceil(g.hp)}` : (g.val >= g.maxVal ? "MAX!" : "SHOOT!");
+      return { theme: "gold", label, sub };
     }
     if (g.op === "x") return { theme: "gold", label: `×${g.val}`, sub: "" };
     if (g.op === "/") return { theme: "red", label: `÷${g.val}`, sub: "" };
@@ -876,6 +881,10 @@ export class IronBridgeGame {
             hitAcc: 0,
             bounce: 0,
             triggered: false,
+            baseX: item.x,
+            moveAmp: ev.move ? ev.move.amp : 0,
+            moveSpeed: ev.move ? ev.move.speed : 0,
+            movePhase: ev.move ? (ev.move.phase || 0) : 0,
           };
           const { theme, label, sub } = this._gateThemeAndLabel(gate);
           gate.vis = this._spawnGateMesh(gate.x, gate.z, gate.width, gate.height, label, sub, theme);
@@ -900,6 +909,11 @@ export class IronBridgeGame {
           hitAcc: 0,
           bounce: 0,
           triggered: false,
+          armored: !!ev.armored,
+          hp: ev.armored ? (ev.hp || 1600) : 0,
+          maxHp: ev.armored ? (ev.hp || 1600) : 0,
+          rewardOp: ev.rewardOp || "+",
+          op: ev.rewardOp === "x" ? "x" : "+",
         };
         const { theme, label, sub } = this._gateThemeAndLabel(gate);
         gate.vis = this._spawnGateMesh(gate.x, gate.z, gate.width, gate.height, label, sub, theme);
@@ -947,7 +961,31 @@ export class IronBridgeGame {
           group.add(box);
         }
 
-        const badge = makeBadgeSprite(`🛡 ${ev.hp}`, "#3b1f0e", "#f59e0b");
+        if (ev.armored) {
+          const ironMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.82, roughness: 0.28 });
+          const bandW = isWide ? 11.2 : 5.5;
+          for (const y of [0.55, 1.15, 1.72]) {
+            const band = new THREE.Mesh(new THREE.BoxGeometry(bandW, 0.16, 0.72), ironMat);
+            band.position.set(0, y, 0.18);
+            band.castShadow = true;
+            group.add(band);
+          }
+          if (this.models.barricadeWood) {
+            const rear = this.models.barricadeWood.clone(true);
+            rear.traverse((o) => {
+              if (o.isMesh) {
+                o.material = woodMat;
+                o.castShadow = true;
+              }
+            });
+            rear.position.set(0, 0, -1.15);
+            if (isWide) rear.scale.set(2.05, 1.05, 1.05);
+            else rear.scale.set(1, 0.95, 0.95);
+            group.add(rear);
+          }
+        }
+
+        const badge = makeBadgeSprite(ev.armored ? `⛨ ${ev.hp}` : `🛡 ${ev.hp}`, ev.armored ? "#1e293b" : "#3b1f0e", ev.armored ? "#cbd5e1" : "#f59e0b");
         badge.position.set(0, 3.25, 0);
         group.add(badge);
         this.levelGroup.add(group);
@@ -962,27 +1000,49 @@ export class IronBridgeGame {
           badge,
           hitShake: 0,
           destroyed: false,
+          armored: !!ev.armored,
         });
-      } else if (ev.type === "barrel") {
+      } else if (ev.type === "barrel" || ev.type === "boulder") {
+        const isBoulder = ev.type === "boulder";
         const x = laneX(ev.lane);
         const group = new THREE.Group();
         group.position.set(x, 1.05, ev.z);
 
-        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 2.1, 14), barrelMat);
-        cyl.rotation.z = Math.PI / 2;
+        const cyl = isBoulder
+          ? new THREE.Mesh(
+              new THREE.IcosahedronGeometry(1.25, 1),
+              new THREE.MeshStandardMaterial({
+                color: 0x7c2d12,
+                emissive: 0xff4d00,
+                emissiveIntensity: 1.35,
+                roughness: 0.72,
+                metalness: 0.08,
+                map: this.textures.cliffDiff || null,
+              })
+            )
+          : new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 2.1, 14), barrelMat);
+        if (!isBoulder) cyl.rotation.z = Math.PI / 2;
         cyl.castShadow = true;
         group.add(cyl);
+        if (isBoulder) {
+          const flame = new THREE.Mesh(
+            new THREE.SphereGeometry(0.55, 8, 6),
+            new THREE.MeshBasicMaterial({ color: new THREE.Color(2.6, 1.15, 0.25), toneMapped: false })
+          );
+          flame.position.set(0, 0.85, 0);
+          group.add(flame);
+        }
 
         // Iron spikes around barrel
         const spikeMat = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8, roughness: 0.25 });
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < (isBoulder ? 0 : 6); i++) {
           const a = (i / 6) * Math.PI * 2;
           const sp = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 6), spikeMat);
           sp.position.set(0, Math.cos(a) * 1.08, Math.sin(a) * 1.08);
           sp.rotation.x = a;
           group.add(sp);
         }
-        const badge = makeBadgeSprite(`💥 ${ev.hp}`, "#450a0a", "#ef4444");
+        const badge = makeBadgeSprite(isBoulder ? `🔥 ${ev.hp}` : `💥 ${ev.hp}`, "#450a0a", "#ef4444");
         badge.position.set(0, 2.1, 0);
         group.add(badge);
         this.levelGroup.add(group);
@@ -990,13 +1050,17 @@ export class IronBridgeGame {
         this.barrels.push({
           x,
           z: ev.z,
+          baseX: x,
           hp: ev.hp,
           speed: ev.speed || 8.0,
+          drift: ev.drift || 0,
           group,
           cyl,
           badge,
           active: false,
           destroyed: false,
+          boulder: isBoulder,
+          phase: Math.random() * Math.PI * 2,
         });
       } else if (ev.type === "horde") {
         const cx = laneX(ev.lane);
@@ -1015,6 +1079,7 @@ export class IronBridgeGame {
             speed: ev.speed || 2.0,
             phase: Math.random() * Math.PI * 2,
             alive: true,
+            armored: !!ev.armored,
           });
         }
       }
@@ -1082,7 +1147,40 @@ export class IronBridgeGame {
       group: bossGroup,
       weaponArm,
       alive: true,
+      titan: !!level.boss.titan,
     };
+
+    if (level.boss.twins) {
+      const offsets = level.boss.titan ? [-4.3, 4.3] : [-3.6, 3.6];
+      // Shift the main boss to the right and add a twin on the left.
+      this.boss.x = level.boss.titan ? 0 : 3.2;
+      this.boss.group.position.x = this.boss.x;
+      const twinScale = level.boss.titan ? sc * 0.72 : sc * 0.92;
+      for (const ox of offsets) {
+        if (!level.boss.titan && ox > 0) continue; // non-titan twins: one extra on the left, main on the right
+        const twinGroup = new THREE.Group();
+        twinGroup.position.set(ox, 0.25, this.boss.z);
+        twinGroup.scale.setScalar(twinScale);
+        let twinArm = null;
+        if (this.models.warlordBoss) {
+          const tClone = this.models.warlordBoss.clone(true);
+          tClone.traverse((o) => {
+            if (o.name === "WeaponArm") twinArm = o;
+            if (o.isMesh) {
+              o.castShadow = true;
+              o.receiveShadow = true;
+              if (o.material) {
+                o.material = o.material.clone();
+                o.material.envMapIntensity = 1.3;
+              }
+            }
+          });
+          twinGroup.add(tClone);
+        }
+        this.levelGroup.add(twinGroup);
+        this.extraBosses.push({ group: twinGroup, weaponArm: twinArm, x: ox, z: this.boss.z, scale: twinScale });
+      }
+    }
   }
 
   loadLevel(levelNum, opts = {}) {
@@ -1322,6 +1420,12 @@ export class IronBridgeGame {
       return;
     }
 
+    if (gate.kind === "vault" && gate.armored && gate.hp > 0) {
+      this.ui.spawnFloatText("VAULT LOCKED!", "#fca5a5");
+      sound.playGatePass(false, false);
+      return;
+    }
+
     const before = this.squadCount;
     let positive = true;
     let label = "";
@@ -1416,6 +1520,18 @@ export class IronBridgeGame {
               this._refreshGateVisual(gate);
             }
           } else {
+            if (gate.kind === "vault" && gate.armored && gate.hp > 0) {
+              gate.hp -= b.dmg;
+              sound.playGateHit(true);
+              this._spawnParticles(b.x, 1.5, gate.z, 3, 0xfde047, 5);
+              if (gate.hp <= 0) {
+                gate.hp = 0;
+                this.ui.spawnFloatText("VAULT CRACKED!", "#fde047");
+              }
+              this._refreshGateVisual(gate);
+              b.alive = false;
+              break;
+            }
             // Increment shootable math gate or wall vault live!
             gate.hitAcc++;
             if (gate.hitAcc >= gate.hitsPerStep) {
@@ -1445,7 +1561,8 @@ export class IronBridgeGame {
       for (const bar of this.barricades) {
         if (bar.destroyed) continue;
         if (Math.abs(b.z - bar.z) < 1.4 && Math.abs(b.x - bar.x) < bar.width * 0.52) {
-          bar.hp -= b.dmg * b.barricadeMult;
+          const armorMul = bar.armored && this.weaponId < 2 ? 0.38 : 1;
+          bar.hp -= b.dmg * b.barricadeMult * armorMul;
           bar.hitShake = 0.14;
           b.alive = false;
           this._spawnParticles(b.x, 1.2, bar.z + 0.5, 3, 0xb47b44, 5);
@@ -1458,7 +1575,7 @@ export class IronBridgeGame {
             this._spawnParticles(bar.x, 1.1, bar.z, 34, 0x9c6638, 10, true);
             this.ui.spawnFloatText("BARRICADE SHATTERED!", "#fbbf24");
           } else {
-            updateBadgeSprite(bar.badge, `🛡 ${Math.ceil(bar.hp)}`);
+            updateBadgeSprite(bar.badge, `${bar.armored ? "⛨" : "🛡"} ${Math.ceil(bar.hp)}`);
             sound.playEnemyHit();
           }
           break;
@@ -1492,7 +1609,8 @@ export class IronBridgeGame {
         if (Math.abs(b.z - en.z) < 1.35 && Math.abs(b.x - en.x) < 0.85) {
           if (b.hitSet.has(en)) continue;
           b.hitSet.add(en);
-          en.hp -= b.dmg;
+          const vanguardMul = en.armored && this.weaponId < 2 ? 0.55 : 1;
+          en.hp -= b.dmg * vanguardMul;
           if (b.splash > 0) {
             this._spawnParticles(en.x, 1.1, en.z, 6, 0xff6b2b, 7);
             for (const other of this.enemies) {
@@ -1520,9 +1638,11 @@ export class IronBridgeGame {
       }
       if (!b.alive) continue;
 
-      // Check Crimson Warlord Boss
+      // Check Crimson Warlord Boss (and twin guards sharing the same HP pool)
       if (this.boss && this.boss.alive) {
-        if (Math.abs(b.z - this.boss.z) < 2.8 && Math.abs(b.x - this.boss.x) < 3.4) {
+        const hitMain = Math.abs(b.z - this.boss.z) < 2.8 && Math.abs(b.x - this.boss.x) < 3.4;
+        const hitTwin = (this.extraBosses || []).some((tb) => Math.abs(b.z - tb.z) < 2.6 && Math.abs(b.x - tb.x) < 2.8);
+        if (hitMain || hitTwin) {
           this.boss.hp -= b.dmg * b.bossMult;
           this.boss.hitFlash = 0.08;
           b.alive = false;
@@ -1533,6 +1653,7 @@ export class IronBridgeGame {
             this.boss.hp = 0;
             this.boss.alive = false;
             this.boss.group.visible = false;
+            for (const tb of this.extraBosses || []) tb.group.visible = false;
             this._triggerShake(0.65, 1.1);
             this._spawnParticles(this.boss.x, 2.5, this.boss.z, 64, 0xf59e0b, 14);
             this._spawnParticles(this.boss.x, 2.0, this.boss.z, 48, 0xdc2626, 12);
@@ -1545,6 +1666,14 @@ export class IronBridgeGame {
     // Prune dead bolts
     if (this.bolts.length > 160) {
       this.bolts = this.bolts.filter((b) => b.alive);
+    }
+
+    // Moving / swaying math gates
+    for (const gate of this.gates) {
+      if (gate.triggered || !gate.moveAmp) continue;
+      const sway = Math.sin(this.time * gate.moveSpeed + gate.movePhase) * gate.moveAmp;
+      gate.x = Math.max(-PLAY_HALF + 0.4, Math.min(PLAY_HALF - 0.4, gate.baseX + sway));
+      gate.vis.group.position.x = gate.x;
     }
 
     // 5. Check Gate Crossing (player passes through gate Z)
@@ -1586,12 +1715,18 @@ export class IronBridgeGame {
       if (!brl.active && brl.z - this.playerZ > -52) brl.active = true;
       if (brl.active) {
         brl.z += brl.speed * dt;
+        if (brl.drift) {
+          brl.x = Math.max(-PLAY_HALF, Math.min(PLAY_HALF, brl.baseX + Math.sin(this.time * 1.7 + brl.phase) * brl.drift));
+        }
         brl.group.position.z = brl.z;
+        brl.group.position.x = brl.x;
         brl.cyl.rotation.x += brl.speed * dt * 0.9;
-        if (Math.abs(brl.z - this.playerZ) < 1.65 && Math.abs(brl.x - this.playerX) < 1.9) {
+        const hitR = brl.boulder ? 2.25 : 1.9;
+        if (Math.abs(brl.z - this.playerZ) < 1.65 && Math.abs(brl.x - this.playerX) < hitR) {
           brl.destroyed = true;
           brl.group.visible = false;
-          const loss = Math.min(this.squadCount, Math.max(3, Math.floor(this.squadCount * 0.22)));
+          const frac = brl.boulder ? 0.32 : 0.22;
+          const loss = Math.min(this.squadCount, Math.max(3, Math.floor(this.squadCount * frac)));
           this.squadCount -= loss;
           sound.playWoodShatter();
           this._triggerShake(0.32, 0.7);
@@ -1617,7 +1752,7 @@ export class IronBridgeGame {
       if (Math.abs(en.z - this.playerZ) < 1.4 && Math.abs(en.x - this.playerX) < squadRad + 0.6) {
         en.alive = false;
         this.killsThisRun++;
-        this.squadCount = Math.max(0, this.squadCount - 1);
+        this.squadCount = Math.max(0, this.squadCount - (en.armored ? 2 : 1));
         this._spawnParticles(en.x, 1.0, en.z, 6, 0xdc2626, 6);
         sound.playEnemyHit();
         if (this.squadCount <= 0) {
@@ -1633,6 +1768,12 @@ export class IronBridgeGame {
       if (this.boss.weaponArm) {
         const swingSpeed = distToBoss < 32 ? 4.8 : 2.4;
         this.boss.weaponArm.rotation.x = Math.sin(this.time * swingSpeed) * 0.65 - 0.15;
+      }
+      for (const tb of this.extraBosses || []) {
+        tb.z = this.boss.z;
+        tb.group.position.z = tb.z;
+        tb.group.position.x = tb.x;
+        if (tb.weaponArm) tb.weaponArm.rotation.x = Math.sin(this.time * 3.4 + tb.x) * 0.6 - 0.12;
       }
       if (this.boss.hitFlash > 0) {
         this.boss.hitFlash = Math.max(0, this.boss.hitFlash - dt);
@@ -1657,9 +1798,11 @@ export class IronBridgeGame {
           this._triggerShake(0.35, 0.65);
           this._spawnParticles(this.boss.x, 0.6, this.boss.z + 2.2, 20, 0xff5500, 9);
           // Boss shockwave knocks out a handful of front-line knights
-          const loss = Math.max(1, Math.min(Math.ceil(this.squadCount * 0.08), 8));
+          const slamFrac = this.boss.titan ? 0.13 : ((this.extraBosses && this.extraBosses.length) ? 0.11 : 0.08);
+          const slamCap = this.boss.titan ? 16 : 10;
+          const loss = Math.max(1, Math.min(Math.ceil(this.squadCount * slamFrac), slamCap));
           this.squadCount = Math.max(0, this.squadCount - loss);
-          this.ui.spawnFloatText(`⚔️ AXE SLAM -${loss}!`, "#fb7185");
+          this.ui.spawnFloatText(this.boss.titan ? `⚔️ TITAN SLAM -${loss}!` : `⚔️ AXE SLAM -${loss}!`, "#fb7185");
           if (this.squadCount <= 0) this._triggerDefeat();
         }
       }
@@ -1725,8 +1868,12 @@ export class IronBridgeGame {
       this._dummy.rotation.set(0, 0, Math.sin(this.time * 8.5 + en.phase) * 0.06);
       this._dummy.scale.setScalar(0.9);
       this._dummy.updateMatrix();
-      this.redInstanced.setMatrixAt(rIdx++, this._dummy.matrix);
+      this.redInstanced.setMatrixAt(rIdx, this._dummy.matrix);
+      this._color.set(en.armored ? 0x6b7280 : 0xffffff);
+      this.redInstanced.setColorAt(rIdx, this._color);
+      rIdx++;
     }
+    if (this.redInstanced.instanceColor) this.redInstanced.instanceColor.needsUpdate = true;
     this.redInstanced.count = rIdx;
     this.redInstanced.instanceMatrix.needsUpdate = true;
 
@@ -1878,6 +2025,12 @@ export class IronBridgeGame {
       barricadesRemaining: this.barricades.filter((b) => !b.destroyed).length,
       barricadesTotal: this.barricades.length,
       bossHp: this.boss ? Math.ceil(this.boss.hp) : 0,
+      twinBosses: (this.extraBosses || []).length,
+      movingGates: this.gates.filter((g) => g.moveAmp).length,
+      armoredBarricades: this.barricades.filter((b) => b.armored).length,
+      boulders: this.barrels.filter((b) => b.boulder).length,
+      armoredVaults: this.gates.filter((g) => g.kind === "vault" && g.armored).length,
+      armoredEnemies: this.enemies.filter((e) => e.armored).length,
       bossMaxHp: this.boss ? this.boss.maxHp : 0,
       modelsLoaded: Object.fromEntries(Object.entries(this.models).map(([k, v]) => [k, !!v])),
       texturesLoaded: Object.fromEntries(Object.entries(this.textures).map(([k, v]) => [k, !!v])),
