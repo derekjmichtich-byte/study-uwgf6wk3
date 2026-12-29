@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1a12" />
+  <title>Fourth Down Duel — Paper Football Play-Calling | Boring Hub</title>
+  <style>
+    :root {
+      --ink: #f8fafc; --muted: #cbd5e1; --gold: #facc15; --gold2: #fde68a;
+      --panel: rgba(10, 22, 16, 0.88); --line: rgba(250, 204, 21, 0.45);
+      --green: #16a34a; --red: #dc2626;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { margin: 0; padding: 0; width: 100%; min-height: 100%; overflow-x: hidden; }
+    body {
+      color: var(--ink); font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background:
+        radial-gradient(ellipse at 15% -10%, rgba(255, 244, 200, 0.22), transparent 45%),
+        radial-gradient(ellipse at 85% -10%, rgba(255, 244, 200, 0.22), transparent 45%),
+        radial-gradient(ellipse at 50% 110%, rgba(22, 101, 52, 0.55), transparent 60%),
+        linear-gradient(180deg, #07120c 0%, #0d2417 55%, #12301d 100%);
+      background-attachment: fixed;
+      user-select: none; -webkit-user-select: none;
+    }
+    button { font-family: inherit; }
+    .hidden { display: none !important; }
+    #app { width: 100%; max-width: 1180px; margin: 0 auto; padding: max(8px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; }
+
+    /* Top bar */
+    .top-bar { display: flex; align-items: center; gap: 6px; }
+    .icon-btn {
+      min-width: 44px; min-height: 44px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center;
+      background: var(--panel); border: 1.5px solid var(--line); border-radius: 12px; color: var(--gold2);
+      font-size: 19px; font-weight: 800; cursor: pointer; text-decoration: none; box-shadow: 0 4px 14px rgba(0,0,0,0.4);
+    }
+    .icon-btn:active { transform: scale(0.95); }
+    .icon-btn.off { opacity: 0.55; filter: grayscale(0.6); }
+    .title-banner {
+      flex: 1; min-width: 0; min-height: 44px; padding: 3px 10px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: linear-gradient(180deg, rgba(20, 40, 28, 0.95), rgba(8, 20, 13, 0.95)); border: 1.5px solid var(--line); border-radius: 12px;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.5), inset 0 1px 0 rgba(253, 230, 138, 0.2);
+    }
+    .title-banner .t1 { font-weight: 900; letter-spacing: 0.04em; font-size: 15px; color: #fff; white-space: nowrap; }
+    .title-banner .t2 { font-size: 10.5px; color: var(--gold2); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .top-actions { display: flex; gap: 6px; }
+
+    /* Scoreboard */
+    .scoreboard {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: stretch; gap: 6px;
+      background: linear-gradient(180deg, #1a1208, #0c0905); border: 2px solid #6b4a1f; border-radius: 14px; padding: 6px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.55), inset 0 0 0 1px rgba(255, 220, 140, 0.15);
+    }
+    .team { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 10px; min-width: 0; background: rgba(255,255,255,0.03); }
+    .team.right { flex-direction: row-reverse; text-align: right; }
+    .team.poss { box-shadow: inset 0 0 0 2px var(--gold); }
+    .crest { width: 40px; height: 40px; flex: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,0.6)); }
+    .team .nm { font-weight: 900; font-size: 13px; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .team .rl { font-size: 10px; color: var(--muted); font-weight: 700; letter-spacing: 0.06em; }
+    .team .pts { font-family: "Courier New", ui-monospace, monospace; font-weight: 900; font-size: 30px; color: #ffb703; text-shadow: 0 0 10px rgba(255, 150, 0, 0.7); margin-left: auto; min-width: 34px; text-align: center; }
+    .team.right .pts { margin-left: 0; margin-right: auto; }
+    .sb-mid { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2px 8px; min-width: 96px; background: #050805; border-radius: 8px; border: 1px solid #3f2d12; }
+    .sb-mid .dd { font-weight: 900; font-size: 15px; color: #fff; white-space: nowrap; }
+    .sb-mid .clk { font-family: "Courier New", ui-monospace, monospace; font-size: 13px; color: #f87171; font-weight: 800; }
+    .sb-mid .drv { font-size: 10px; color: var(--gold2); font-weight: 800; white-space: nowrap; }
+    .dots { display: flex; gap: 4px; margin-top: 2px; }
+    .dots i { width: 9px; height: 9px; border-radius: 50%; background: #334155; display: inline-block; }
+    .dots i.w { background: #22c55e; } .dots i.l { background: #ef4444; } .dots i.cur { background: var(--gold); }
+
+    /* Main layout */
+    .main { display: flex; flex-direction: column; gap: 8px; }
+    .stage { position: relative; border-radius: 16px; overflow: hidden; border: 2px solid #5b3a1a; box-shadow: 0 10px 30px rgba(0,0,0,0.55); background: #3b2412; }
+    #field { display: block; width: 100%; height: auto; touch-action: manipulation; }
+    .banner {
+      position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%) scale(0.8); pointer-events: none;
+      padding: 8px 18px; border-radius: 14px; font-weight: 900; font-size: clamp(18px, 4.6vw, 34px); letter-spacing: 0.04em; text-align: center;
+      background: rgba(5, 10, 7, 0.82); border: 2px solid var(--gold); color: #fff; opacity: 0; transition: opacity 0.2s, transform 0.25s;
+      text-shadow: 0 2px 0 rgba(0,0,0,0.6); white-space: nowrap; max-width: 94%;
+    }
+    .banner.show { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    .banner.good { border-color: #4ade80; color: #bbf7d0; }
+    .banner.bad { border-color: #f87171; color: #fecaca; }
+    .banner small { display: block; font-size: 0.5em; color: var(--gold2); letter-spacing: 0.08em; }
+
+    .panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+    .card-box { background: var(--panel); border: 1.5px solid var(--line); border-radius: 14px; padding: 8px; box-shadow: 0 6px 18px rgba(0,0,0,0.4); }
+    .reveal-row { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; }
+    .slot { display: flex; flex-direction: column; align-items: center; gap: 3px; min-width: 0; }
+    .slot .who { font-size: 10.5px; font-weight: 800; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+    .pcard { width: 100%; max-width: 150px; aspect-ratio: 5 / 3.3; perspective: 800px; }
+    .pcard .inner { position: relative; width: 100%; height: 100%; transform-style: preserve-3d; transition: transform 0.6s cubic-bezier(.2,.8,.3,1.1); }
+    .pcard.flip .inner { transform: rotateY(180deg); }
+    .pcard .face { position: absolute; inset: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; border-radius: 10px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 2px solid rgba(255,255,255,0.55); box-shadow: 0 4px 10px rgba(0,0,0,0.45); }
+    .pcard .back { background:
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.08) 0 6px, transparent 6px 12px),
+        linear-gradient(135deg, #1e3a8a, #172554); }
+    .pcard.def .back { background:
+        repeating-linear-gradient(45deg, rgba(255,255,255,0.08) 0 6px, transparent 6px 12px),
+        linear-gradient(135deg, #991b1b, #450a0a); }
+    .pcard .back span { font-size: 22px; }
+    .pcard .front { transform: rotateY(180deg); background:
+        repeating-linear-gradient(0deg, rgba(59, 130, 246, 0.10) 0 1px, transparent 1px 11px),
+        linear-gradient(180deg, #fffdf5, #f3ead2); color: #1f2937; }
+    .pcard .front .ic { font-size: clamp(18px, 4vw, 26px); line-height: 1; }
+    .pcard .front .pn { font-weight: 900; font-size: clamp(11px, 2.6vw, 15px); }
+    .pcard .front .side { font-size: 9px; font-weight: 800; letter-spacing: 0.1em; color: #6b7280; }
+    .pcard.win .front { box-shadow: 0 0 0 3px #22c55e, 0 0 18px rgba(34,197,94,0.7); }
+    .pcard.lose .front { box-shadow: 0 0 0 3px #ef4444; }
+    .vs { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+    .vs .vst { font-weight: 900; color: var(--gold); font-size: 14px; }
+    .dice { display: flex; gap: 5px; min-height: 34px; align-items: center; }
+    .die { width: 32px; height: 32px; border-radius: 7px; background: linear-gradient(145deg, #ffffff, #d6d3d1); box-shadow: 0 3px 6px rgba(0,0,0,0.5), inset 0 -2px 3px rgba(0,0,0,0.15); display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr); padding: 4px; }
+    .die i { width: 6px; height: 6px; border-radius: 50%; background: #111; align-self: center; justify-self: center; visibility: hidden; }
+    .die.rolling { animation: roll 0.18s linear infinite; }
+    @keyframes roll { 0% { transform: rotate(0) translateY(0); } 50% { transform: rotate(25deg) translateY(-4px); } 100% { transform: rotate(0); } }
+    .outcome { text-align: center; font-weight: 800; font-size: 13px; min-height: 18px; margin-top: 4px; color: #fff; }
+    .outcome.good { color: #86efac; } .outcome.bad { color: #fca5a5; }
+
+    .call-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; margin-bottom: 6px; }
+    .call-head h3 { margin: 0; font-size: 14px; letter-spacing: 0.03em; }
+    .call-head .hint { font-size: 11px; color: var(--muted); text-align: right; }
+    .calls { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .call {
+      min-height: 76px; border-radius: 12px; border: 2px solid rgba(255,255,255,0.35); cursor: pointer; color: #1f2937; padding: 6px 4px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; position: relative;
+      background: repeating-linear-gradient(0deg, rgba(59, 130, 246, 0.10) 0 1px, transparent 1px 11px), linear-gradient(180deg, #fffdf5, #efe3c4);
+      box-shadow: 0 5px 0 #b8a77f, 0 8px 14px rgba(0,0,0,0.4); transition: transform 0.1s;
+    }
+    .call:active { transform: translateY(3px); box-shadow: 0 2px 0 #b8a77f; }
+    .call .ic { font-size: 24px; line-height: 1; }
+    .call .nm { font-weight: 900; font-size: 13px; }
+    .call .ds { font-size: 9.5px; color: #4b5563; text-align: center; line-height: 1.15; }
+    .call.off-run { border-top: 6px solid #2563eb; } .call.off-pass { border-top: 6px solid #0891b2; } .call.off-deep { border-top: 6px solid #7c3aed; }
+    .call.df-runstop { border-top: 6px solid #b91c1c; } .call.df-coverage { border-top: 6px solid #c2410c; } .call.df-blitz { border-top: 6px solid #a16207; }
+    .call[disabled] { opacity: 0.5; cursor: default; }
+    .specials { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 7px; }
+    .sp { min-height: 48px; border-radius: 10px; border: 1.5px solid var(--line); background: rgba(255,255,255,0.06); color: #fff; font-weight: 800; font-size: 11px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; padding: 3px; }
+    .sp .ic { font-size: 17px; line-height: 1; }
+    .sp small { font-size: 9px; color: var(--gold2); font-weight: 700; }
+    .sp[disabled] { opacity: 0.38; cursor: default; }
+    .sp.armed { background: rgba(250, 204, 21, 0.25); box-shadow: 0 0 0 2px var(--gold); }
+    .fourth { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-top: 7px; }
+    .fourth button { min-height: 52px; border-radius: 11px; border: 2px solid rgba(255,255,255,0.3); font-weight: 900; font-size: 13px; cursor: pointer; color: #fff; }
+    .fourth .go { background: linear-gradient(180deg, #2563eb, #1e3a8a); }
+    .fourth .fg { background: linear-gradient(180deg, #ca8a04, #854d0e); }
+    .fourth .pt { background: linear-gradient(180deg, #475569, #1e293b); }
+    .fourth button[disabled] { opacity: 0.4; cursor: default; }
+    .fourth small { display: block; font-size: 10px; font-weight: 700; opacity: 0.9; }
+
+    .scout { font-size: 12px; line-height: 1.35; }
+    .scout h4 { margin: 0 0 3px; font-size: 12px; color: var(--gold2); letter-spacing: 0.06em; }
+    .scout .peek { margin-top: 4px; padding: 5px 7px; border-radius: 8px; background: rgba(250, 204, 21, 0.18); border: 1px dashed var(--gold); font-weight: 800; }
+    .bars { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 6px; align-items: center; margin-top: 3px; }
+    .bars .bar { height: 7px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+    .bars .bar i { display: block; height: 100%; background: linear-gradient(90deg, #f59e0b, #fde68a); }
+    .legend { font-size: 11px; color: var(--muted); line-height: 1.4; }
+    .legend b { color: #fff; }
+    .next-btn { min-height: 50px; border-radius: 12px; border: none; font-weight: 900; font-size: 16px; cursor: pointer; color: #1c1917; background: linear-gradient(180deg, #fde047, #f59e0b); box-shadow: 0 5px 0 #92400e; }
+    .next-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #92400e; }
+
+    .foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); padding: 0 2px; }
+    .adfree-pill { display: none; font-size: 11px; font-weight: 800; color: #86efac; background: rgba(20, 83, 45, 0.85); border: 1px solid #4ade80; padding: 3px 8px; border-radius: 999px; white-space: nowrap; }
+
+    /* Modals */
+    .modal-backdrop { position: fixed; inset: 0; z-index: 50; background: rgba(2, 8, 5, 0.78); backdrop-filter: blur(4px); display: flex; align-items: center; justify-content: center; padding: 12px; overflow-y: auto; }
+    .modal-card {
+      width: 100%; max-width: 480px; max-height: calc(100vh - 24px); overflow-y: auto; border-radius: 18px; padding: 16px;
+      background:
+        repeating-linear-gradient(0deg, rgba(59, 130, 246, 0.08) 0 1px, transparent 1px 22px),
+        linear-gradient(180deg, #fffdf5, #f1e7cc);
+      color: #1f2937; border: 3px solid #b45309; box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+      background-image: repeating-linear-gradient(0deg, rgba(59, 130, 246, 0.10) 0 1px, transparent 1px 22px), linear-gradient(90deg, transparent 0 26px, rgba(239, 68, 68, 0.45) 26px 28px, transparent 28px), linear-gradient(180deg, #fffdf5, #f1e7cc);
+    }
+    .modal-card h2 { margin: 6px 0 4px; font-size: 24px; text-align: center; letter-spacing: 0.02em; }
+    .badge { display: block; width: fit-content; margin: 0 auto; padding: 3px 10px; border-radius: 999px; background: #14532d; color: #dcfce7; font-weight: 900; font-size: 11px; letter-spacing: 0.08em; }
+    .sub { text-align: center; margin: 2px 0 8px; font-size: 13px; color: #374151; }
+    .matchup { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; margin: 8px 0; }
+    .mteam { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 4px; border-radius: 12px; background: rgba(255,255,255,0.6); border: 2px solid rgba(0,0,0,0.08); cursor: pointer; min-height: 44px; }
+    .mteam.sel { border-color: #b45309; box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.6); }
+    .mteam svg { width: 58px; height: 58px; }
+    .mteam .c { font-weight: 900; font-size: 15px; text-align: center; }
+    .mteam .y { font-size: 10.5px; color: #4b5563; font-weight: 700; }
+    .mvs { font-weight: 900; font-size: 18px; color: #b45309; }
+    .diffs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 6px 0; }
+    .diffs button { min-height: 48px; border-radius: 10px; border: 2px solid #d6c7a1; background: #fff; font-weight: 900; cursor: pointer; color: #1f2937; font-size: 13px; }
+    .diffs button.sel { border-color: #b45309; background: #fef3c7; box-shadow: 0 0 0 2px rgba(250, 204, 21, 0.6); }
+    .diffs small { display: block; font-weight: 700; font-size: 9.5px; color: #6b7280; }
+    .tip { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: #ecfccb; border: 1px solid #84cc16; font-size: 12.5px; line-height: 1.35; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+    .btn { min-height: 46px; min-width: 44px; padding: 0 16px; border-radius: 12px; border: 2px solid #b8a77f; background: #fff; color: #1f2937; font-weight: 900; font-size: 14px; cursor: pointer; }
+    .btn.primary { background: linear-gradient(180deg, #22c55e, #15803d); color: #fff; border-color: #14532d; box-shadow: 0 4px 0 #14532d; }
+    .btn.gold { background: linear-gradient(180deg, #fde047, #f59e0b); border-color: #92400e; box-shadow: 0 4px 0 #92400e; }
+    .btn:active { transform: translateY(2px); }
+    .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .modes button { min-height: 46px; border-radius: 10px; border: 2px solid #d6c7a1; background: #fff; font-weight: 900; cursor: pointer; color: #1f2937; font-size: 12.5px; }
+    .modes button.sel { border-color: #b45309; background: #fef3c7; }
+    .drive-list { display: grid; gap: 4px; margin: 8px 0; }
+    .drive-list div { display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(255,255,255,0.65); font-size: 12.5px; font-weight: 700; }
+    .final-score { text-align: center; font-size: 30px; font-weight: 900; margin: 4px 0; }
+    .share-preview { font-family: ui-monospace, "Courier New", monospace; font-size: 12px; background: #111827; color: #f9fafb; padding: 8px; border-radius: 8px; white-space: pre-wrap; word-break: break-word; margin-top: 6px; }
+    .tut-step { font-size: 14px; line-height: 1.45; min-height: 90px; }
+    .tut-demo { display: flex; justify-content: center; gap: 8px; margin: 6px 0; flex-wrap: wrap; }
+    .tut-demo .mini { min-width: 80px; min-height: 60px; border-radius: 10px; border: 2px solid #b8a77f; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; font-weight: 900; font-size: 12px; padding: 4px; }
+    .tut-demo .mini.hl { border-color: #16a34a; box-shadow: 0 0 0 3px rgba(34,197,94,0.4); }
+    .tut-progress { text-align: center; font-size: 11px; color: #6b7280; font-weight: 800; }
+    .coach-row { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; font-size: 12px; font-weight: 800; }
+    .coach-row button { min-height: 44px; min-width: 44px; border-radius: 10px; border: 2px solid #b8a77f; background: #fff; font-weight: 800; cursor: pointer; padding: 0 10px; }
+    #toast { position: fixed; left: 50%; top: max(60px, calc(env(safe-area-inset-top) + 56px)); bottom: auto; transform: translateX(-50%); z-index: 80; background: rgba(5, 10, 7, 0.92); color: #fff; padding: 9px 14px; border-radius: 10px; font-weight: 800; font-size: 13px; border: 1px solid var(--line); opacity: 0; transition: opacity 0.2s; pointer-events: none; max-width: 92vw; }
+    #toast.show { opacity: 1; }
+    textarea { width: 100%; min-height: 100px; border-radius: 10px; border: 2px solid #b8a77f; padding: 8px; font: inherit; }
+
+    @media (min-width: 900px) and (min-height: 700px) {
+      .stage { display: flex; }
+    }
+    @media (min-width: 900px) {
+      .main { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(340px, 1fr); align-items: start; }
+      .pcard { max-width: 170px; }
+    }
+    @media (max-width: 640px) {
+      .top-bar { flex-wrap: wrap; }
+      .title-banner { order: 5; flex-basis: 100%; min-height: 40px; }
+      .top-bar > .icon-btn { margin-right: auto; }
+      .scoreboard { grid-template-columns: 1fr auto 1fr; }
+      .team, .team.right { flex-direction: column; justify-content: center; text-align: center; gap: 2px; }
+      .team .pts, .team.right .pts { margin: 0; }
+      .team .nm { max-width: 100%; font-size: 12px; }
+      .sb-mid { min-width: 118px; }
+    }
+    @media (max-width: 420px) {
+      .team .nm { font-size: 11.5px; }
+      .crest { width: 32px; height: 32px; }
+      .team .pts { font-size: 24px; min-width: 26px; }
+      .team { gap: 5px; padding: 3px 4px; }
+      .sb-mid { min-width: 84px; padding: 2px 5px; }
+      .call .ds { display: none; }
+      .call { min-height: 68px; }
+      .title-banner .t1 { font-size: 13px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <div class="top-bar">
+      <a id="kidsBackLink" class="icon-btn" href="../../" title="Back to Hub" aria-label="Back to Hub">←</a>
+      <div class="title-banner">
+        <span class="t1">🏈 FOURTH DOWN DUEL</span>
+        <span class="t2" id="dailyTag">Matchup of the Day</span>
+      </div>
+      <div class="top-actions">
+        <button id="btnHelp" class="icon-btn" title="How to Play" aria-label="How to Play">❓</button>
+        <button id="btnVoice" class="icon-btn" title="Voice Coach" aria-label="Toggle Voice Coach">🗣️</button>
+        <button id="btnMute" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+        <button id="btnBug" class="icon-btn" title="Report a Bug" aria-label="Report a Bug">🐞</button>
+      </div>
+    </div>
+
+    <div class="scoreboard" id="scoreboard">
+      <div class="team" id="teamL">
+        <span id="crestL"></span>
+        <div style="min-width:0"><div class="nm" id="nameL">—</div><div class="rl">YOU</div></div>
+        <div class="pts" id="ptsL">0</div>
+      </div>
+      <div class="sb-mid">
+        <div class="drv" id="drvText">PRE-GAME</div>
+        <div class="dd" id="ddText">Kickoff</div>
+        <div class="clk" id="clkText">Q4 · 15:00</div>
+        <div class="dots" id="driveDots"><i></i><i></i><i></i><i></i></div>
+      </div>
+      <div class="team right" id="teamR">
+        <span id="crestR"></span>
+        <div style="min-width:0"><div class="nm" id="nameR">—</div><div class="rl">CPU COACH</div></div>
+        <div class="pts" id="ptsR">0</div>
+      </div>
+    </div>
+
+    <div class="main">
+      <div class="stage">
+        <canvas id="field" width="900" height="560" aria-label="Paper football field"></canvas>
+        <div class="banner" id="banner"></div>
+      </div>
+
+      <div class="panel">
+        <div class="card-box">
+          <div class="reveal-row">
+            <div class="slot">
+              <div class="who" id="whoL">Your call</div>
+              <div class="pcard" id="cardL"><div class="inner"><div class="face back"><span>🏈</span></div><div class="face front"><span class="side" id="sideL">OFFENSE</span><span class="ic" id="icL">🏃</span><span class="pn" id="pnL">Run</span></div></div></div>
+            </div>
+            <div class="vs">
+              <div class="vst">VS</div>
+              <div class="dice" id="dice"><div class="die" id="die1"></div><div class="die" id="die2"></div></div>
+            </div>
+            <div class="slot">
+              <div class="who" id="whoR">CPU call</div>
+              <div class="pcard def" id="cardR"><div class="inner"><div class="face back"><span>📋</span></div><div class="face front"><span class="side" id="sideR">DEFENSE</span><span class="ic" id="icR">🧱</span><span class="pn" id="pnR">Run Stop</span></div></div></div>
+            </div>
+          </div>
+          <div class="outcome" id="outcomeText">Pick your play card to snap the ball.</div>
+        </div>
+
+        <div class="card-box" id="callBox">
+          <div class="call-head"><h3 id="callTitle">Your Offense · Pick a play</h3><span class="hint" id="callHint">Cards flip together</span></div>
+          <div class="calls" id="calls"></div>
+          <div class="fourth hidden" id="fourthRow">
+            <button class="go" id="btnGo">🏈 Go For It<small>Run a play on 4th</small></button>
+            <button class="fg" id="btnFG">🥅 Field Goal<small id="fgInfo">—</small></button>
+            <button class="pt" id="btnPunt">🦵 Punt<small>Flip the field</small></button>
+          </div>
+          <div class="specials" id="specials">
+            <button class="sp" id="spPeek"><span class="ic">👀</span>Peek<small id="spPeekN">1 left</small></button>
+            <button class="sp" id="spAudible"><span class="ic">🔁</span>Audible<small id="spAudN">1 left</small></button>
+            <button class="sp" id="spTrick"><span class="ic">🎩</span>Trick Play<small id="spTrickN">1 left</small></button>
+            <button class="sp" id="spHail"><span class="ic">🙏</span>Hail Mary<small id="spHailN">1 left</small></button>
+          </div>
+        </div>
+
+        <button class="next-btn hidden" id="btnNext">Next ▶</button>
+
+        <div class="card-box scout" id="scoutBox">
+          <h4>📋 SCOUTING REPORT</h4>
+          <div id="scoutText">Kick off to start scouting the CPU coach.</div>
+          <div class="bars" id="scoutBars"></div>
+          <div class="peek hidden" id="peekText"></div>
+        </div>
+        <div class="card-box legend">
+          <b>Matchups:</b> 🏃 Run beats ⚡ Blitz · 🎯 Pass beats 🧱 Run Stop · 🚀 Deep Shot beats 🛡️ Coverage · 🧱 Run Stop beats 🏃 Run · 🛡️ Coverage stops 🎯 Pass &amp; 🚀 Deep · ⚡ Blitz sacks passes.
+        </div>
+      </div>
+    </div>
+
+    <div class="foot"><span>Fourth Down Duel v1.0.0 · City colors &amp; original emblems only</span><span id="adFreePill" class="adfree-pill">AD-FREE</span></div>
+  </div>
+
+  <!-- Pre-Game Overview -->
+  <div class="modal-backdrop" id="preModal" role="dialog" aria-modal="true" aria-labelledby="preTitle">
+    <div class="modal-card">
+      <span class="badge" id="preBadge">MATCHUP OF THE DAY #1</span>
+      <h2 id="preTitle">Fourth Down Duel</h2>
+      <p class="sub">Paper-football play-calling duel vs a CPU coach. Tap a team to coach it.</p>
+      <div class="matchup">
+        <button class="mteam sel" id="pickHome" type="button"><span id="preCrestH"></span><span class="c" id="preNameH">—</span><span class="y">HOME</span></button>
+        <span class="mvs">VS</span>
+        <button class="mteam" id="pickAway" type="button"><span id="preCrestA"></span><span class="c" id="preNameA">—</span><span class="y">AWAY</span></button>
+      </div>
+      <div class="modes">
+        <button type="button" id="modeDaily" class="sel">📅 Daily Matchup</button>
+        <button type="button" id="modeExh">🎲 Exhibition</button>
+      </div>
+      <div class="diffs" id="diffs">
+        <button type="button" data-diff="rookie">Rookie<small>CPU plays loose</small></button>
+        <button type="button" data-diff="pro" class="sel">Pro<small>Studies habits</small></button>
+        <button type="button" data-diff="allpro">All-Pro<small>Reads you hard</small></button>
+      </div>
+      <div class="tip" id="preTip">💡 Tip: 4 drives — you play offense on drives 1 &amp; 3, defense on drives 2 &amp; 4. Score or stop them in 4 downs.</div>
+      <div class="btn-row">
+        <button class="btn gold" id="btnKickoff" type="button">🏈 KICKOFF</button>
+        <button class="btn" id="btnHowPre" type="button">🎓 How to Play</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- How to Play / Voice Coach tutorial -->
+  <div class="modal-backdrop hidden" id="tutModal" role="dialog" aria-modal="true" aria-labelledby="tutTitle">
+    <div class="modal-card">
+      <span class="badge">🎓 HOW TO PLAY · VOICE COACH</span>
+      <h2 id="tutTitle">Welcome, Coach!</h2>
+      <div class="tut-progress" id="tutProgress">Step 1 of 6</div>
+      <div class="tut-step" id="tutText"></div>
+      <div class="tut-demo" id="tutDemo"></div>
+      <div class="coach-row">
+        <span id="coachStatus">🗣️ Voice Coach: ON</span>
+        <button type="button" id="tutVoiceToggle">🔊 Mute Voice</button>
+        <button type="button" id="tutReplay">↻ Replay</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="tutBack" type="button">◀ Back</button>
+        <button class="btn primary" id="tutNext" type="button">Next ▶</button>
+        <button class="btn" id="tutClose" type="button">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Drive summary -->
+  <div class="modal-backdrop hidden" id="driveModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <span class="badge" id="driveBadge">DRIVE 1 COMPLETE</span>
+      <h2 id="driveTitle">Touchdown!</h2>
+      <p class="sub" id="driveSub"></p>
+      <div class="drive-list" id="driveList"></div>
+      <div class="btn-row"><button class="btn gold" id="btnNextDrive" type="button">Next Drive ▶</button></div>
+    </div>
+  </div>
+
+  <!-- Final result -->
+  <div class="modal-backdrop hidden" id="resultModal" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <span class="badge" id="resBadge">FINAL</span>
+      <h2 id="resTitle">Victory!</h2>
+      <div class="final-score" id="resScore">14 – 7</div>
+      <div class="drive-list" id="resList"></div>
+      <div class="share-preview" id="sharePreview"></div>
+      <div class="btn-row">
+        <button class="btn gold" id="btnShare" type="button">📋 Share Result</button>
+        <button class="btn primary" id="btnRematch" type="button">↻ Rematch</button>
+        <button class="btn" id="btnMenu" type="button">🏠 Pre-Game</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Bug report -->
+  <div class="modal-backdrop hidden" id="bugModal" role="dialog" aria-modal="true" aria-labelledby="bugTitle">
+    <div class="modal-card">
+      <h2 id="bugTitle">Report Bug / Suggest Fix</h2>
+      <div id="bugFormWrap">
+        <textarea id="bugNote" maxlength="1000" placeholder="What went wrong, or what should we change?"></textarea>
+        <p class="sub" id="bugError" style="color:#b91c1c" hidden>Please add a short description.</p>
+        <div class="btn-row"><button class="btn primary" id="bugSubmit" type="button">Send Report</button><button class="btn" id="bugClose" type="button">Cancel</button></div>
+      </div>
+      <div id="bugThanks" hidden><p class="sub">Thanks! Saved for review.</p><div class="btn-row"><button class="btn" id="bugThanksClose" type="button">Close</button></div></div>
+    </div>
+  </div>
+
+  <div id="toast" role="status"></div>
+
+  <script src="./feedback-client.js"></script>
+  <script src="./engine.js"></script>
+  <script src="./game.js"></script>
+<script>/* Kids study site: send the back link to the kid's own practice page when known. */(function(){try{var a=document.getElementById("kidsBackLink");if(!a)return;var k=null;try{k=sessionStorage.getItem("kidsGameBack");}catch(e){}var r=document.referrer||"";var m=r.match(/\/(owen|eli|kathryn)\/(index\.html)?([?#].*)?$/);if(m&&new URL(r).origin===location.origin){k=m[1];try{sessionStorage.setItem("kidsGameBack",k);}catch(e){}}if(k==="owen"||k==="eli"||k==="kathryn")a.setAttribute("href","../../"+k+"/");}catch(e){}})();</script>
+</body>
+</html>

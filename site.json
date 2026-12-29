@@ -487,6 +487,12 @@
         "title": "Iron Bridge",
         "note": "Try Dad's new medieval bridge army game and tell him what you think!",
         "localPath": "games/iron-bridge/index.html"
+      },
+      {
+        "slug": "fourth-down-duel",
+        "title": "Fourth Down Duel",
+        "note": "Fourth Down Duel v1.0.0 · Daily paper-football play-calling duel. Try Dad's new game and tell him what you think!",
+        "localPath": "games/fourth-down-duel/index.html"
       }
     ]
   }
