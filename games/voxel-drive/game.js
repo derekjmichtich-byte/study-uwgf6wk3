@@ -3,6 +3,7 @@ import { GLTFLoader } from "./vendor/GLTFLoader.js";
 import { RGBELoader } from "./vendor/RGBELoader.js";
 import { TRUCKS, LEVELS, getLevelOverview } from "./levels.js";
 import { VoxelPhysics } from "./physics.js";
+import { DragRace } from "./drag.js";
 
 const SAVE_KEY = "voxelDrive_save_v1";
 const BUG_KEY = "boringHub_bugReports";
@@ -1132,6 +1133,8 @@ class VoxelDriveGame {
     this._syncAdFreeBadge();
     this._renderMenuCards();
     this.loadLevel(this.currentLevelIdx, true, { skipOverview: true });
+    this.drag = new DragRace(this, buildVoxelTruck);
+    this._initZoom();
     this._loadHDAssets();
 
     this.lastTime = performance.now();
@@ -1246,6 +1249,7 @@ class VoxelDriveGame {
       // Upgrade active level & truck & Garage showroom seamlessly without resetting physics!
       this._rebuildShowroomVehicle();
       if (this.physics) {
+        if (this.drag && this.drag.active) { this.drag.buildWorld(); return; }
         const keepMenu = this.inMenu;
         const keepOv = this.inOverview;
         const lv = LEVELS[this.currentLevelIdx];
@@ -1671,7 +1675,9 @@ class VoxelDriveGame {
 
     this._resizePost();
     this._syncTogglePills();
-    if (rebuildLevel && this.physics) {
+    if (rebuildLevel && this.physics && this.drag && this.drag.active) {
+      this.drag.buildWorld();
+    } else if (rebuildLevel && this.physics) {
       const keepMenu = this.inMenu;
       const keepOv = this.inOverview;
       const lv = LEVELS[this.currentLevelIdx];
@@ -1688,6 +1694,7 @@ class VoxelDriveGame {
 
   setCameraMode(mode) {
     this.cameraMode = mode === "chase" ? "chase" : "side";
+    if (this.drag && this.drag.active) { this.drag.camChosen = true; this._syncTogglePills(); return; }
     try { localStorage.setItem(CAM_MODE_KEY, this.cameraMode); } catch (_) {}
     this._syncTogglePills();
     // Keep canyon sky & road 100% unobstructed when switching camera mode (active HUD pill already indicates mode!)
@@ -2088,6 +2095,7 @@ class VoxelDriveGame {
       if (len >= 4.5 && s.type !== "fragile" && s.type !== "collapse") {
         const postCount = Math.max(2, Math.floor(len / 3.8));
         for (const side of [-1, 1]) {
+          if (level.dragSide && side === (level.dragSide === "me" ? -1 : 1)) continue;
           const rz = side * (trackW * 0.5 - 0.08);
           const topRail = new THREE.Mesh(new THREE.BoxGeometry(len, 0.14, 0.14), guardrailMat);
           topRail.rotation.z = angle;
@@ -2131,6 +2139,7 @@ class VoxelDriveGame {
     const gateOrange = new THREE.MeshStandardMaterial({ color: 0xf97316, emissive: 0x9a3412, emissiveIntensity: 0.25, roughness: 0.4, metalness: 0.2 });
     const gateWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.45 });
     for (const side of [-1, 1]) {
+      if (level.dragSide && side === (level.dragSide === "me" ? -1 : 1)) continue;
       for (let b = 0; b < 6; b++) {
         const blk = new THREE.Mesh(
           new THREE.BoxGeometry(1.15, 1.15, 1.15),
@@ -2158,6 +2167,7 @@ class VoxelDriveGame {
     banner.position.set(0, 6 * 1.15 + 1.48, 0);
     banner.castShadow = true;
     gateGroup.add(banner);
+    if (level.dragSide) gateGroup.scale.z = 0.82;
     this.worldGroup.add(gateGroup);
 
     // 3. Seesaws
@@ -2309,7 +2319,7 @@ class VoxelDriveGame {
           gantry.position.set(o.x, roadY, pz);
           // gantry_truss.glb spans X from -7.03..+7.03 (height ~9.45 to beam); rotate Y=PI/2 to span Z across our +X track!
           gantry.rotation.y = Math.PI / 2;
-          gantry.scale.set(0.62, gantryH / 9.45, 0.78);
+          gantry.scale.set(level.dragSide ? 0.49 : 0.62, gantryH / 9.45, 0.78);
           gantry.traverse((c) => {
             if (c.isMesh) {
               c.castShadow = true;
@@ -2556,6 +2566,7 @@ class VoxelDriveGame {
     for (let i = 0; i < level.segments.length; i += 3) {
       const s = level.segments[i];
       if (s.type !== "grass" && s.type !== "finish") continue;
+      if (level.dragSide === "me") continue;
       if (s.x2 - s.x1 < 7) continue;
       const tx = (s.x1 + s.x2) * 0.5;
       const ty = (s.y1 + s.y2) * 0.5;
@@ -2995,11 +3006,13 @@ class VoxelDriveGame {
     if (!this.inOverview) return;
     this.inOverview = false;
     document.getElementById("overviewOverlay").classList.add("hidden");
+    if (this.drag && this.drag.active) { this.drag.onOverviewDismissed(); return; }
     const lv = LEVELS[this.currentLevelIdx];
     // Top HUD pill already displays level title & objective — keep canyon sky 100% clear!
   }
 
   loadLevel(idx, keepMenu = false, opts = {}) {
+    if (this.drag && this.drag.active) { this.drag.exit(); }
     clearTimeout(this._crashOverlayTimer);
     clearTimeout(this._finishOverlayTimer);
 
@@ -3071,6 +3084,10 @@ class VoxelDriveGame {
   }
 
   restart() {
+    if (this.drag && this.drag.active) {
+      if (this.drag.mode === "cpu") { this.paused = false; this.drag.rematch(); }
+      return;
+    }
     this.loadLevel(this.currentLevelIdx, false, { skipOverview: true });
   }
 
@@ -3131,6 +3148,10 @@ class VoxelDriveGame {
       this.audio.playFlip();
       this._showBanner("🌀 CORKSCREW CLEARED!", "Drop in to the finish gate!");
       this._spawnParticles(ch.x, ch.y, ch.z, 0x06b6d4, 18, 10, true);
+    } else if (ev === "crash" && this.drag && this.drag.active) {
+      this.drag.onCrash(data);
+    } else if (ev === "finish" && this.drag && this.drag.active) {
+      this.drag.onFinish();
     } else if (ev === "crash") {
       if (data.ripApart) {
         if (typeof this.audio.playRipApart === "function") this.audio.playRipApart();
@@ -3302,7 +3323,10 @@ class VoxelDriveGame {
     let desiredPos, desiredLook;
     let baseFov = 42;
 
-    if (this.physics.splineMode && this.physics.splineMode.kind === "spiral") {
+    if (this.drag && this.drag.active) {
+      const t = this.drag.camTargets();
+      baseFov = t.fov; desiredPos = t.pos; desiredLook = t.look;
+    } else if (this.physics.splineMode && this.physics.splineMode.kind === "spiral") {
       const sp = this.physics.splineMode.def;
       desiredPos = new THREE.Vector3(sp.entryX - 10, ch.y + 13, sp.entryZ + 22);
       desiredLook = new THREE.Vector3(ch.x, ch.y + 1.2, ch.z);
@@ -3327,6 +3351,10 @@ class VoxelDriveGame {
       desiredLook = new THREE.Vector3(ch.x + lookAheadX, ch.y + 1.0, ch.z);
     }
 
+    if (this.camZoom && this.camZoom !== 1) {
+      const anchor = new THREE.Vector3(ch.x, ch.y + 1, this.drag && this.drag.active ? desiredLook.z : ch.z);
+      desiredPos.sub(anchor).multiplyScalar(this.camZoom).add(anchor);
+    }
     const alpha = 1 - Math.exp(-(this.cameraMode === "chase" ? 7.8 : 6.5) * dt);
     this.camPos.lerp(desiredPos, alpha);
     this.camLook.lerp(desiredLook, alpha);
@@ -3417,7 +3445,9 @@ class VoxelDriveGame {
 
     const objEl = document.getElementById("hudObjective");
     const lv = LEVELS[this.currentLevelIdx];
-    if (lv.objectiveType === "speed_limit" && p.inSpeedZone) {
+    if (this.drag && this.drag.active) {
+      // drag HUD owns the objective area
+    } else if (lv.objectiveType === "speed_limit" && p.inSpeedZone) {
       objEl.textContent = `🚦 SPEED ZONE: ${p.currentSpeedKmh} / 45 km/h`;
     } else if (lv.objectiveType === "smash_crates") {
       objEl.textContent = `📦 Crates: ${p.cratesSmashed} / ${lv.targetCrates}`;
@@ -3470,7 +3500,9 @@ class VoxelDriveGame {
       if (c.mesh.position.x < -80) c.mesh.position.x = 460;
     }
 
-    if (!this.paused && !this.inMenu && !this.inOverview && this.physics) {
+    if (this.drag && this.drag.active) {
+      this.drag.frame(dt);
+    } else if (!this.paused && !this.inMenu && !this.inOverview && this.physics) {
       this.physics.step(dt, this.input);
       this._spawnBoostFlames(dt);
       this._spawnTireDust(dt);
@@ -3563,6 +3595,7 @@ class VoxelDriveGame {
 
   _bindUI() {
     const setKey = (code, down) => {
+      if (down && this.drag && this.drag.active && ["ArrowRight", "KeyD", "ArrowUp", "KeyW", "Space", "ShiftLeft", "ShiftRight"].includes(code) && !(this.input.gas || this.input.boost)) this.drag.onThrottle();
       if (code === "ArrowRight" || code === "KeyD" || code === "ArrowUp" || code === "KeyW") {
         this.input.gas = down;
         document.getElementById("tGas").classList.toggle("pressed", down);
@@ -3581,7 +3614,7 @@ class VoxelDriveGame {
       if (this.inOverview && (e.code === "Space" || e.code === "Enter" || e.code === "ArrowRight" || e.code === "KeyD" || e.code === "KeyW" || e.code === "ArrowUp")) {
         e.preventDefault();
         this._dismissOverview();
-        if (e.code === "ArrowRight" || e.code === "KeyD" || e.code === "KeyW" || e.code === "ArrowUp") setKey(e.code, true);
+        if (!(this.drag && this.drag.active) && (e.code === "ArrowRight" || e.code === "KeyD" || e.code === "KeyW" || e.code === "ArrowUp")) setKey(e.code, true);
         return;
       }
       if (e.code === "KeyC" && !this.inMenu) {
@@ -3628,6 +3661,7 @@ class VoxelDriveGame {
         e.preventDefault();
         this.audio.unlock();
         if (this.inOverview && key === "gas") this._dismissOverview();
+        if (key === "gas" && this.drag && this.drag.active) this.drag.onThrottle();
         this.input[key] = true;
         el.classList.add("pressed");
       };
@@ -3650,6 +3684,7 @@ class VoxelDriveGame {
           e.preventDefault();
           this.audio.unlock();
           try { el.setPointerCapture(e.pointerId); } catch (_) {}
+          if (this.drag && this.drag.active) this.drag.onThrottle();
           this.input.boost = true;
           el.classList.add("pressed");
         };
@@ -3687,6 +3722,10 @@ class VoxelDriveGame {
     });
     document.getElementById("btnHudOverview")?.addEventListener("click", () => {
       this.audio.unlock();
+      if (this.drag && this.drag.active) {
+        if (this.drag.mode === "cpu") { document.getElementById("btnOverviewStart").textContent = "▶ RESUME"; this._showOverview(this.drag.track); }
+        return;
+      }
       this._showOverview(LEVELS[this.currentLevelIdx]);
     });
 
@@ -3706,6 +3745,7 @@ class VoxelDriveGame {
     });
 
     const openMenu = () => {
+      if (this.drag && this.drag.active) { this.drag.exit(); return; }
       this.inMenu = true;
       this.inOverview = false;
       this.paused = false;
@@ -3761,7 +3801,7 @@ class VoxelDriveGame {
       const entry = {
         id: "VD-" + Date.now().toString(36),
         game: "Voxel Drive Chaos",
-        version: "2.1.1",
+        version: "2.2.0",
         level: lv.num + " " + lv.name,
         truck: this.currentTruckId,
         type,
@@ -3786,8 +3826,27 @@ class VoxelDriveGame {
 
   _togglePause(force) {
     if (this.inMenu || this.inOverview) return;
+    if (this.drag && this.drag.active) document.getElementById("btnPauseRestart").textContent = this.drag.mode === "cpu" ? "↺ Restart Race" : "↺ Restart (CPU only)";
     this.paused = typeof force === "boolean" ? force : !this.paused;
     document.getElementById("pauseOverlay").classList.toggle("hidden", !this.paused);
+  }
+
+  _initZoom() {
+    let z = 1;
+    try { z = Number(localStorage.getItem("voxelDrive_zoom")) || 1; } catch (_) {}
+    this.camZoom = Math.max(0.6, Math.min(1.8, z));
+    const set = (d) => {
+      this.camZoom = Math.round(Math.max(0.6, Math.min(1.8, this.camZoom + d)) * 100) / 100;
+      try { localStorage.setItem("voxelDrive_zoom", String(this.camZoom)); } catch (_) {}
+    };
+    document.getElementById("btnZoomIn")?.addEventListener("click", (e) => { set(-0.15); e.currentTarget.blur(); });
+    document.getElementById("btnZoomOut")?.addEventListener("click", (e) => { set(0.15); e.currentTarget.blur(); });
+    window.addEventListener("keydown", (e) => {
+      if (this.inMenu || (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName))) return;
+      if (e.code === "Equal" || e.code === "NumpadAdd") set(-0.15);
+      if (e.code === "Minus" || e.code === "NumpadSubtract") set(0.15);
+    });
+    this.canvas.addEventListener("wheel", (e) => { if (this.inMenu) return; e.preventDefault(); set(e.deltaY > 0 ? 0.08 : -0.08); }, { passive: false });
   }
 
   _toggleMute() {
@@ -3812,7 +3871,7 @@ class VoxelDriveGame {
     const tr = TRUCKS.find((t) => t.id === this.currentTruckId) || TRUCKS[0];
     const stars = "★".repeat(p.starsEarned) + "☆".repeat(3 - p.starsEarned);
     const card = [
-      `🚚 Voxel Drive Chaos v2.1.1 HD — Level ${lv.num}`,
+      `🚚 Voxel Drive Chaos v2.2.0 HD — Level ${lv.num}`,
       `${stars} · ${p.elapsed.toFixed(2)}s (Par ${lv.parTime}s)`,
       `Rig: ${tr.name} · Flips: ${p.flips} · Mode: ${this.cameraMode === "chase" ? "3D Chase" : "Side View"} (${this.gfxMode.toUpperCase()})`,
       `Play free on Boring Hub!`,
@@ -3896,11 +3955,21 @@ class VoxelDriveGame {
         savedStars: this.save.stars,
       }),
       restart: () => this.restart(),
+      drag: {
+        state: () => this.drag.qaState(),
+        cpu: (track, diff) => { this.drag.trackId = track; this.drag.diff = diff || "medium"; this.drag.startCpu(); },
+        auto: (on) => { this.drag.qaAuto = on || false; },
+        freeze: (on) => { const d = this.drag; const t = performance.now(); if (on && !d.qaFreeze) d.qaFreezeAt = t; if (!on && d.qaFreeze) d.cpuPauseShift -= t - d.qaFreezeAt; d.qaFreeze = !!on; },
+        hold: (k) => { const d = this.drag; d.qaFreeze = true; d.qaFreezeAt = performance.now(); d.cpuPauseShift = (d.greenAt - 900) - (performance.timeOrigin + performance.now()); d.lastTree = k; d._paintTree(); },
+        held: () => !!this.drag.qaFreeze,
+        rival: (id) => { this.drag.qaRival = id; },
+        skipTo: (x) => { const p = this.physics; p.chassis.x = x; p.chassis.y = 1.5; },
+      },
     };
     window.__VOXEL_DRIVE_QA__ = api;
     window.BoringHubHooks = {
       gameId: "voxel-drive",
-      version: "2.1.1",
+      version: "2.2.0",
       bugReportEndpoint: "https://feedback.boring-hub.workers.dev/api/bug-report",
       getState: api.getState,
     };

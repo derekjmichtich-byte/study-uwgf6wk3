@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>Voxel Drive Chaos v2.1 HD — ULTRA Golden-Hour PBR, 8 Vehicles, 27 Levels, 3D Chase &amp; Rip-Apart Physics</title>
+<title>Voxel Drive Chaos v2.2 HD — Online Drag Race, ULTRA Golden-Hour PBR, 8 Vehicles, 27 Levels, 3D Chase &amp; Rip-Apart Physics</title>
 <meta name="description" content="Drive Mad-inspired chunky 3D voxel monster truck obstacle course: jumps, seesaw balance, speed control, backflips, 360° loops, and 3D corkscrew spirals.">
 <meta name="theme-color" content="#59b8ff">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚚</text></svg>">
@@ -240,6 +240,77 @@
     .garage-stage{height:155px;padding:10px 12px}
     .menu-lower{padding:12px}
   }
+
+  /* ===== v2.2.0 Drag Race ===== */
+  .drag-entry{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 14px;padding:10px 12px;border-radius:16px;background:linear-gradient(120deg,rgba(34,197,94,.22),rgba(250,204,21,.14) 55%,rgba(239,68,68,.2));border:1px solid rgba(250,204,21,.45)}
+  .drag-entry .de-txt{flex:1 1 200px;min-width:0}
+  .drag-entry strong{display:block;font-size:16px;font-weight:950;letter-spacing:.03em}
+  .drag-entry span{font-size:12px;color:#e2e8f0}
+  .drag-entry .btn{background:linear-gradient(135deg,#16a34a,#22c55e);border-color:transparent;font-weight:950;letter-spacing:.06em}
+  #dragOverlay .card{max-width:760px}
+  .dr-sec{font-family:var(--mono);font-size:11px;font-weight:900;letter-spacing:.1em;color:var(--gold);margin:12px 0 6px;text-transform:uppercase}
+  .dr-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:6px}
+  .dr-pick{flex-direction:column;align-items:flex-start;text-align:left;padding:7px 10px;font-size:13px;font-weight:800;background:rgba(255,255,255,.06);min-width:0;line-height:1.2}
+  .dr-pick small{font-size:11px;color:var(--muted);font-weight:600;margin-top:2px}
+  .dr-pick.on{border:2px solid #22c55e;background:rgba(34,197,94,.18)}
+  .dr-pick .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;border:1px solid rgba(255,255,255,.5)}
+  .dr-modes{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+  .dr-mode{background:rgba(255,255,255,.05);border:1px solid var(--line);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:6px;min-width:0}
+  .dr-mode h3{margin:0;font-size:14px}
+  .dr-mode p{margin:0;font-size:11.5px;color:var(--muted)}
+  .dr-row{display:flex;gap:6px;min-width:0}
+  .dr-row > *{flex:1 1 0;min-width:0}
+  .dr-in{min-height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(0,0,0,.35);color:#fff;font:800 15px var(--mono);padding:6px 10px;width:100%;user-select:text;-webkit-user-select:text}
+  .dr-seg{display:flex;gap:4px}
+  .dr-seg button{flex:1;padding:4px;font-size:12px;font-weight:800}
+  .dr-seg button.on{background:#f59e0b;color:#111;border-color:transparent}
+  #drStatus{min-height:18px;font-size:13px;font-weight:700;color:#fde68a;margin-top:8px}
+  #zoomCtl{position:fixed;left:max(12px,env(safe-area-inset-left));top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:6px;pointer-events:auto;z-index:11}
+  #zoomCtl button{font-size:20px;font-weight:900;padding:0}
+  #dragHud{position:fixed;left:50%;top:78px;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));pointer-events:none;z-index:12;display:flex;flex-direction:column;align-items:center;gap:6px}
+  .dh-bar{width:100%;background:rgba(10,18,34,.84);border:1px solid var(--line);border-radius:14px;padding:6px 10px;display:flex;flex-direction:column;gap:4px}
+  .dh-lane{display:grid;grid-template-columns:84px 1fr 48px;align-items:center;gap:6px;font:800 11px var(--mono)}
+  .dh-lane b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .dh-track{position:relative;height:8px;border-radius:6px;background:rgba(255,255,255,.14)}
+  .dh-fill{position:absolute;left:0;top:0;bottom:0;border-radius:6px;width:0}
+  .dh-me .dh-fill{background:linear-gradient(90deg,#22c55e,#86efac)}
+  .dh-op .dh-fill{background:linear-gradient(90deg,#ef4444,#fca5a5)}
+  .dh-me b{color:#86efac}.dh-op b{color:#fca5a5}
+  .dh-lane i{font-style:normal;text-align:right;color:#e2e8f0}
+  .dh-info{display:flex;justify-content:space-between;font:800 11px var(--mono);color:#fde68a;gap:6px}
+  #dragTree{position:absolute;left:calc(100% + 14px);top:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 10px;background:rgba(8,10,16,.9);border:2px solid #475569;border-radius:12px;padding:8px 12px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
+  #dragTree .lt{width:18px;height:18px;border-radius:50%;background:#1f2937;border:1px solid #374151}
+  #dragTree .lt.sm{width:10px;height:10px;justify-self:center}
+  #dragTree .lt.on.st{background:#fef9c3;box-shadow:0 0 8px #fef08a}
+  #dragTree .lt.on.am{background:#fbbf24;box-shadow:0 0 12px #f59e0b}
+  #dragTree .lt.on.gr{background:#22c55e;box-shadow:0 0 14px #22c55e}
+  #dragTree .lt.on.rd{background:#ef4444;box-shadow:0 0 14px #ef4444}
+  #dragStage{pointer-events:auto;background:rgba(10,18,34,.9);border:1px solid rgba(250,204,21,.45);border-radius:16px;padding:10px;width:100%;text-align:center}
+  #dragStage .ds-code{font:950 22px var(--mono);letter-spacing:.18em;color:var(--gold)}
+  #dragStage .ds-vs{font-size:13px;font-weight:800;margin:4px 0 8px}
+  #dragStage .ds-btns{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}
+  #dragStage select{min-height:44px;max-width:100%;border-radius:12px;background:#0f172a;color:#fff;border:1px solid var(--line);font:700 13px var(--font);padding:0 8px}
+  #dragResult .dr-cmp{width:100%;border-collapse:collapse;margin:10px 0;font-size:13px}
+  #dragResult .dr-cmp th,#dragResult .dr-cmp td{padding:6px 4px;border-bottom:1px solid var(--line);text-align:center}
+  #dragResult .dr-cmp td:first-child{text-align:left;color:var(--muted)}
+  #dragResult .win{color:#4ade80}#dragResult .lose{color:#fb7185}
+  body.dragging #centerBanner{top:auto;bottom:24%;transform:translate(-50%,0)}
+  body.dragging #btnRestartHud,body.dragging #hudStars,body.dragging #hudObjective{display:none !important}
+  @media (max-width:1000px){ #dragTree{position:static} }
+  body.dragstaging #touchControls, body.dragstaging #chaseDash, body.dragstaging #zoomCtl, body.dragstaging .hud-bottom{display:none !important}
+  body.dragstaging .dh-bar{display:none}
+  #dragStage select{flex:1 1 140px;min-width:0}
+  #dragStage{max-height:calc(100vh - 170px);overflow-y:auto}
+  @media (max-height:520px){ #dragHud{top:64px} body.dragstaging #dragHud{top:8px;z-index:30} #dragStage{max-height:calc(100vh - 16px)} }
+  @media (max-width:720px){
+    .dr-modes{grid-template-columns:1fr}
+    .dr-grid{grid-template-columns:1fr 1fr}
+    #dragHud{top:150px}
+    #dragTree{position:static}
+    #dragTree .lt{width:14px;height:14px}
+    #dragTree{padding:6px 10px;gap:3px 8px}
+    #zoomCtl{top:52%}
+  }
 </style>
 </head>
 <body>
@@ -325,6 +396,32 @@
       <text id="speedoVal" x="70" y="104" text-anchor="middle" fill="#ffffff" font-family="ui-monospace,monospace" font-size="22" font-weight="950">0</text>
       <text x="70" y="117" text-anchor="middle" fill="#94a3b8" font-family="ui-monospace,monospace" font-size="8.5" font-weight="800" letter-spacing="1">KM/H</text>
     </svg>
+  </div>
+
+  <div id="zoomCtl" aria-label="Camera zoom">
+    <button type="button" class="icon-btn" id="btnZoomIn" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    <button type="button" class="icon-btn" id="btnZoomOut" title="Zoom out (−)" aria-label="Zoom out">−</button>
+  </div>
+  <div id="dragHud" class="hidden">
+    <div class="dh-bar">
+      <div class="dh-info"><span id="dhRound">DRAG</span><span id="dhClock">0.000s</span><span id="dhRt">RT —</span></div>
+      <div class="dh-lane dh-me"><b>YOU</b><div class="dh-track"><div class="dh-fill" id="dhMe"></div></div><i id="dhMeD">0m</i></div>
+      <div class="dh-lane dh-op"><b id="dhOpName">RIVAL</b><div class="dh-track"><div class="dh-fill" id="dhOp"></div></div><i id="dhOpD">0m</i></div>
+    </div>
+    <div id="dragTree" class="hidden" aria-label="Starting lights"></div>
+    <div id="dragStage" class="hidden">
+      <div class="ds-code" id="dsCode"></div>
+      <div class="ds-vs" id="dsVs"></div>
+      <div class="ds-btns">
+        <select id="dsTruck" aria-label="Change vehicle"></select>
+        <select id="dsTrack" aria-label="Change track"></select>
+      </div>
+      <div class="ds-btns" style="margin-top:6px">
+        <button type="button" class="btn good" id="dsReady">✔ Ready</button>
+        <button type="button" class="btn" id="dsCopy">📋 Copy Code</button>
+        <button type="button" class="btn ghost" id="dsLeave">Leave</button>
+      </div>
+    </div>
   </div>
   <div class="hud-bottom">
     <div class="hint-bar">
@@ -412,7 +509,7 @@
         <div class="brand">
           <div class="brand-icon">🚚</div>
           <div>
-            <h1 id="menuTitle" style="text-shadow:0 2px 10px rgba(0,0,0,.75)">Voxel Drive Chaos <span style="font-size:13px;color:var(--gold);font-family:var(--mono);vertical-align:middle">v2.1.1 HD</span></h1>
+            <h1 id="menuTitle" style="text-shadow:0 2px 10px rgba(0,0,0,.75)">Voxel Drive Chaos <span style="font-size:13px;color:var(--gold);font-family:var(--mono);vertical-align:middle">v2.2.0 HD</span></h1>
             <p class="sub" style="color:#f1f5f9;text-shadow:0 1px 6px rgba(0,0,0,.8)">Real HDRI + 2K Poly Haven PBR · Sculpted 3D GLB · 8 Vehicles · 27 Levels · 3D Chase &amp; Rip-Apart Physics</p>
           </div>
         </div>
@@ -436,6 +533,7 @@
     </div>
 
     <div class="menu-lower">
+    <div class="drag-entry"><div class="de-txt"><strong>🏁 NEW · ONLINE DRAG RACE</strong><span>Side-by-side twin tracks · Quick Match, Private Room or CPU</span></div><button type="button" class="btn" id="btnDragRace">DRAG RACE</button></div>
     <div class="sec-label" style="margin-top:0">1 · Garage — Select Vehicle (8 PBR Rigs · Live 3D Preview Above)</div>
     <div class="truck-grid" id="truckGrid"></div>
 
@@ -512,6 +610,44 @@
       <button type="button" class="btn primary" id="btnResume">▶ Resume</button>
       <button type="button" class="btn" id="btnPauseRestart">↺ Restart</button>
       <button type="button" class="btn ghost" id="btnPauseMenu">Levels &amp; Trucks</button>
+    </div>
+  </div>
+</div>
+
+
+<div class="overlay hidden" id="dragOverlay" role="dialog" aria-modal="true" aria-labelledby="dragTitle">
+  <div class="card">
+    <div class="card-head">
+      <div><h2 id="dragTitle" style="margin:0">🏁 DRAG RACE</h2><p class="sub" style="margin:2px 0 0">Two identical tracks, side by side. Launch on green!</p></div>
+      <button type="button" class="btn ghost" id="drBack">← Garage</button>
+    </div>
+    <div class="dr-sec">Racer name</div>
+    <input class="dr-in" id="drName" maxlength="14" autocomplete="off" placeholder="Racer" aria-label="Racer name">
+    <div class="dr-sec">Your vehicle</div>
+    <div class="dr-grid" id="drTrucks"></div>
+    <div class="dr-sec">Track <span style="color:var(--muted);text-transform:none">(Quick Match picks at random)</span></div>
+    <div class="dr-grid" id="drTracks"></div>
+    <div class="dr-sec">Race</div>
+    <div class="dr-modes">
+      <div class="dr-mode"><h3>⚡ Quick Match</h3><p>Auto-pair with another waiting racer.</p><button type="button" class="btn good" id="drQuick">Find Opponent</button></div>
+      <div class="dr-mode"><h3>🔑 Private Room</h3><button type="button" class="btn primary" id="drCreate">Create Room</button>
+        <div class="dr-row"><input class="dr-in" id="drCode" maxlength="6" autocomplete="off" autocapitalize="characters" placeholder="CODE" aria-label="Room code" style="text-transform:uppercase"><button type="button" class="btn" id="drJoin">Join</button></div></div>
+      <div class="dr-mode"><h3>🤖 Race the CPU</h3><div class="dr-seg" id="drDiff"><button type="button" data-d="easy">Easy</button><button type="button" data-d="medium" class="on">Medium</button><button type="button" data-d="hard">Hard</button></div><button type="button" class="btn" id="drCpu">Start CPU Race</button></div>
+    </div>
+    <div id="drStatus" role="status"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="dragResult" role="dialog" aria-modal="true" aria-labelledby="dresTitle">
+  <div class="card narrow">
+    <h2 id="dresTitle">YOU WIN!</h2>
+    <p class="sub" id="dresSub"></p>
+    <table class="dr-cmp" id="dresTable"></table>
+    <p class="sub" id="dresNote"></p>
+    <div class="row">
+      <button type="button" class="btn primary" id="dresRematch">↺ Rematch</button>
+      <button type="button" class="btn good" id="dresShare">📤 Share</button>
+      <button type="button" class="btn ghost" id="dresMenu">Menu</button>
     </div>
   </div>
 </div>
