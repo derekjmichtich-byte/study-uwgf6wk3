@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1a120c">
+<title>Urban Camo v1.0.0 · Boring Hub</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎨</text></svg>">
+<style>
+  :root { --safe-t: env(safe-area-inset-top, 0px); --safe-b: env(safe-area-inset-bottom, 0px); --glass: rgba(22,18,16,.72); --line: rgba(255,255,255,.16); --ink: #f4efe8; --muted: #c9bfb2; --accent: #f2c21a; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #120d0a; color: var(--ink); font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; touch-action: none; overscroll-behavior: none; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  #gameCanvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hidden { display: none !important; }
+  .glass { background: var(--glass); border: 1px solid var(--line); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 8px 28px rgba(0,0,0,.35); }
+
+  /* ---------- top bar ---------- */
+  #topbar { position: fixed; top: calc(8px + var(--safe-t)); left: 8px; right: 8px; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; z-index: 10; pointer-events: none; }
+  #topbar > * { pointer-events: auto; }
+  .icon-btn { min-width: 44px; min-height: 44px; border-radius: 14px; border: 1px solid var(--line); background: var(--glass); color: #fff; font-size: 20px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; backdrop-filter: blur(8px); }
+  #leftTop { display: flex; gap: 8px; align-items: center; }
+  #hidersPill { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 10px; border-radius: 16px; min-height: 48px; }
+  #hidersPill .ico { font-size: 24px; }
+  #hidersPill .lbl { font-size: 12px; font-weight: 800; letter-spacing: .08em; color: #fff; line-height: 1; }
+  #hidersPill .cnt { font-size: 22px; font-weight: 900; line-height: 1.05; }
+  #phasePill { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; padding: 8px 18px; border-radius: 16px; min-height: 52px; white-space: nowrap; }
+  #phaseText { font-size: clamp(15px, 2.2vw, 26px); font-weight: 900; letter-spacing: .03em; }
+  #timerText { font-size: clamp(16px, 2.2vw, 26px); font-weight: 900; color: #ffd45a; display: flex; align-items: center; gap: 6px; }
+  #rightTop { display: flex; gap: 8px; }
+
+  /* ---------- paint sampler ---------- */
+  #sampler { position: fixed; right: 10px; bottom: calc(10px + var(--safe-b)); width: 250px; padding: 12px; border-radius: 18px; z-index: 9; }
+  #sampler h3 { margin: 0 0 8px; font-size: 15px; letter-spacing: .08em; text-align: center; font-weight: 900; }
+  #swatches { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .swatch { aspect-ratio: 1.25; min-height: 44px; border-radius: 10px; border: 2px solid rgba(255,255,255,.25); background-size: cover; background-position: center; position: relative; padding: 0; overflow: hidden; }
+  .swatch.active { border-color: #ffd45a; box-shadow: 0 0 0 2px rgba(255,212,90,.45); }
+  .swatch .nm { position: absolute; left: 0; right: 0; bottom: 0; font-size: 9px; font-weight: 800; background: rgba(0,0,0,.55); text-align: center; padding: 1px 0; }
+  .swatch.empty { background: rgba(255,255,255,.06); border-style: dashed; }
+  .sliderRow { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .sliderRow label { display: block; font-size: 11px; font-weight: 800; letter-spacing: .08em; text-align: center; margin-bottom: 2px; }
+  .sliderRow input[type=range] { width: 100%; height: 44px; margin: 0; accent-color: #f4efe8; }
+  #regionRow { display: flex; gap: 6px; margin-top: 6px; }
+  #regionRow button { flex: 1; min-height: 44px; border-radius: 10px; border: 1px solid var(--line); background: rgba(255,255,255,.08); font-size: 12px; font-weight: 800; }
+  #regionRow button.active { background: rgba(255,212,90,.28); border-color: #ffd45a; }
+  #poseBtn { display: flex; flex-direction: column; align-items: center; justify-content: center; margin: 8px auto 0; width: 76px; height: 76px; border-radius: 50%; border: 3px solid rgba(255,255,255,.75); background: rgba(0,0,0,.35); font-weight: 900; font-size: 12px; letter-spacing: .08em; gap: 0; }
+  #poseBtn .pi { font-size: 28px; line-height: 1; }
+  #samplerHint { font-size: 11px; color: var(--muted); text-align: center; margin-top: 6px; }
+
+  /* ---------- pose wheel ---------- */
+  #poseWheel { position: fixed; inset: 0; z-index: 30; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.35); }
+  #poseWheelInner { position: relative; width: 340px; height: 340px; }
+  .poseOpt { position: absolute; width: 84px; height: 64px; margin: -32px 0 0 -42px; border-radius: 14px; border: 1px solid var(--line); background: var(--glass); font-size: 12px; font-weight: 800; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .poseOpt.active { border-color: #ffd45a; background: rgba(120,90,20,.8); }
+  .poseOpt .pi { font-size: 22px; }
+  #poseCenter { position: absolute; left: 50%; top: 50%; width: 90px; height: 90px; margin: -45px 0 0 -45px; border-radius: 50%; border: 2px solid rgba(255,255,255,.6); background: rgba(0,0,0,.55); font-weight: 900; font-size: 12px; }
+
+  /* ---------- action buttons ---------- */
+  #actions { position: fixed; left: 10px; bottom: calc(10px + var(--safe-b)); display: flex; flex-direction: column; gap: 8px; z-index: 9; }
+  .act { min-width: 64px; min-height: 56px; padding: 4px 10px; border-radius: 14px; border: 1px solid var(--line); background: var(--glass); font-weight: 900; font-size: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; }
+  .act .ai { font-size: 22px; line-height: 1; }
+  .act small { font-size: 10px; color: var(--muted); font-weight: 700; }
+  .act.on { border-color: #ffd45a; background: rgba(120,90,20,.75); }
+  #zoomCtl { position: fixed; right: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; z-index: 9; }
+  #zoomCtl button { width: 46px; height: 46px; border-radius: 12px; border: 1px solid var(--line); background: var(--glass); font-size: 24px; font-weight: 900; }
+  #crosshair { position: fixed; left: 50%; top: 50%; width: 26px; height: 26px; margin: -13px 0 0 -13px; border: 2px solid rgba(255,255,255,.85); border-radius: 50%; z-index: 6; pointer-events: none; box-shadow: 0 0 0 1px rgba(0,0,0,.4); }
+  #crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px; background: #fff; border-radius: 50%; }
+  #crosshair.hot { border-color: #ff5a4a; box-shadow: 0 0 12px #ff5a4a; }
+  #crosshair.cool { border-color: #66d9ff; }
+  #sampleReticle { position: fixed; left: 50%; top: 50%; width: 34px; height: 34px; margin: -17px 0 0 -17px; z-index: 6; pointer-events: none; border: 2px dashed #ffe08a; border-radius: 8px; }
+  #toasts { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); z-index: 20; display: flex; flex-direction: column; gap: 6px; align-items: center; pointer-events: none; width: 90%; }
+  .toast { padding: 8px 16px; border-radius: 12px; background: rgba(10,8,6,.78); border: 1px solid var(--line); font-weight: 800; font-size: 15px; text-align: center; animation: pop .25s ease; }
+  @keyframes pop { from { transform: scale(.8); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  #banner { position: fixed; left: 50%; top: 32%; transform: translate(-50%,-50%); z-index: 21; font-size: clamp(28px, 6vw, 64px); font-weight: 900; letter-spacing: .04em; text-shadow: 0 4px 24px rgba(0,0,0,.8); pointer-events: none; text-align: center; width: 92%; }
+  #blindfold { position: fixed; inset: 0; background: #050505; z-index: 15; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  #blindfold .big { font-size: clamp(48px, 12vw, 120px); font-weight: 900; color: #ffd45a; }
+  #blindfold .t { font-size: 20px; font-weight: 800; letter-spacing: .1em; }
+  #blindfold .s { color: var(--muted); font-size: 14px; }
+  #roleBadge { position: fixed; left: 10px; top: calc(70px + var(--safe-t)); z-index: 8; padding: 6px 12px; border-radius: 12px; font-weight: 900; font-size: 13px; letter-spacing: .06em; }
+  #feed { position: fixed; left: 10px; top: calc(112px + var(--safe-t)); z-index: 8; display: flex; flex-direction: column; gap: 4px; pointer-events: none; max-width: 60vw; }
+  .feedItem { font-size: 12px; font-weight: 700; padding: 3px 8px; border-radius: 8px; background: rgba(0,0,0,.5); }
+  #dareMeter { position: fixed; left: 50%; bottom: calc(14px + var(--safe-b)); transform: translateX(-50%); z-index: 8; padding: 6px 14px; border-radius: 12px; font-weight: 900; font-size: 14px; }
+  #fpsPill { position: fixed; right: 10px; bottom: 2px; font-size: 10px; color: rgba(255,255,255,.5); z-index: 5; pointer-events: none; }
+
+  /* touch sticks */
+  #stickMove, #stickLook { position: fixed; width: 120px; height: 120px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); background: rgba(255,255,255,.08); z-index: 8; }
+  #stickMove { left: 16px; bottom: calc(90px + var(--safe-b)); }
+  #stickLook { right: 16px; bottom: calc(90px + var(--safe-b)); }
+  .knob { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: rgba(255,255,255,.45); }
+  body.touch #stickMove, body.touch #stickLook { width: 96px; height: 96px; bottom: calc(66px + var(--safe-b)); }
+  body.touch #stickMove { left: 10px; }
+  body.touch #stickLook { right: 10px; }
+  body.touch #sampler { right: 8px; bottom: calc(170px + var(--safe-b)); width: 204px; padding: 8px; }
+  body.touch #sampler h3 { font-size: 12px; margin-bottom: 5px; }
+  body.touch #swatches { gap: 5px; }
+  body.touch .swatch { min-width: 44px; min-height: 44px; aspect-ratio: auto; height: 44px; }
+  body.touch .sliderRow { gap: 6px; margin-top: 6px; }
+  body.touch #regionRow { gap: 4px; margin-top: 4px; }
+  body.touch #regionRow button { min-width: 44px; min-height: 44px; font-size: 10px; padding: 2px 3px; }
+  body.touch #poseBtn { width: 64px; height: 64px; margin-top: 6px; font-size: 11px; }
+  body.touch #poseBtn .pi { font-size: 22px; }
+  body.touch #samplerHint { display: none; }
+  body.touch #actions { left: 6px; right: 6px; bottom: calc(6px + var(--safe-b)); flex-direction: row; justify-content: center; gap: 6px; }
+  body.touch .act { min-width: 58px; min-height: 48px; padding: 3px 8px; font-size: 11px; }
+  body.touch .act .ai { font-size: 18px; }
+  body.touch #zoomCtl { top: auto; bottom: calc(178px + var(--safe-b)); transform: none; left: 10px; right: auto; }
+
+  /* ---------- overlays ---------- */
+  .overlay { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; background: rgba(8,6,4,.62); padding: 10px; overflow: auto; }
+  .panel { width: min(760px, 100%); max-height: calc(100vh - 20px); overflow: auto; border-radius: 22px; padding: 18px; }
+  .panel h2 { margin: 0 0 4px; font-size: clamp(24px, 4vw, 38px); font-weight: 900; letter-spacing: .02em; }
+  .panel .sub { color: var(--muted); margin: 0 0 12px; font-size: 14px; }
+  .btn { min-height: 46px; padding: 8px 16px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.08); font-weight: 800; font-size: 15px; }
+  .btn.primary { background: linear-gradient(180deg, #ffd45a, #e0a51a); color: #231704; border-color: #ffd45a; }
+  .btn.sel { border-color: #ffd45a; background: rgba(255,212,90,.22); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .sect { margin: 10px 0; }
+  .sect > .lbl { font-size: 12px; font-weight: 900; letter-spacing: .1em; color: var(--muted); margin-bottom: 6px; }
+  .optGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 8px; }
+  .opt { min-height: 64px; text-align: left; padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: rgba(255,255,255,.06); }
+  .opt b { display: block; font-size: 15px; }
+  .opt span { font-size: 12px; color: var(--muted); }
+  .opt.sel { border-color: #ffd45a; background: rgba(255,212,90,.2); }
+  input[type=text] { min-height: 46px; border-radius: 12px; border: 1px solid var(--line); background: rgba(0,0,0,.35); padding: 6px 12px; width: 160px; text-transform: uppercase; letter-spacing: .15em; font-weight: 800; }
+  .menuTop { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  #menuBrand { display: flex; align-items: center; gap: 10px; }
+  .lobbyList { display: grid; gap: 6px; margin: 8px 0; }
+  .lobbyRow { display: flex; justify-content: space-between; padding: 8px 12px; border-radius: 10px; background: rgba(255,255,255,.06); font-weight: 700; }
+  .codeBig { font-size: 40px; font-weight: 900; letter-spacing: .25em; color: #ffd45a; text-align: center; }
+  table.res { width: 100%; border-collapse: collapse; font-size: 14px; }
+  table.res td, table.res th { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  .kb { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 10px; align-items: center; }
+  .kb button { min-width: 110px; }
+  .tip { background: rgba(255,212,90,.12); border-left: 4px solid #ffd45a; padding: 8px 12px; border-radius: 8px; margin: 10px 0; }
+  #loadScreen { position: fixed; inset: 0; z-index: 60; background: radial-gradient(circle at 70% 30%, #6b3d1a, #1a100a 70%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; }
+  #loadScreen h1 { font-size: clamp(36px, 8vw, 72px); margin: 0; font-weight: 900; letter-spacing: .04em; }
+  .bar { width: min(360px, 80vw); height: 12px; border-radius: 8px; background: rgba(255,255,255,.15); overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: linear-gradient(90deg, #ffd45a, #ff8a3a); transition: width .2s; }
+  .adfree { position: fixed; right: 10px; bottom: calc(6px + var(--safe-b)); z-index: 4; display: none; font-size: 11px; font-weight: 800; color: #b9ffd0; background: rgba(20,83,45,.85); border: 1px solid #4ade80; padding: 3px 8px; border-radius: 999px; }
+  #revealCaption { position: fixed; left: 50%; bottom: calc(80px + var(--safe-b)); transform: translateX(-50%); z-index: 22; padding: 10px 18px; border-radius: 14px; font-weight: 900; font-size: 18px; text-align: center; max-width: 92vw; }
+  #revealBar { position: fixed; left: 50%; bottom: calc(16px + var(--safe-b)); transform: translateX(-50%); z-index: 22; display: flex; gap: 8px; }
+  @media (max-width: 720px) {
+    #sampler { width: 204px; padding: 8px; }
+    #sampler h3 { font-size: 12px; }
+    #hidersPill .cnt { font-size: 18px; }
+    #phasePill { padding: 6px 12px; gap: 8px; top: 58px; min-height: 44px; }
+    #roleBadge { top: calc(114px + var(--safe-t)); }
+    #feed { top: calc(152px + var(--safe-t)); }
+    .grid2 { grid-template-columns: 1fr; }
+    #poseWheelInner { transform: scale(.86); }
+  }
+  @media (max-width: 420px) {
+    #sampler { width: 204px; }
+    .swatch { min-width: 44px; min-height: 44px; }
+    #rightTop .icon-btn { min-width: 44px; }
+  }
+</style>
+</head>
+<body>
+<canvas id="gameCanvas"></canvas>
+
+<div id="loadScreen">
+  <h1>🎨 Urban Camo</h1>
+  <div>Loading the golden-hour alley…</div>
+  <div class="bar"><div id="loadBar"></div></div>
+  <div id="loadText" style="font-size:13px;color:#e8dccb">Preparing assets</div>
+</div>
+
+<div id="topbar" class="hidden">
+  <div id="leftTop">
+    <a id="backLink" class="icon-btn" href="../../" title="Back to Hub" aria-label="Back to Hub">←</a>
+    <div id="hidersPill" class="glass"><span class="ico">👥</span><span><div class="lbl">HIDERS</div><div class="cnt" id="hidersCount">0/0</div></span></div>
+  </div>
+  <div id="phasePill" class="glass"><span id="phaseText">ROUND 1 - HIDING</span><span id="timerText">⏱ 0:45</span></div>
+  <div id="rightTop">
+    <button id="btnGfx" class="icon-btn" title="Graphics quality (U)" aria-label="Toggle graphics quality"><span id="gfxLabel" style="font-size:12px;font-weight:900">ULTRA</span></button>
+    <button id="btnMute" class="icon-btn" title="Mute sound" aria-label="Mute sound">🔊</button>
+    <button id="btnMenu" class="icon-btn" title="Menu" aria-label="Menu">☰</button>
+  </div>
+</div>
+<div id="roleBadge" class="glass hidden">HIDER</div>
+<div id="feed"></div>
+
+<div id="sampler" class="glass hidden">
+  <h3>PAINT SAMPLER</h3>
+  <div id="swatches"></div>
+  <div class="sliderRow">
+    <div><label for="roughSlider">ROUGHNESS</label><input id="roughSlider" type="range" min="0" max="100" value="70" aria-label="Roughness"></div>
+    <div><label for="shineSlider">SHINE</label><input id="shineSlider" type="range" min="0" max="100" value="0" aria-label="Shine"></div>
+  </div>
+  <div id="regionRow">
+    <button data-region="all" class="active">WHOLE BODY</button>
+    <button data-region="upper">UPPER</button>
+    <button data-region="lower">LEGS</button>
+  </div>
+  <button id="poseBtn" aria-label="Pose wheel"><span class="pi">🧍</span><span>POSE</span></button>
+  <div id="samplerHint">Aim at a surface and press <b data-key="sample">E</b> to sample</div>
+</div>
+
+<div id="actions" class="hidden">
+  <button id="btnSample" class="act" aria-label="Sample surface"><span class="ai">🎯</span>SAMPLE<small data-key="sample">E</small></button>
+  <button id="btnDrop" class="act" aria-label="Eyedropper solid color"><span class="ai">💧</span>DROPPER<small data-key="dropper">Q</small></button>
+  <button id="btnLock" class="act" aria-label="Lock pose"><span class="ai">🔒</span>LOCK<small data-key="lock">F</small></button>
+  <button id="btnScan" class="act hidden" aria-label="Scan target"><span class="ai">📡</span>SCAN<small data-key="scan">E</small></button>
+  <button id="btnPulse" class="act hidden" aria-label="Pulse ping"><span class="ai">〰️</span>PULSE<small data-key="pulse">R</small></button>
+  <button id="btnView" class="act" aria-label="Toggle first person view"><span class="ai">🎥</span>VIEW<small data-key="view">V</small></button>
+</div>
+<div id="zoomCtl" class="hidden"><button id="btnZoomIn" aria-label="Zoom in">+</button><button id="btnZoomOut" aria-label="Zoom out">−</button></div>
+<div id="crosshair" class="hidden"></div>
+<div id="sampleReticle" class="hidden"></div>
+<div id="stickMove" class="hidden"><div class="knob"></div></div>
+<div id="stickLook" class="hidden"><div class="knob"></div></div>
+<div id="toasts"></div>
+<div id="banner" class="hidden"></div>
+<div id="dareMeter" class="glass hidden"></div>
+<div id="blindfold" class="hidden"><div class="t">SEEKERS ARE BLINDFOLDED</div><div class="big" id="blindCount">45</div><div class="s">Hiders are painting and posing… get ready to search!</div></div>
+<div id="fpsPill"></div>
+<div class="adfree" id="adFreePill">AD-FREE</div>
+
+<div id="poseWheel" class="hidden">
+  <div id="poseWheelInner">
+    <button id="poseCenter">CLOSE</button>
+  </div>
+</div>
+
+<div id="revealCaption" class="glass hidden"></div>
+<div id="revealBar" class="hidden"><button class="btn" id="btnRevealSkip">Skip Reveal ▶</button></div>
+
+<!-- Main menu -->
+<div id="menuOverlay" class="overlay hidden">
+  <div class="panel glass">
+    <div class="menuTop">
+      <div id="menuBrand"><a class="icon-btn" href="../../" aria-label="Back to Hub">←</a><div><h2>🎨 Urban Camo <span style="font-size:14px;color:var(--muted)">v1.0.0</span></h2><p class="sub" style="margin:0">Paint yourself into the scenery. Hide. Seek. Blend in.</p></div></div>
+    </div>
+    <div class="sect"><div class="lbl">PLAY</div>
+      <div class="row">
+        <button class="btn primary" id="btnSolo">▶ Solo vs CPU</button>
+        <button class="btn" id="btnQuick">🌐 Quick Match</button>
+        <button class="btn" id="btnCreate">🔑 Create Private Room</button>
+        <input type="text" id="joinCode" maxlength="6" placeholder="CODE" aria-label="Room code">
+        <button class="btn" id="btnJoin">Join Room</button>
+      </div>
+      <div class="row" style="margin-top:8px"><label for="nameInput" style="font-weight:800">Name</label><input type="text" id="nameInput" maxlength="14" style="text-transform:none;letter-spacing:normal" aria-label="Player name"><span id="netStatus" class="sub" style="margin:0"></span></div>
+    </div>
+    <div class="grid2">
+      <div class="sect"><div class="lbl">MODE</div><div class="optGrid" id="modeOpts"></div></div>
+      <div class="sect"><div class="lbl">MAP</div><div class="optGrid" id="mapOpts"></div></div>
+    </div>
+    <div class="grid2">
+      <div class="sect"><div class="lbl">YOUR ROLE (SOLO)</div><div class="row" id="roleOpts"><button class="btn sel" data-role="random">🎲 Random</button><button class="btn" data-role="hider">🫥 Hider</button><button class="btn" data-role="seeker">🔦 Seeker</button></div></div>
+      <div class="sect"><div class="lbl">CPU DIFFICULTY</div><div class="row" id="diffOpts"><button class="btn" data-diff="easy">Easy</button><button class="btn sel" data-diff="normal">Normal</button><button class="btn" data-diff="hard">Hard</button></div></div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" id="btnHow">❓ How to Play</button>
+      <button class="btn" id="btnKeys">⌨️ Controls &amp; Keybinds</button>
+      <button class="btn" id="btnGfxMenu">🖥️ Graphics: <span class="gfxName">ULTRA</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- Lobby -->
+<div id="lobbyOverlay" class="overlay hidden">
+  <div class="panel glass">
+    <h2>🌐 Online Lobby</h2>
+    <p class="sub" id="lobbyInfo">Connecting…</p>
+    <div class="codeBig hidden" id="lobbyCode"></div>
+    <div class="lobbyList" id="lobbyList"></div>
+    <div class="grid2">
+      <div class="sect"><div class="lbl">MODE (HOST)</div><div class="optGrid" id="lobbyModeOpts"></div></div>
+      <div class="sect"><div class="lbl">MAP (HOST)</div><div class="optGrid" id="lobbyMapOpts"></div></div>
+    </div>
+    <div class="row"><button class="btn primary" id="btnLobbyReady">✅ Ready</button><button class="btn" id="btnLobbyStart">▶ Start Now (fill with CPU)</button><button class="btn" id="btnLobbyLeave">Leave</button></div>
+  </div>
+</div>
+
+<!-- Pre-round overview -->
+<div id="overviewOverlay" class="overlay hidden">
+  <div class="panel glass" style="width:min(560px,100%)">
+    <h2 id="ovTitle">Round 1</h2>
+    <p class="sub" id="ovSub"></p>
+    <div class="grid2">
+      <div class="lobbyRow"><span>Mode</span><b id="ovMode"></b></div>
+      <div class="lobbyRow"><span>Map</span><b id="ovMap"></b></div>
+      <div class="lobbyRow"><span>Your role</span><b id="ovRole"></b></div>
+      <div class="lobbyRow"><span>Players</span><b id="ovPlayers"></b></div>
+    </div>
+    <div class="tip" id="ovTip"></div>
+    <div class="row"><button class="btn primary" id="btnOvReady">Ready ▶</button><button class="btn" id="btnOvHow">How to Play</button></div>
+  </div>
+</div>
+
+<!-- Results -->
+<div id="resultsOverlay" class="overlay hidden">
+  <div class="panel glass">
+    <h2 id="resTitle">Round Results</h2>
+    <p class="sub" id="resSub"></p>
+    <div id="resMvp" class="tip"></div>
+    <table class="res" id="resTable"></table>
+    <div class="sect"><div class="lbl">SHARE CARD</div><div class="lobbyRow" id="shareText" style="font-family:monospace"></div></div>
+    <div class="row"><button class="btn primary" id="btnRematch">🔁 Rematch</button><button class="btn" id="btnShare">📋 Copy Share Card</button><button class="btn" id="btnResMenu">Menu</button></div>
+  </div>
+</div>
+
+<!-- How to play -->
+<div id="howOverlay" class="overlay hidden">
+  <div class="panel glass" style="width:min(620px,100%)">
+    <h2>❓ How to Play</h2>
+    <p><b>Hiders</b> get 45 seconds while seekers are blindfolded. Aim at a wall, floor, or prop and <b>Sample</b> it: your body takes on that exact material, lined up with the surface behind you. Fine-tune <b>Roughness</b> and <b>Shine</b>, paint your upper body and legs separately, then pick a <b>Pose</b> that matches the silhouette. Stand flush against the surface and <b>Lock</b> your pose — moving makes you shimmer!</p>
+    <p><b>Seekers</b> hunt for 2:30. Aim the scanner at anything suspicious and <b>Scan</b>. Scanning scenery costs a short cooldown. Use a <b>Pulse</b> to reveal nearby movement.</p>
+    <p><b>Modes:</b> Classic (found hiders spectate) · Infection (found hiders become seekers) · Buddy Hide (hider pairs share a bonus if both survive) · Dare Zone (hiders score more the closer they hide to the seeker spawn, then dash to the exit when time runs out).</p>
+    <p><b>Camera:</b> drag to look, wheel or +/− to zoom, V toggles first person. Every key can be rebound.</p>
+    <div class="row"><button class="btn primary" id="btnHowClose">Got it</button></div>
+  </div>
+</div>
+
+<!-- Keybinds -->
+<div id="keysOverlay" class="overlay hidden">
+  <div class="panel glass" style="width:min(560px,100%)">
+    <h2>⌨️ Controls &amp; Keybinds</h2>
+    <p class="sub">Click a key, then press the new key. Saved on this device. Mouse: drag to look, wheel to zoom. Touch: left stick moves, right side looks.</p>
+    <div class="kb" id="kbList"></div>
+    <div class="row" style="margin-top:12px"><button class="btn" id="btnKeysReset">Reset Defaults</button><button class="btn primary" id="btnKeysClose">Done</button></div>
+  </div>
+</div>
+
+<!-- Pause menu -->
+<div id="pauseOverlay" class="overlay hidden">
+  <div class="panel glass" style="width:min(420px,100%)">
+    <h2>☰ Menu</h2>
+    <div class="row" style="flex-direction:column;align-items:stretch">
+      <button class="btn primary" id="btnResume">Resume</button>
+      <button class="btn" id="btnPauseHow">How to Play</button>
+      <button class="btn" id="btnPauseKeys">Controls &amp; Keybinds</button>
+      <button class="btn" id="btnBug">🐞 Report Bug / Suggest Fix</button>
+      <button class="btn" id="btnQuit">Leave to Main Menu</button>
+    </div>
+  </div>
+</div>
+
+<!-- Bug report -->
+<div id="bugOverlay" class="overlay hidden">
+  <div class="panel glass" style="width:min(460px,100%)">
+    <h2>🐞 Report a Bug</h2>
+    <p class="sub">Urban Camo v1.0.0</p>
+    <select id="bugType" class="btn" style="width:100%"><option value="bug">Bug report</option><option value="fix">Suggest a fix / idea</option></select>
+    <textarea id="bugNote" maxlength="1000" placeholder="What happened?" style="width:100%;min-height:110px;margin-top:8px;border-radius:12px;background:rgba(0,0,0,.35);color:#fff;border:1px solid var(--line);padding:8px"></textarea>
+    <p id="bugThanks" class="hidden">Thanks! Your report was sent.</p>
+    <div class="row"><button class="btn primary" id="btnBugSend">Submit</button><button class="btn" id="btnBugClose">Cancel</button></div>
+  </div>
+</div>
+
+<script src="./feedback-client.js"></script>
+<script type="module" src="./game.js"></script>
+<script>/* Kids study site: send the back link to the kid's own practice page when known. */(function(){try{var a=document.getElementById("kidsBackLink");if(!a)return;var k=null;try{k=sessionStorage.getItem("kidsGameBack");}catch(e){}var r=document.referrer||"";var m=r.match(/\/(owen|eli|kathryn)\/(index\.html)?([?#].*)?$/);if(m&&new URL(r).origin===location.origin){k=m[1];try{sessionStorage.setItem("kidsGameBack",k);}catch(e){}}if(k==="owen"||k==="eli"||k==="kathryn")a.setAttribute("href","../../"+k+"/");}catch(e){}})();<\/script>
+</body>
+</html>
