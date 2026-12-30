@@ -72,6 +72,13 @@ export class MapBuilder {
     this.group.add(mesh);
     return mesh;
   }
+  place(mesh, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, shadow = false) {
+    mesh.position.set(x, y, z);
+    mesh.rotation.set(rx, ry, rz);
+    mesh.castShadow = shadow; mesh.receiveShadow = shadow;
+    this.group.add(mesh);
+    return mesh;
+  }
   box(matId, w, h, d, x, y, z, ry = 0, collide = true) {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), surfaceMaterial(matId));
     m.position.set(x, y, z); m.rotation.y = ry;
@@ -198,8 +205,42 @@ function buildAlley(b, data) {
   // right wall lower section (building under rooftop), z from -15.7..-6 and 8..15.7 solid brick; middle has stair opening
   b.box("brick", 0.6, 3.4, 9.7, 4.9, 1.7, -10.85);
   b.box("brick", 0.6, 3.4, 7.7, 4.9, 1.7, 11.85);
-  // far end wall
-  b.box("brick", 10.4, 7, 0.6, 0, 3.5, 15.9);
+  // far end open rooftop railing overlooking blazing golden sunset + city skyline!
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.52, metalness: 0.78 });
+  b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.08, 0.08), railMat), 0, 1.08, 15.55);
+  b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.05, 0.05), railMat), 0, 0.55, 15.55);
+  b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.22, 0.26), new THREE.MeshStandardMaterial({ color: 0x3b3836, roughness: 0.9 })), 0, 0.11, 15.58);
+  for (let rx = -4.5; rx <= 4.51; rx += 0.45) {
+    b.place(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 8), railMat), rx, 0.55, 15.55);
+  }
+  // Blazing golden sunset sun + layered warm halo directly at the open end of the alley
+  const sunDiscMat = new THREE.MeshBasicMaterial({ color: 0xfff5d4, fog: false });
+  b.place(new THREE.Mesh(new THREE.SphereGeometry(2.4, 24, 24), sunDiscMat), 1.4, 5.8, 52);
+  const sunHaloMat = new THREE.MeshBasicMaterial({ color: 0xffa447, transparent: true, opacity: 0.36, fog: false, depthWrite: false });
+  b.place(new THREE.Mesh(new THREE.SphereGeometry(7.8, 24, 24), sunHaloMat), 1.4, 5.8, 53);
+  // Overhead sagging power & utility cables criss-crossing the alley
+  const cableMat = new THREE.MeshBasicMaterial({ color: 0x161418 });
+  for (const [z1, z2, yTop, sag] of [[-4, -2, 5.2, 0.65], [1, 3.2, 5.5, 0.7], [5.5, 4.0, 5.0, 0.55], [9.5, 11.2, 5.6, 0.75], [13.0, 12.2, 5.1, 0.5]]) {
+    const curve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(-4.6, yTop, z1),
+      new THREE.Vector3(0.2, yTop - sag, (z1 + z2) * 0.5),
+      new THREE.Vector3(4.8, yTop + 0.2, z2)
+    );
+    b.place(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.016, 6, false), cableMat));
+  }
+  // High-density props: rusty industrial pipes, lush potted plants, AC units, hero lantern & right-wall graffiti
+  b.prop("pipes", -4.45, 0, -0.05, 0, 1.05, [0.25, 0.12, 3.4]);
+  b.prop("pipes", 4.32, 0, -1.2, Math.PI, 1.18, [0.28, 0.14, 3.8]);
+  b.prop("pipes", 4.42, 0, 8.6, Math.PI, 1.0, [0.25, 0.12, 3.2]);
+  b.prop("ac_unit", -4.55, 3.1, -1.8, Math.PI / 2, 1.05, null);
+  b.prop("ac_unit", 4.55, 2.5, 9.8, -Math.PI / 2, 1.05, null);
+  b.prop("plant_pot", -3.95, 0, 0.35, 0.6, 1.05, [0.27, 0.27, 0.7]);
+  b.prop("plant_pot", -3.9, 0, 2.95, 1.2, 0.95, [0.25, 0.25, 0.65]);
+  b.prop("plant_pot", 3.85, 0, 1.2, 0.3, 1.15, [0.28, 0.28, 0.75]);
+  b.prop("plant_pot", 3.9, 0, 3.6, 2.1, 1.0, [0.27, 0.27, 0.7]);
+  b.prop("plant_pot", 3.8, 0, 6.4, 0.8, 1.1, [0.27, 0.27, 0.7]);
+  b.graffiti(4.55, 1.8, 10.6, -Math.PI / 2, 1, 2.4, 1.3);
+  b.sign(4.05, 2.7, 1.4, -Math.PI / 2, "横丁");
   // near end wall behind seeker spawn
   b.box("concrete", 10.4, 7, 0.6, 0, 3.5, -15.9);
   // ---- stairs to rooftop along right wall, from z=-6 (y=0) up to z=2 (y=3.4)
@@ -275,6 +316,18 @@ function buildAlley(b, data) {
     b.group.add(w);
   }
   skyline(b, false);
+  // Layered Tokyo/Osaka sunset skyline silhouettes visible directly through the open alley end
+  const silMat = new THREE.MeshStandardMaterial({ color: 0x3b2b29, roughness: 0.92, metalness: 0.08 });
+  const silFar = new THREE.MeshStandardMaterial({ color: 0x6b4b3d, roughness: 0.95, metalness: 0.05 });
+  const winMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+  const sils = [[-15, 14, 29, 8, 9, silMat], [-7, 7.2, 34, 6.5, 7, silMat], [0.5, 5.2, 37, 7.5, 6.5, silFar], [8.5, 8.5, 33, 7, 8, silMat], [17, 15, 28, 9, 9, silMat], [-11, 13, 45, 9, 8, silFar], [6.5, 9.5, 47, 9, 8, silFar], [15, 17, 43, 10, 8, silFar]];
+  for (const [sx, sh, sz, sw, sd, sm] of sils) {
+    b.place(new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), sm), sx, sh / 2 - 2.2, sz);
+    b.place(new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 1.6, 10), sm), sx + sw * 0.2, sh - 1.4, sz);
+    for (let wy = 2.5; wy < sh - 2.2; wy += 2.5) {
+      if ((Math.abs(sx + wy) % 3) < 1.5) b.place(new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.7), winMat), sx + (wy % 2 - 0.5) * 1.6, wy, sz - sd / 2 - 0.03, 0, Math.PI, 0);
+    }
+  }
 
   data.seekerSpawn.set(0, 0, -13.6);
   data.dareCenter = new THREE.Vector3(0, 0, -13.6);

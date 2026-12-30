@@ -8,17 +8,17 @@ export { THREE, GLTFLoader, RGBELoader };
 // ---------------- Material library (CC0 Poly Haven sets, bundled locally) ----------------
 // scale = texture repeats per meter. metal/rough are base factors multiplied by the roughness map.
 export const MATS = [
-  { id: "brick", name: "Brick", set: "brick_wall_006", scale: 0.5, rough: 0.92, metal: 0.0, normalScale: 1.0 },
-  { id: "redbrick", name: "Red Brick", set: "red_brick", scale: 0.5, rough: 0.9, metal: 0.0, normalScale: 1.0 },
+  { id: "brick", name: "Brick", set: "brick_wall_006", scale: 0.5, rough: 0.92, metal: 0.0, normalScale: 1.35 },
+  { id: "redbrick", name: "Red Brick", set: "red_brick", scale: 0.5, rough: 0.9, metal: 0.0, normalScale: 1.35 },
   { id: "concrete", name: "Concrete", set: "concrete_wall_006", scale: 0.45, rough: 0.88, metal: 0.0, normalScale: 0.8 },
   { id: "rust", name: "Rusty Metal", set: "rusty_metal_02", scale: 0.8, rough: 0.7, metal: 0.55, normalScale: 0.9 },
-  { id: "moss", name: "Moss", set: "concrete_moss", scale: 0.6, rough: 0.95, metal: 0.0, normalScale: 1.0 },
-  { id: "mosswood", name: "Mossy Wood", set: "moss_wood", scale: 0.7, rough: 0.9, metal: 0.0, normalScale: 1.0 },
+  { id: "moss", name: "Moss", set: "concrete_moss", scale: 0.6, rough: 0.95, metal: 0.0, normalScale: 1.35 },
+  { id: "mosswood", name: "Mossy Wood", set: "moss_wood", scale: 0.7, rough: 0.9, metal: 0.0, normalScale: 1.35 },
   { id: "wood", name: "Wood", set: "wood_planks", scale: 0.6, rough: 0.7, metal: 0.0, normalScale: 0.8 },
   { id: "tiles", name: "Tiles", set: "grey_tiles", scale: 0.5, rough: 0.55, metal: 0.0, normalScale: 0.7 },
   { id: "floortile", name: "Floor Tile", set: "square_tiles", scale: 0.6, rough: 0.45, metal: 0.0, normalScale: 0.7 },
   { id: "shutter", name: "Painted Metal", set: "painted_metal_shutter", scale: 0.9, rough: 0.5, metal: 0.45, normalScale: 0.9 },
-  { id: "corrugated", name: "Corrugated Iron", set: "rusty_corrugated_iron", scale: 0.7, rough: 0.65, metal: 0.5, normalScale: 1.0 },
+  { id: "corrugated", name: "Corrugated Iron", set: "rusty_corrugated_iron", scale: 0.7, rough: 0.65, metal: 0.5, normalScale: 1.35 },
   { id: "vendblue", name: "Vending Blue", set: "painted_metal_shutter", scale: 0.9, rough: 0.28, metal: 0.35, tint: 0x2f6fd0, normalScale: 0.35 },
   { id: "vendred", name: "Vending Red", set: "painted_metal_shutter", scale: 0.9, rough: 0.28, metal: 0.35, tint: 0xc8322a, normalScale: 0.35 },
   { id: "plaster", name: "Plaster", set: "grey_tiles", scale: 0.35, rough: 0.85, metal: 0.0, tint: 0xd8c7a8, normalScale: 0.4 },
@@ -237,7 +237,7 @@ export function createPost(renderer) {
   const baseVS = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
   const brightMat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { tDiffuse: { value: sceneRT.texture }, uThreshold: { value: 1.05 } },
+    uniforms: { tDiffuse: { value: sceneRT.texture }, uThreshold: { value: 0.90 } },
     vertexShader: baseVS,
     fragmentShader: `uniform sampler2D tDiffuse; uniform float uThreshold; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); float luma = dot(c.rgb, vec3(0.2126,0.7152,0.0722)); float w = smoothstep(uThreshold, uThreshold + 0.5, luma); gl_FragColor = vec4(c.rgb * w, 1.0); }`,
   });
@@ -246,9 +246,9 @@ export function createPost(renderer) {
   const blurVMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: bloomRT2.texture }, uStep: { value: new THREE.Vector2(0, 1.6 / bh) } }, vertexShader: baseVS, fragmentShader: blurFS });
   const compositeMat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { tScene: { value: sceneRT.texture }, tBloom: { value: bloomRT1.texture }, uBloomStrength: { value: 0.55 }, uExposure: { value: 1.0 } },
+    uniforms: { tScene: { value: sceneRT.texture }, tBloom: { value: bloomRT1.texture }, uBloomStrength: { value: 0.68 }, uExposure: { value: 1.0 } },
     vertexShader: baseVS,
-    fragmentShader: `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloomStrength; uniform float uExposure; varying vec2 vUv; void main(){ vec3 base = texture2D(tScene, vUv).rgb; vec3 bloom = texture2D(tBloom, vUv).rgb; vec3 col = (base + bloom * uBloomStrength) * uExposure; col.r *= 1.04; col.b *= 0.97; vec2 d = vUv - 0.5; col *= clamp(1.0 - dot(d,d)*0.22, 0.82, 1.0); col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14); col = pow(clamp(col, 0.0, 1.0), vec3(1.0/2.2)); gl_FragColor = vec4(col, 1.0); }`,
+    fragmentShader: `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloomStrength; uniform float uExposure; varying vec2 vUv; void main(){ vec3 base = texture2D(tScene, vUv).rgb; vec3 bloom = texture2D(tBloom, vUv).rgb; vec3 col = (base + bloom * uBloomStrength) * uExposure; float lum = dot(col, vec3(0.299, 0.587, 0.114)); col += mix(vec3(-0.012, 0.002, 0.022), vec3(0.032, 0.010, -0.016), smoothstep(0.15, 0.85, lum)) * 0.55; col = max(col, 0.0); vec2 d = vUv - 0.5; col *= clamp(1.0 - dot(d,d)*0.28, 0.78, 1.0); col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14); col = pow(clamp(col, 0.0, 1.0), vec3(1.0/2.2)); gl_FragColor = vec4(col, 1.0); }`,
   });
   const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), brightMat);
   const quadScene = new THREE.Scene();
@@ -305,14 +305,32 @@ export function rigFromScene(scene, kind) {
       let p = o;
       while (p) { if (/^(thigh|shin|foot)/.test(p.name) || p.name === "pelvis") { region = "lower"; break; } p = p.parent; }
       if (kind === "hider") {
-        const m = makeTriplanarMaterial({ mat: "white" });
-        if (/visor/i.test(o.name)) { /* visor also paintable so it doesn't give the hider away */ }
-        o.material = m;
-        o.userData.region = region;
+        if (/visor/i.test(o.name)) {
+          o.material = new THREE.MeshStandardMaterial({ color: 0x0b1018, roughness: 0.08, metalness: 0.88 });
+          o.userData.keepMat = true;
+        } else {
+          o.material = makeTriplanarMaterial({ mat: "white" });
+          o.userData.region = region;
+        }
       }
       parts.push(o);
     }
   });
+  if (kind === "seeker") {
+    const gun = scene.getObjectByName("scanner");
+    if (gun) {
+      const bm = new THREE.MeshBasicMaterial({
+        color: 0x5ce6ff, transparent: true, opacity: 0.14,
+        depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide
+      });
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.15, 20, 1, true), bm);
+      cone.name = "scannerBeam";
+      cone.position.set(0, 0.03, 0.86);
+      cone.rotation.set(-Math.PI / 2, 0, 0);
+      cone.castShadow = false; cone.receiveShadow = false;
+      gun.add(cone);
+    }
+  }
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -339,10 +357,12 @@ export function applyPose(rig, poseId, moving, dt, t) {
       if (jn === "shinL") target = [Math.max(0, -s) * 0.6, 0, 0];
       if (jn === "shinR") target = [Math.max(0, s) * 0.6, 0, 0];
       if (jn === "shoulderL") target = [-s * 0.45, 0, -0.06];
-      if (jn === "shoulderR") target = [s * 0.45, 0, 0.06];
+      if (jn === "shoulderR") target = rig.kind === "seeker" ? [-0.62 + s * 0.08, -0.14, 0.14] : [s * 0.45, 0, 0.06];
+      if (jn === "forearmR" && rig.kind === "seeker") target = [-0.58, 0, 0];
     } else if (poseId === "stand" || !poseId) {
       if (jn === "shoulderL") target = [0, 0, -0.06];
-      if (jn === "shoulderR") target = [0, 0, 0.06];
+      if (jn === "shoulderR") target = rig.kind === "seeker" ? [-0.62, -0.14, 0.14] : [0, 0, 0.06];
+      if (jn === "forearmR" && rig.kind === "seeker") target = [-0.58, 0, 0];
       if (jn === "chest" && rig.kind === "hider") target = [0, 0, 0];
     }
     const key = jn;

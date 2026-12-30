@@ -1,8 +1,8 @@
-// Urban Camo v1.0.0 — gameplay, bots, UI, networking
+// Urban Camo v1.1.0 — gameplay, bots, UI, networking
 import { THREE, GLTFLoader, RGBELoader, MATS, MAT_BY_ID, TEX, loadTextures, makeTriplanarMaterial, applyPaint, triplanarColor, createPost, resizePost, renderPost, POSES, POSE_BY_ID, rigFromScene, applyPose, AudioMan } from "./render.js";
 import { MAPS, buildMap } from "./maps.js";
 
-const VERSION = "1.0.0";
+const VERSION = "1.1.0";
 const MP_BASE = "https://urban-camo-mp.boring-hub.workers.dev";
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -55,7 +55,7 @@ renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0xe8a868, 30, 90);
+scene.fog = new THREE.FogExp2(0xa66c46, 0.014);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 300);
 let post = null;
 
@@ -73,7 +73,7 @@ function applyGfx() {
   document.querySelectorAll("#gfxLabel, .gfxName").forEach((e) => (e.textContent = gfx));
   store.set("urbanCamo_gfx", gfx);
 }
-let sun = null;
+let sun = null, hemi = null;
 
 function resize() {
   camera.aspect = window.innerWidth / window.innerHeight;
@@ -111,7 +111,7 @@ async function loadAll() {
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
   sun.target.position.set(0, 0, 0);
   scene.add(sun); scene.add(sun.target);
-  scene.add(new THREE.HemisphereLight(0xffd9b0, 0x4a3020, 0.55));
+  hemi = new THREE.HemisphereLight(0xffb878, 0x263858, 0.62); scene.add(hemi);
   applyGfx();
   resize();
   assetsReady = true;
@@ -163,14 +163,17 @@ function clearMap() {
 
 function setLighting(mapId) {
   if (mapId === "alley") {
-    sun.color.set(0xffb877); sun.intensity = 3.4; sun.position.set(6, 7, -22);
-    scene.fog.color.set(0xe8a868); renderer.toneMappingExposure = 1.0;
+    sun.color.set(0xff963a); sun.intensity = 4.4; sun.position.set(9, 5.8, 24);
+    if (hemi) { hemi.color.set(0xffb878); hemi.groundColor.set(0x263858); hemi.intensity = 0.62; }
+    scene.fog.color.set(0xa66c46); scene.fog.density = 0.014; renderer.toneMappingExposure = 1.02;
   } else if (mapId === "market") {
-    sun.color.set(0x8fa4ff); sun.intensity = 0.7; sun.position.set(-10, 18, -10);
-    scene.fog.color.set(0x2a2438); renderer.toneMappingExposure = 1.15;
+    sun.color.set(0x8fa4ff); sun.intensity = 0.75; sun.position.set(-10, 18, -10);
+    if (hemi) { hemi.color.set(0x8fa8ff); hemi.groundColor.set(0x1f182c); hemi.intensity = 0.55; }
+    scene.fog.color.set(0x2a2438); scene.fog.density = 0.016; renderer.toneMappingExposure = 1.15;
   } else {
-    sun.color.set(0xc8d4ff); sun.intensity = 1.1; sun.position.set(8, 20, 6);
-    scene.fog.color.set(0x3a3f55); renderer.toneMappingExposure = 1.1;
+    sun.color.set(0xc8d4ff); sun.intensity = 1.15; sun.position.set(8, 20, 6);
+    if (hemi) { hemi.color.set(0xd0dcff); hemi.groundColor.set(0x2d3244); hemi.intensity = 0.65; }
+    scene.fog.color.set(0x3a3f55); scene.fog.density = 0.012; renderer.toneMappingExposure = 1.1;
   }
 }
 
@@ -199,6 +202,7 @@ function applyPlayerPaint(p, force) {
   if (!force && p.appliedPaint === key) return;
   p.appliedPaint = key;
   for (const m of p.rig.parts) {
+    if (m.userData.keepMat) continue;
     const region = m.userData.region === "lower" ? "lower" : "upper";
     applyPaint(m.material, p.paint[region]);
   }
@@ -379,6 +383,7 @@ function doSample(dropper) {
   }
   applyToMe(paint);
   audio.sample();
+  if (document.body.classList.contains("touch")) $("sampler").classList.remove("open");
   toast(dropper ? "💧 Picked up the exact color" : `🎯 Sampled ${def.name}`);
 }
 function onSlider() {
@@ -425,6 +430,7 @@ function togglePoseWheel(force) {
 }
 $("poseCenter").onclick = () => togglePoseWheel(false);
 $("poseBtn").onclick = () => togglePoseWheel();
+$("samplerFab").onclick = () => $("sampler").classList.toggle("open");
 function setPose(id) {
   const me = G.me;
   if (!me || me.role !== "hider" || me.found) return;
@@ -482,6 +488,10 @@ function doScan() {
   if (now < G.scanReadyAt) { toast("Scanner cooling down…"); return; }
   const pick = scanPick();
   audio.scan();
+  if (me.rig) {
+    const bm = me.rig.root.getObjectByName("scannerBeam");
+    if (bm && bm.material) { bm.material.opacity = 0.52; setTimeout(() => { if (bm.material) bm.material.opacity = 0.18; }, 420); }
+  }
   if (pick.player && pick.player.pos.distanceTo(me.pos) < 8.0 && pick.player.role === "hider" && !pick.player.found && !pick.player.escaped) {
     if (G.online) net.send({ type: "tag", target: pick.player.id });
     else tagPlayer(pick.player, me);
@@ -669,7 +679,7 @@ function startReveal() {
   $("blindfold").classList.add("hidden");
   $("revealCaption").classList.remove("hidden");
   $("revealBar").classList.remove("hidden");
-  $("sampler").classList.add("hidden");
+  $("sampler").classList.add("hidden"); $("samplerFab").classList.add("hidden");
   $("actions").classList.add("hidden");
   if (G.online && net.isHost() && G.results && G.resultsRoundSent !== G.results.round) { G.resultsRoundSent = G.results.round; net.send({ type: "endround", results: G.results }); }
   G.revealT = 0;
@@ -965,7 +975,7 @@ function updateRoleUI() {
   if (!me) return;
   const seeker = me.role === "seeker";
   $("roleBadge").textContent = seeker ? "🔦 SEEKER" : "🫥 HIDER" + (me.buddy ? " · BUDDY" : "");
-  $("sampler").classList.toggle("hidden", seeker);
+  $("sampler").classList.toggle("hidden", seeker); $("samplerFab").classList.toggle("hidden", seeker);
   $("btnSample").classList.toggle("hidden", seeker);
   $("btnDrop").classList.toggle("hidden", seeker);
   $("btnLock").classList.toggle("hidden", seeker);
@@ -1014,7 +1024,7 @@ function showScreen(s) {
   $("stickMove").classList.toggle("hidden", !(playing && touch));
   $("stickLook").classList.toggle("hidden", !(playing && touch));
   if (playing) updateRoleUI();
-  else { $("sampler").classList.add("hidden"); $("crosshair").classList.add("hidden"); $("sampleReticle").classList.add("hidden"); }
+  else { $("sampler").classList.add("hidden"); $("samplerFab").classList.add("hidden"); $("crosshair").classList.add("hidden"); $("sampleReticle").classList.add("hidden"); }
 }
 function buildOptionGrids() {
   for (const [mid, pid] of [["modeOpts", "lobbyModeOpts"], ["mapOpts", "lobbyMapOpts"]]) {
