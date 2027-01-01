@@ -1,4 +1,4 @@
-// Urban Camo v1.2.0 — WebGPU ULTRA+ engine: TSL triplanar PBR, GTAO + SSR + Bloom + FXAA, GPU compute birds & dust motes, volumetric golden-hour shafts
+// Urban Camo v1.2.1 — WebGPU ULTRA+ engine: TSL triplanar PBR, GTAO + SSR + Bloom + FXAA, GPU compute birds & dust motes, volumetric golden-hour shafts
 import * as THREE_GPU from "three/webgpu";
 import {
   Fn, If, uniform, uniformArray, texture, positionWorld, normalWorld,

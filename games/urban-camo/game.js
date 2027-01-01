@@ -1,8 +1,8 @@
-// Urban Camo v1.2.0 — gameplay, bots, UI, networking, WebGPU ULTRA+ tier
+// Urban Camo v1.2.1 — gameplay, bots, UI, networking, WebGPU ULTRA+ tier
 import { THREE, GLTFLoader, RGBELoader, MATS, MAT_BY_ID, TEX, loadTextures, makeTriplanarMaterial, applyPaint, triplanarColor, createPost, resizePost, renderPost, POSES, POSE_BY_ID, rigFromScene, applyPose, AudioMan, setRenderBackend, getRenderBackend, createWebGLVolumetricShafts, createWebGLAmbientLife } from "./render.js";
 import { MAPS, buildMap } from "./maps.js";
 
-const VERSION = "1.2.0";
+const VERSION = "1.2.1";
 const MP_BASE = "https://urban-camo-mp.boring-hub.workers.dev";
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -31,7 +31,17 @@ if (isMobile) document.body.classList.add("touch");
 let webgpuSupported = false;
 let webgpuSoftware = false;
 let gpuMod = null;
-let gfx = store.get("urbanCamo_gfx", "");
+// v1.2.1: new storage key. v1.2.0 saved "ULTRA+" automatically for desktop players, and ULTRA+ can render
+// a black screen on some real GPUs, so a saved v1.2.0 value is only carried over when it is STD or ULTRA.
+const GFX_KEY = "urbanCamo_gfx_v121";
+const ULTRAPLUS_FAIL_KEY = "urbanCamo_ultraplus_black_v121";
+let gfx = store.get(GFX_KEY, null);
+if (gfx == null) {
+  const legacy = store.get("urbanCamo_gfx", "");
+  gfx = legacy === "STD" || legacy === "ULTRA" ? legacy : "";
+}
+if (gfx !== "STD" && gfx !== "ULTRA" && gfx !== "ULTRA+") gfx = "";
+const desktopDefaultGfx = () => (!isMobile && window.innerWidth >= 900) ? "ULTRA" : "STD";
 let zoom = store.get("urbanCamo_zoom", 1);
 
 const DEFAULT_KEYS = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sample: "KeyE", dropper: "KeyQ", pose: "KeyR", lock: "KeyF", scan: "KeyE", pulse: "KeyT", view: "KeyV", jump: "Space", zoomin: "Equal", zoomout: "Minus" };
@@ -162,9 +172,7 @@ async function initRendererForBackend(wantWebGPU) {
       renderer = await gpuMod.createWebGPURenderer(canvas, {
         onDeviceLost: () => {
           console.warn("WebGPU device lost; falling back to WebGL ULTRA.");
-          webgpuSupported = false;
-          gfx = window.innerWidth >= 900 && !isMobile ? "ULTRA" : "STD";
-          applyGfx();
+          fallbackFromUltraPlus("device lost");
         }
       });
       activeBackend = "webgpu";
@@ -196,7 +204,7 @@ async function applyGfx() {
   if (gfxBusy) return;
   gfxBusy = true;
   try {
-    if (gfx === "ULTRA+" && !webgpuSupported) gfx = window.innerWidth >= 900 && !isMobile ? "ULTRA" : "STD";
+    if (gfx === "ULTRA+" && !webgpuSupported) gfx = desktopDefaultGfx();
     const wantWebGPU = gfx === "ULTRA+";
     const prevBackend = activeBackend;
     await initRendererForBackend(wantWebGPU);
@@ -238,7 +246,9 @@ async function applyGfx() {
 
     if (G.mapId) setLighting(G.mapId);
     document.querySelectorAll("#gfxLabel, .gfxName").forEach((e) => (e.textContent = gfx));
-    store.set("urbanCamo_gfx", gfx);
+    store.set(GFX_KEY, gfx);
+    if (activeBackend === "webgpu" && gfx === "ULTRA+") armUltraPlusWatchdog();
+    else ultraPlusWatch.active = false;
   } finally {
     gfxBusy = false;
   }
@@ -252,6 +262,100 @@ function resize() {
 }
 window.addEventListener("resize", resize);
 
+// ---------------- ULTRA+ black-frame watchdog (v1.2.1) ----------------
+const ultraPlusWatch = { active: false, startedAt: 0, frames: 0, samples: [], done: false, fallbackBusy: false };
+const gpuErrors = [];
+let gpuHooksRenderer = null;
+
+function hookGpuErrors(r) {
+  if (!r || gpuHooksRenderer === r) return;
+  gpuHooksRenderer = r;
+  const prevErr = r.onError;
+  r.onError = (info) => {
+    const msg = (info && (info.message || info.type)) || "GPU error";
+    gpuErrors.push(String(msg).slice(0, 300));
+    if (typeof prevErr === "function") { try { prevErr.call(r, info); } catch (_) {} }
+    if (activeBackend === "webgpu" && gfx === "ULTRA+") fallbackFromUltraPlus("WebGPU error: " + msg);
+  };
+  try {
+    const dev = r.backend && r.backend.device;
+    if (dev && dev.addEventListener) dev.addEventListener("uncapturederror", (ev) => {
+      const msg = (ev.error && ev.error.message) || "uncaptured GPU error";
+      gpuErrors.push(String(msg).slice(0, 300));
+      if (activeBackend === "webgpu" && gfx === "ULTRA+") fallbackFromUltraPlus("WebGPU uncaptured error");
+    });
+  } catch (_) {}
+}
+
+function armUltraPlusWatchdog() {
+  ultraPlusWatch.active = true;
+  ultraPlusWatch.startedAt = performance.now();
+  ultraPlusWatch.frames = 0;
+  ultraPlusWatch.samples = [];
+  ultraPlusWatch.done = false;
+  hookGpuErrors(renderer);
+}
+
+// Reads a small grid of the just-presented canvas. Must run inside the animation frame, right after rendering
+// (outside the frame the drawing buffer may already be cleared).
+function sampleCanvasBrightness() {
+  try {
+    const c2 = sampleCanvasBrightness.c || (sampleCanvasBrightness.c = document.createElement("canvas"));
+    c2.width = 48; c2.height = 30;
+    const g2 = c2.getContext("2d", { willReadFrequently: true });
+    g2.clearRect(0, 0, 48, 30);
+    g2.drawImage(canvas, 0, 0, 48, 30);
+    const d = g2.getImageData(0, 0, 48, 30).data;
+    let sum = 0, maxL = 0, visible = 0;
+    const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) {
+      const l = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) * (d[i + 3] / 255);
+      sum += l; if (l > maxL) maxL = l; if (l > 6) visible++;
+    }
+    return { avg: sum / n, max: maxL, visibleFrac: visible / n };
+  } catch (e) {
+    return null; // unreadable canvas: don't judge
+  }
+}
+
+function ultraPlusWatchdogAfterRender() {
+  const w = ultraPlusWatch;
+  if (!w.active || w.done || w.fallbackBusy) return;
+  if (activeBackend !== "webgpu" || gfx !== "ULTRA+") { w.active = false; return; }
+  w.frames++;
+  const elapsed = performance.now() - w.startedAt;
+  if (elapsed < 1500 || w.frames < 3) return;
+  const s = sampleCanvasBrightness();
+  if (!s) { w.done = true; return; }
+  w.samples.push(s);
+  if (w.samples.length < 3) return;
+  w.done = true;
+  const allBlack = w.samples.every((x) => x.max <= 6 || x.visibleFrac < 0.01);
+  if (allBlack) fallbackFromUltraPlus("black frame");
+}
+
+async function fallbackFromUltraPlus(reason) {
+  const w = ultraPlusWatch;
+  if (w.fallbackBusy || activeBackend !== "webgpu") return;
+  w.fallbackBusy = true;
+  w.active = false;
+  try {
+    console.warn("ULTRA+ watchdog fallback (" + reason + "); switching to WebGL ULTRA.");
+    store.set(ULTRAPLUS_FAIL_KEY, { reason: String(reason).slice(0, 200), at: Date.now(), version: VERSION });
+    gfx = desktopDefaultGfx();
+    ultraPlusJustFailed = gfx === "ULTRA";
+    await applyGfx();
+    if (typeof toast === "function") {
+      toast("ULTRA+ isn't supported on this device yet — switched to ULTRA");
+      const box = $("toasts");
+      const el = box && box.lastElementChild;
+      if (el) setTimeout(() => el.remove(), 6000);
+    }
+  } finally {
+    w.fallbackBusy = false;
+  }
+}
+
 // ---------------- assets ----------------
 const models = {};
 let assetsReady = false;
@@ -259,9 +363,10 @@ async function loadAll() {
   const setLoad = (p, t) => { $("loadBar").style.width = Math.round(p * 100) + "%"; if (t) $("loadText").textContent = t; };
   setLoad(0.03, "Checking graphics engine");
   webgpuSupported = await detectWebGPU();
-  if (!gfx || (gfx === "ULTRA+" && !webgpuSupported)) {
-    gfx = (!isMobile && window.innerWidth >= 900) ? (webgpuSupported ? "ULTRA+" : "ULTRA") : "STD";
-  }
+  // v1.2.1: never auto-select ULTRA+ (it stays available in the quality toggle).
+  if (!gfx || (gfx === "ULTRA+" && !webgpuSupported)) gfx = desktopDefaultGfx();
+  // If ULTRA+ previously rendered black / failed on this device, start on ULTRA again (still selectable).
+  if (gfx === "ULTRA+" && store.get(ULTRAPLUS_FAIL_KEY, null)) gfx = desktopDefaultGfx();
   await initRendererForBackend(gfx === "ULTRA+");
 
   setLoad(0.08, "Loading HD textures");
@@ -1314,7 +1419,14 @@ $("btnBugSend").onclick = () => {
   $("bugThanks").classList.remove("hidden");
   setTimeout(() => { $("bugThanks").classList.add("hidden"); $("bugNote").value = ""; showOverlay("pauseOverlay"); }, 1200);
 };
-function toggleGfx() { const order = webgpuSupported ? ["STD", "ULTRA", "ULTRA+"] : ["STD", "ULTRA"]; gfx = order[(order.indexOf(gfx) + 1) % order.length]; applyGfx(); }
+let ultraPlusJustFailed = false; // after an automatic ULTRA+ fallback, the next toggle continues the cycle (ULTRA -> STD)
+function toggleGfx() {
+  const order = webgpuSupported ? ["STD", "ULTRA", "ULTRA+"] : ["STD", "ULTRA"];
+  const from = ultraPlusJustFailed && gfx !== "ULTRA+" ? "ULTRA+" : gfx;
+  ultraPlusJustFailed = false;
+  gfx = order[(order.indexOf(from) + 1) % order.length];
+  applyGfx();
+}
 $("btnGfx").onclick = toggleGfx;
 $("btnGfxMenu").onclick = toggleGfx;
 $("btnMute").onclick = () => { audio.setMuted(!audio.muted); $("btnMute").textContent = audio.muted ? "🔇" : "🔊"; };
@@ -1622,10 +1734,17 @@ function tick() {
   }
 
   if (activeBackend === "webgpu") {
-    if (volumetricShafts) volumetricShafts.update(t);
-    if (ambientLife) ambientLife.update(renderer, dt, t, G.players);
-    if (webgpuPost) webgpuPost.render();
-    else renderer.render(scene, camera);
+    try {
+      if (volumetricShafts) volumetricShafts.update(t);
+      if (ambientLife) ambientLife.update(renderer, dt, t, G.players);
+      if (webgpuPost) webgpuPost.render();
+      else renderer.render(scene, camera);
+    } catch (e) {
+      console.warn("ULTRA+ render failed:", e);
+      fallbackFromUltraPlus("render exception: " + (e && e.message));
+      return;
+    }
+    ultraPlusWatchdogAfterRender();
   } else if (gfx === "ULTRA" && post) {
     if (volumetricShafts) volumetricShafts.update(t);
     if (ambientLife) ambientLife.update(renderer, dt, t, G.players);

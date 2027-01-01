@@ -1,4 +1,4 @@
-// Urban Camo v1.2.0 — rendering core: WebGL & WebGPU TSL triplanar PBR, seeker upgrade, post-processing, rigs & poses
+// Urban Camo v1.2.1 — rendering core: WebGL & WebGPU TSL triplanar PBR, seeker upgrade, post-processing, rigs & poses
 import * as THREE from "three";
 import { GLTFLoader } from "./vendor/jsm/loaders/GLTFLoader.js";
 import { HDRLoader as RGBELoader } from "./vendor/jsm/loaders/HDRLoader.js";

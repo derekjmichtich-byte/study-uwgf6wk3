@@ -1,4 +1,4 @@
-// Urban Camo v1.2.0 — map builders with procedural skyline & alley architectural detail
+// Urban Camo v1.2.1 — map builders with procedural skyline & alley architectural detail
 import { THREE, surfaceMaterial } from "./render.js";
 
 export const MAPS = [
