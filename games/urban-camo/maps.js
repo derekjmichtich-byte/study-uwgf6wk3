@@ -1,4 +1,4 @@
-// Urban Camo v1.0.0 — map builders (original maps)
+// Urban Camo v1.2.0 — map builders with procedural skyline & alley architectural detail
 import { THREE, surfaceMaterial } from "./render.js";
 
 export const MAPS = [
@@ -79,8 +79,8 @@ export class MapBuilder {
     this.group.add(mesh);
     return mesh;
   }
-  box(matId, w, h, d, x, y, z, ry = 0, collide = true) {
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), surfaceMaterial(matId));
+  box(matId, w, h, d, x, y, z, ry = 0, collide = true, extraOpts = {}) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), surfaceMaterial(matId, extraOpts));
     m.position.set(x, y, z); m.rotation.y = ry;
     this.add(m, matId);
     if (collide) {
@@ -161,26 +161,326 @@ export class MapBuilder {
   }
 }
 
+// ---------------- Procedural Skyline & Sunset Vista (built in code) ----------------
+function buildingFacadeTexture(seed, night) {
+  return canvasTexture(256, 512, (g, w, h) => {
+    let s = seed * 997 + 13;
+    const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+    // Base weathered concrete / warm twilight facade
+    const baseL = night ? 18 : Math.floor(38 + rnd() * 24);
+    g.fillStyle = night ? `rgb(${baseL},${baseL + 2},${baseL + 10})` : `rgb(${baseL + 18},${baseL + 6},${baseL})`;
+    g.fillRect(0, 0, w, h);
+    // Horizontal floor slab bands
+    const cols = 4 + Math.floor(rnd() * 4);
+    const rows = 10 + Math.floor(rnd() * 8);
+    const padX = 10, padY = 10;
+    const cw = (w - padX * 2) / cols;
+    const rh = (h - padY * 2) / rows;
+    for (let r = 0; r < rows; r++) {
+      const y = padY + r * rh;
+      g.fillStyle = "rgba(0,0,0,0.22)";
+      g.fillRect(0, y + rh - 3, w, 3);
+      for (let c = 0; c < cols; c++) {
+        const x = padX + c * cw + 3;
+        const ww = cw - 6, wh = rh - 8;
+        const litRoll = rnd();
+        const litChance = night ? 0.55 : 0.34;
+        if (litRoll < litChance) {
+          // Warm interior apartment/office glow
+          const warm = rnd();
+          g.fillStyle = warm < 0.5 ? "#ffd28a" : warm < 0.8 ? "#ffb35c" : "#fff1d0";
+          g.fillRect(x, y + 3, ww, wh);
+          // Subtle mullion / blinds line
+          g.fillStyle = "rgba(40,22,12,0.28)";
+          g.fillRect(x, y + 3 + wh * 0.48, ww, 2);
+        } else {
+          // Dark reflective glass catching golden-hour sky tint
+          g.fillStyle = night ? "rgba(25,35,58,0.85)" : "rgba(110,82,72,0.55)";
+          g.fillRect(x, y + 3, ww, wh);
+          g.fillStyle = "rgba(255,190,120,0.14)";
+          g.fillRect(x, y + 3, ww, wh * 0.35);
+        }
+      }
+    }
+  });
+}
+
+function sunGlowTexture() {
+  return canvasTexture(256, 256, (g, w, h) => {
+    const grd = g.createRadialGradient(w / 2, h / 2, 4, w / 2, h / 2, w / 2);
+    grd.addColorStop(0.0, "rgba(255,252,235,1.0)");
+    grd.addColorStop(0.14, "rgba(255,222,145,0.92)");
+    grd.addColorStop(0.36, "rgba(255,156,64,0.48)");
+    grd.addColorStop(0.68, "rgba(235,105,42,0.14)");
+    grd.addColorStop(1.0, "rgba(220,90,35,0.0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, h);
+  });
+}
+
+function grimeStripTexture() {
+  return canvasTexture(256, 128, (g, w, h) => {
+    const grd = g.createLinearGradient(0, h, 0, 0);
+    grd.addColorStop(0.0, "rgba(18,16,12,0.72)");
+    grd.addColorStop(0.45, "rgba(32,38,24,0.34)");
+    grd.addColorStop(1.0, "rgba(32,38,24,0.0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, h);
+  });
+}
+
+function buildTower(b, x, yBase, z, w, h, d, facadeMat, roofMat, detailMat, beaconMat, rnd) {
+  // Main tower shaft
+  const body = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), facadeMat);
+  body.position.set(x, yBase + h / 2, z);
+  b.group.add(body);
+
+  // Rooftop parapet trim
+  const trim = new THREE.Mesh(new THREE.BoxGeometry(w + 0.25, 0.35, d + 0.25), roofMat);
+  trim.position.set(x, yBase + h + 0.12, z);
+  b.group.add(trim);
+
+  // Optional stepped setback upper tier
+  let topY = yBase + h;
+  if (rnd() > 0.42) {
+    const sw = w * (0.58 + rnd() * 0.22), sd = d * (0.58 + rnd() * 0.22), sh = 1.8 + rnd() * 3.8;
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), facadeMat);
+    upper.position.set(x + (rnd() - 0.5) * (w - sw) * 0.4, topY + sh / 2, z + (rnd() - 0.5) * (d - sd) * 0.4);
+    b.group.add(upper);
+    topY += sh;
+  }
+
+  // Rooftop penthouse / mechanical box
+  if (rnd() > 0.3) {
+    const pw = Math.min(w * 0.4, 2.4), pd = Math.min(d * 0.4, 2.4), ph = 1.2 + rnd() * 1.4;
+    const pent = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pd), roofMat);
+    pent.position.set(x - w * 0.15, topY + ph / 2, z);
+    b.group.add(pent);
+  }
+
+  // Elevated rooftop water tank on stilts
+  if (rnd() > 0.45) {
+    const tx = x + w * 0.22, tz = z - d * 0.15;
+    const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 1.35, 12), detailMat);
+    tank.position.set(tx, topY + 1.4, tz);
+    b.group.add(tank);
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(0.6, 0.42, 12), detailMat);
+    cone.position.set(tx, topY + 2.28, tz);
+    b.group.add(cone);
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 0.85, 6), detailMat);
+    leg.position.set(tx, topY + 0.42, tz);
+    b.group.add(leg);
+  }
+
+  // Radio mast / antenna spire with red aviation beacon on taller towers
+  if (h > 11 && rnd() > 0.35) {
+    const ah = 2.8 + rnd() * 4.5;
+    const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.08, ah, 6), detailMat);
+    ant.position.set(x + (rnd() - 0.5) * w * 0.3, topY + ah / 2, z);
+    b.group.add(ant);
+    const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), beaconMat);
+    beacon.position.set(ant.position.x, topY + ah + 0.08, z);
+    b.group.add(beacon);
+  }
+
+  // Rooftop billboard / signage frame silhouette
+  if (rnd() > 0.62) {
+    const bw = w * 0.55, bh = 1.6 + rnd() * 1.4;
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(bw, bh, 0.18), detailMat);
+    sign.position.set(x, topY + bh / 2 + 0.4, z - d * 0.32);
+    b.group.add(sign);
+  }
+}
+
 function skyline(b, night) {
-  const mat = new THREE.MeshStandardMaterial({ color: night ? 0x1a1c2a : 0x4a3a36, roughness: 0.9 });
-  const win = new THREE.MeshStandardMaterial({ color: 0xffd28a, emissive: 0xffb454, emissiveIntensity: night ? 2.5 : 0.6 });
-  let s = 11;
+  let s = 17;
   const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
-  for (let i = 0; i < 46; i++) {
-    const a = (i / 46) * Math.PI * 2;
-    const r = 42 + rnd() * 18;
-    const w = 5 + rnd() * 6, h = 8 + rnd() * 22, d = 5 + rnd() * 6;
-    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
-    m.position.set(Math.cos(a) * r, h / 2 - 1, Math.sin(a) * r);
-    m.rotation.y = rnd() * 3;
-    b.group.add(m);
-    if (night || rnd() > 0.4) {
-      const wm = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.7, h * 0.6), win);
-      wm.position.copy(m.position); wm.position.y = h / 2;
-      wm.lookAt(0, wm.position.y, 0);
-      b.group.add(wm);
+  const facadeMats = [1, 2, 3, 4].map((seed) => {
+    const tex = buildingFacadeTexture(seed, night);
+    return new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: night ? 0xffb85c : 0xffaa4c,
+      emissiveMap: tex,
+      emissiveIntensity: night ? 1.35 : 0.48,
+      roughness: 0.78,
+      metalness: 0.12,
+    });
+  });
+  const roofMat = new THREE.MeshStandardMaterial({ color: night ? 0x191c28 : 0x3d2e2a, roughness: 0.88, metalness: 0.15 });
+  const detailMat = new THREE.MeshStandardMaterial({ color: night ? 0x141722 : 0x2a201e, roughness: 0.72, metalness: 0.45 });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
+
+  // Outer 360-degree urban ring
+  for (let i = 0; i < 42; i++) {
+    const a = (i / 42) * Math.PI * 2;
+    // Leave the hero open sunset corridor (around +Z) to be framed by the curated vista below
+    if (!night && Math.sin(a) > 0.78 && Math.abs(Math.cos(a)) < 0.48) continue;
+    const r = 44 + rnd() * 20;
+    const w = 5.5 + rnd() * 6.5, h = 10 + rnd() * 22, d = 5.5 + rnd() * 6.5;
+    buildTower(b, Math.cos(a) * r, -3.5, Math.sin(a) * r, w, h, d, facadeMats[i % facadeMats.length], roofMat, detailMat, beaconMat, rnd);
+  }
+}
+
+function buildAlleySunsetVista(b) {
+  let s = 31;
+  const rnd = () => { s = (s * 16807) % 2147483647; return s / 2147483647; };
+  const nearMats = [11, 12, 13].map((seed) => {
+    const tex = buildingFacadeTexture(seed, false);
+    return new THREE.MeshStandardMaterial({
+      map: tex,
+      emissive: 0xffa64a,
+      emissiveMap: tex,
+      emissiveIntensity: 0.55,
+      roughness: 0.76,
+      metalness: 0.14,
+    });
+  });
+  const farMats = [21, 22].map((seed) => {
+    const tex = buildingFacadeTexture(seed, false);
+    return new THREE.MeshStandardMaterial({
+      color: 0xb9856a,
+      map: tex,
+      emissive: 0xffa858,
+      emissiveMap: tex,
+      emissiveIntensity: 0.35,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
+  });
+  const roofMat = new THREE.MeshStandardMaterial({ color: 0x3b2c28, roughness: 0.88, metalness: 0.18 });
+  const detailMat = new THREE.MeshStandardMaterial({ color: 0x261d1c, roughness: 0.65, metalness: 0.5 });
+  const beaconMat = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
+
+  // Curated 3-depth-band golden-hour city skyline framed through the open alley railing (+Z)
+  // Leaves a low valley in the center (x around 0..3) so the blazing golden sunset sun pours directly down the alley!
+  const nearBand = [
+    [-14.5, 16.5, 27, 7.2, 7.5],
+    [-8.2, 11.2, 30, 5.8, 6.2],
+    [-3.6, 5.6, 33, 4.6, 5.2],
+    [5.8, 7.4, 31, 5.4, 6.0],
+    [11.8, 13.8, 28, 6.8, 7.0],
+    [18.0, 17.5, 26, 7.5, 7.5],
+  ];
+  nearBand.forEach(([x, h, z, w, d], i) =>
+    buildTower(b, x, -4.5, z, w, h, d, nearMats[i % nearMats.length], roofMat, detailMat, beaconMat, rnd)
+  );
+
+  const midBand = [
+    [-17.5, 22.0, 44, 8.5, 8.0],
+    [-10.2, 15.8, 46, 7.0, 7.2],
+    [-4.8, 9.2, 49, 6.2, 6.4],
+    [1.8, 7.0, 51, 5.8, 6.0],
+    [8.2, 13.5, 47, 7.2, 7.0],
+    [15.2, 19.8, 44, 8.0, 7.8],
+  ];
+  midBand.forEach(([x, h, z, w, d], i) =>
+    buildTower(b, x, -5.0, z, w, h, d, nearMats[(i + 1) % nearMats.length], roofMat, detailMat, beaconMat, rnd)
+  );
+
+  const farBand = [
+    [-22, 29, 66, 10, 9],
+    [-13, 23, 68, 9, 9],
+    [-5, 16, 72, 8.5, 8],
+    [9, 19, 70, 9.5, 8],
+    [19, 27, 65, 10, 9],
+  ];
+  farBand.forEach(([x, h, z, w, d], i) =>
+    buildTower(b, x, -6.0, z, w, h, d, farMats[i % farMats.length], roofMat, detailMat, beaconMat, rnd)
+  );
+
+  // Layered warm golden-hour sunset sun & atmospheric glow (soft radial sprite planes — no flat orange ball!)
+  const glowTex = sunGlowTexture();
+  const sunGlow = new THREE.Mesh(
+    new THREE.PlaneGeometry(34, 34),
+    new THREE.MeshBasicMaterial({ map: glowTex, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, fog: false })
+  );
+  sunGlow.position.set(1.6, 6.8, 62);
+  sunGlow.rotation.y = Math.PI;
+  b.group.add(sunGlow);
+
+  // Soft golden horizon haze veil between mid & far skyline bands
+  const hazeTex = canvasTexture(256, 128, (g, w, h) => {
+    const grd = g.createLinearGradient(0, h, 0, 0);
+    grd.addColorStop(0.0, "rgba(255,152,72,0.42)");
+    grd.addColorStop(0.5, "rgba(255,176,98,0.16)");
+    grd.addColorStop(1.0, "rgba(255,190,120,0.0)");
+    g.fillStyle = grd;
+    g.fillRect(0, 0, w, h);
+  });
+  const hazePlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(68, 22),
+    new THREE.MeshBasicMaterial({ map: hazeTex, transparent: true, depthWrite: false, fog: false, side: THREE.DoubleSide })
+  );
+  hazePlane.position.set(0, 6.5, 56);
+  b.group.add(hazePlane);
+}
+
+// ---------------- Procedural Alley Architectural Detail (non-colliding visual polish) ----------------
+function addAlleyArchitecturalDetail(b) {
+  const stoneMat = new THREE.MeshStandardMaterial({ color: 0x50463e, roughness: 0.88, metalness: 0.05 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x262426, roughness: 0.55, metalness: 0.72 });
+  const rustPipeMat = new THREE.MeshStandardMaterial({ color: 0x5e3b28, roughness: 0.72, metalness: 0.55 });
+  const winGlassMat = new THREE.MeshStandardMaterial({ color: 0x261d1c, emissive: 0xffb868, emissiveIntensity: 0.22, roughness: 0.14, metalness: 0.85 });
+  const winWarmMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, emissive: 0xffbe66, emissiveIntensity: 0.95, roughness: 0.2, metalness: 0.5 });
+
+  // 1. Wall top stone coping ledges & horizontal stringcourses along left and right brick walls
+  b.place(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.18, 31.6), stoneMat), -4.9, 7.06, 0, 0, 0, 0, true);
+  b.place(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.12, 31.4), stoneMat), -4.85, 3.65, 0, 0, 0, 0, false);
+  b.place(new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.16, 9.8), stoneMat), 4.9, 3.46, -10.85, 0, 0, 0, true);
+  b.place(new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.16, 7.8), stoneMat), 4.9, 3.46, 11.85, 0, 0, 0, true);
+
+  // 2. Recessed upper-story apartment windows along the left brick wall (y = 4.9)
+  for (const [wz, lit] of [[-11.2, false], [-6.4, true], [-1.6, false], [3.8, true], [8.6, false], [12.8, true]]) {
+    // Window frame & sill
+    b.place(new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.38, 1.12), ironMat), -4.58, 4.9, wz);
+    b.place(new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.22, 0.96), lit ? winWarmMat : winGlassMat), -4.54, 4.9, wz);
+    // Horizontal mullion bar
+    b.place(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.05, 1.06), ironMat), -4.55, 4.9, wz);
+    // Stone sill underneath
+    b.place(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.10, 1.28), stoneMat), -4.54, 4.18, wz, 0, 0, 0, true);
+  }
+
+  // 3. Vertical metal drain pipes & horizontal conduit runs with wall brackets
+  for (const [px, pz, ph] of [[-4.54, -8.2, 6.9], [-4.54, 0.55, 6.9], [-4.54, 7.0, 6.9], [4.54, -9.8, 3.4], [4.54, 11.1, 3.4]]) {
+    b.place(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, ph, 10), rustPipeMat), px, ph / 2, pz, 0, 0, 0, true);
+    for (let by = 0.8; by < ph; by += 1.8) {
+      b.place(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.14), ironMat), px + (px < 0 ? -0.05 : 0.05), by, pz);
     }
   }
+  // Horizontal conduit pipe along left wall
+  const hPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 28, 8), ironMat);
+  hPipe.rotation.x = Math.PI / 2;
+  b.place(hPipe, -4.54, 3.55, 0);
+
+  // 4. Multi-strand thin catenary utility cable bundles with porcelain insulators
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x151418, roughness: 0.7, metalness: 0.3 });
+  const insulMat = new THREE.MeshStandardMaterial({ color: 0xdcd6cc, roughness: 0.3, metalness: 0.1 });
+  const bundles = [
+    [-3.2, -1.8, 5.45, 0.55],
+    [1.4, 2.8, 5.7, 0.62],
+    [5.8, 4.9, 5.2, 0.48],
+    [9.8, 10.8, 5.75, 0.68],
+    [13.1, 12.5, 5.25, 0.42],
+  ];
+  for (const [z1, z2, yTop, sag] of bundles) {
+    for (let strand = 0; strand < 2; strand++) {
+      const dy = strand * 0.14;
+      const curve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(-4.58, yTop - dy, z1 + strand * 0.08),
+        new THREE.Vector3(0.1, yTop - dy - sag - strand * 0.06, (z1 + z2) * 0.5),
+        new THREE.Vector3(4.78, yTop + 0.15 - dy, z2 - strand * 0.06)
+      );
+      b.place(new THREE.Mesh(new THREE.TubeGeometry(curve, 18, 0.0085, 5, false), cableMat));
+    }
+    b.place(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.12, 8), insulMat), -4.52, yTop, z1, 0, 0, Math.PI / 2);
+  }
+
+  // 5. Baseboard damp grime / moss strips along both alley walls (soft alpha decals)
+  const grimeTex = grimeStripTexture();
+  const grimeMat = new THREE.MeshStandardMaterial({ map: grimeTex, transparent: true, roughness: 0.92, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 });
+  b.place(new THREE.Mesh(new THREE.PlaneGeometry(31.0, 0.65), grimeMat), -4.58, 0.32, 0, 0, Math.PI / 2, 0);
+  b.place(new THREE.Mesh(new THREE.PlaneGeometry(9.6, 0.58), grimeMat), 4.58, 0.29, -10.85, 0, -Math.PI / 2, 0);
+  b.place(new THREE.Mesh(new THREE.PlaneGeometry(7.6, 0.58), grimeMat), 4.58, 0.29, 11.85, 0, -Math.PI / 2, 0);
 }
 
 export function buildMap(id, scene, models) {
@@ -196,8 +496,8 @@ export function buildMap(id, scene, models) {
 // ---------------- Rooftop Alley ----------------
 function buildAlley(b, data) {
   b.bounds = { minX: -4.3, maxX: 11.2, minZ: -15.3, maxZ: 15.3 };
-  // ground
-  b.box("concrete", 9.2, 0.2, 31.4, 0, -0.1, 0, 0, false);
+  // ground (with procedural wet reflective puddles in ULTRA+ WebGPU!)
+  b.box("concrete", 9.2, 0.2, 31.4, 0, -0.1, 0, 0, false, { wetPuddles: true });
   b.floor(-4.6, 4.6, -15.7, 15.7, 0);
   // left brick wall (x=-4.6) with building mass behind
   b.box("brick", 0.6, 7, 31.4, -4.9, 3.5, 0);
@@ -205,29 +505,17 @@ function buildAlley(b, data) {
   // right wall lower section (building under rooftop), z from -15.7..-6 and 8..15.7 solid brick; middle has stair opening
   b.box("brick", 0.6, 3.4, 9.7, 4.9, 1.7, -10.85);
   b.box("brick", 0.6, 3.4, 7.7, 4.9, 1.7, 11.85);
-  // far end open rooftop railing overlooking blazing golden sunset + city skyline!
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.52, metalness: 0.78 });
+  // far end open rooftop railing overlooking blazing golden sunset + procedural city skyline
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.45, metalness: 0.82 });
   b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.08, 0.08), railMat), 0, 1.08, 15.55);
   b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.05, 0.05), railMat), 0, 0.55, 15.55);
   b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.22, 0.26), new THREE.MeshStandardMaterial({ color: 0x3b3836, roughness: 0.9 })), 0, 0.11, 15.58);
   for (let rx = -4.5; rx <= 4.51; rx += 0.45) {
     b.place(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 8), railMat), rx, 0.55, 15.55);
   }
-  // Blazing golden sunset sun + layered warm halo directly at the open end of the alley
-  const sunDiscMat = new THREE.MeshBasicMaterial({ color: 0xfff5d4, fog: false });
-  b.place(new THREE.Mesh(new THREE.SphereGeometry(2.4, 24, 24), sunDiscMat), 1.4, 5.8, 52);
-  const sunHaloMat = new THREE.MeshBasicMaterial({ color: 0xffa447, transparent: true, opacity: 0.36, fog: false, depthWrite: false });
-  b.place(new THREE.Mesh(new THREE.SphereGeometry(7.8, 24, 24), sunHaloMat), 1.4, 5.8, 53);
-  // Overhead sagging power & utility cables criss-crossing the alley
-  const cableMat = new THREE.MeshBasicMaterial({ color: 0x161418 });
-  for (const [z1, z2, yTop, sag] of [[-4, -2, 5.2, 0.65], [1, 3.2, 5.5, 0.7], [5.5, 4.0, 5.0, 0.55], [9.5, 11.2, 5.6, 0.75], [13.0, 12.2, 5.1, 0.5]]) {
-    const curve = new THREE.QuadraticBezierCurve3(
-      new THREE.Vector3(-4.6, yTop, z1),
-      new THREE.Vector3(0.2, yTop - sag, (z1 + z2) * 0.5),
-      new THREE.Vector3(4.8, yTop + 0.2, z2)
-    );
-    b.place(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.016, 6, false), cableMat));
-  }
+  // Procedural architectural details (ledges, windows, drain pipes, cable bundles, baseboard grime)
+  addAlleyArchitecturalDetail(b);
+
   // High-density props: rusty industrial pipes, lush potted plants, AC units, hero lantern & right-wall graffiti
   b.prop("pipes", -4.45, 0, -0.05, 0, 1.05, [0.25, 0.12, 3.4]);
   b.prop("pipes", 4.32, 0, -1.2, Math.PI, 1.18, [0.28, 0.14, 3.8]);
@@ -251,7 +539,6 @@ function buildAlley(b, data) {
     b.box("concrete", 1.5, y, 8 / steps, 3.75, y / 2, z, 0, false);
   }
   b.floor(3.0, 4.6, -6, 2, 0, { axis: "z", z0: -6, z1: 2, y0: 0, y1: 3.4 });
-  // stair side rail
   // rooftop slab (x 4.6..11.5, z -8..10) at y=3.4
   b.box("tiles", 6.9, 0.3, 18, 8.05, 3.25, 1, 0, false);
   b.floor(4.6, 11.5, -8, 10, 3.4);
@@ -259,8 +546,7 @@ function buildAlley(b, data) {
   b.box("brick", 0.4, 1.0, 18, 11.5, 3.9, 1);
   b.box("brick", 6.9, 1.0, 0.4, 8.05, 3.9, 10);
   b.box("brick", 6.9, 1.0, 0.4, 8.05, 3.9, -8);
-  b.box("brick", 0.4, 1.0, 6.0, 4.6, 3.9, -5, 0); // railing edge near stair top? keep
-  // building wall above rooftop on right? back wall of rooftop
+  b.box("brick", 0.4, 1.0, 6.0, 4.6, 3.9, -5, 0);
   // fill under rooftop so nobody walks there
   b.box("brick", 6.9, 3.1, 18, 8.05, 1.55, 1, 0, true);
 
@@ -304,37 +590,20 @@ function buildAlley(b, data) {
   b.graffiti(-4.55, 2.2, 12.0, Math.PI / 2, 1);
   b.graffiti(4.55, 2.0, -12.5, -Math.PI / 2, 2, 2.0, 1.0);
   b.graffiti(-4.55, 2.4, -5.6, Math.PI / 2, 3, 2.0, 1.0);
-  // lanterns
+  // lanterns casting warm local point lights
   for (const [x, y, z] of [[-4.0, 3.1, -2.0], [-4.0, 3.1, 5.0], [4.0, 3.1, -6.5], [4.0, 3.1, 7.0], [-4.0, 3.1, 10.5], [6.5, 5.6, 9.4]]) b.lantern(x, y, z);
   b.sign(4.05, 3.0, 10.6, -Math.PI / 2, "小路");
   b.sign(-4.05, 3.2, 0.2, Math.PI / 2, "灯");
-  // overhead wires
-  const wireMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 });
-  for (let i = 0; i < 3; i++) {
-    const w = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 9.2, 6), wireMat);
-    w.rotation.z = Math.PI / 2; w.position.set(0, 5.2 + i * 0.3, -4 + i * 5);
-    b.group.add(w);
-  }
+
   skyline(b, false);
-  // Layered Tokyo/Osaka sunset skyline silhouettes visible directly through the open alley end
-  const silMat = new THREE.MeshStandardMaterial({ color: 0x3b2b29, roughness: 0.92, metalness: 0.08 });
-  const silFar = new THREE.MeshStandardMaterial({ color: 0x6b4b3d, roughness: 0.95, metalness: 0.05 });
-  const winMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
-  const sils = [[-15, 14, 29, 8, 9, silMat], [-7, 7.2, 34, 6.5, 7, silMat], [0.5, 5.2, 37, 7.5, 6.5, silFar], [8.5, 8.5, 33, 7, 8, silMat], [17, 15, 28, 9, 9, silMat], [-11, 13, 45, 9, 8, silFar], [6.5, 9.5, 47, 9, 8, silFar], [15, 17, 43, 10, 8, silFar]];
-  for (const [sx, sh, sz, sw, sd, sm] of sils) {
-    b.place(new THREE.Mesh(new THREE.BoxGeometry(sw, sh, sd), sm), sx, sh / 2 - 2.2, sz);
-    b.place(new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.65, 1.6, 10), sm), sx + sw * 0.2, sh - 1.4, sz);
-    for (let wy = 2.5; wy < sh - 2.2; wy += 2.5) {
-      if ((Math.abs(sx + wy) % 3) < 1.5) b.place(new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.7), winMat), sx + (wy % 2 - 0.5) * 1.6, wy, sz - sd / 2 - 0.03, 0, Math.PI, 0);
-    }
-  }
+  buildAlleySunsetVista(b);
 
   data.seekerSpawn.set(0, 0, -13.6);
   data.dareCenter = new THREE.Vector3(0, 0, -13.6);
   data.exit = new THREE.Vector3(0, 0, 14.6);
   for (let i = 0; i < 9; i++) data.hiderSpawns.push(new THREE.Vector3(-2.5 + (i % 5) * 1.2, 0, -10 + Math.floor(i / 5) * 1.2));
 
-  // hiding spots: position, facing (ry so back is toward wall), pose
+  // hiding spots: position, facing (ry so back is toward wall), pose (unchanged)
   b.spot(-4.36, 0, -1.0, Math.PI / 2, "wall", "brick");
   b.spot(-4.36, 0, 6.0, Math.PI / 2, "wall", "brick");
   b.spot(-4.36, 0, 9.8, Math.PI / 2, "wall", "moss");

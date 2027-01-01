@@ -1,8 +1,8 @@
-// Urban Camo v1.1.0 — gameplay, bots, UI, networking
-import { THREE, GLTFLoader, RGBELoader, MATS, MAT_BY_ID, TEX, loadTextures, makeTriplanarMaterial, applyPaint, triplanarColor, createPost, resizePost, renderPost, POSES, POSE_BY_ID, rigFromScene, applyPose, AudioMan } from "./render.js";
+// Urban Camo v1.2.0 — gameplay, bots, UI, networking, WebGPU ULTRA+ tier
+import { THREE, GLTFLoader, RGBELoader, MATS, MAT_BY_ID, TEX, loadTextures, makeTriplanarMaterial, applyPaint, triplanarColor, createPost, resizePost, renderPost, POSES, POSE_BY_ID, rigFromScene, applyPose, AudioMan, setRenderBackend, getRenderBackend, createWebGLVolumetricShafts, createWebGLAmbientLife } from "./render.js";
 import { MAPS, buildMap } from "./maps.js";
 
-const VERSION = "1.1.0";
+const VERSION = "1.2.0";
 const MP_BASE = "https://urban-camo-mp.boring-hub.workers.dev";
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,7 +28,10 @@ const store = {
 };
 const isMobile = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 if (isMobile) document.body.classList.add("touch");
-let gfx = store.get("urbanCamo_gfx", window.innerWidth >= 900 && !isMobile ? "ULTRA" : "STD");
+let webgpuSupported = false;
+let webgpuSoftware = false;
+let gpuMod = null;
+let gfx = store.get("urbanCamo_gfx", "");
 let zoom = store.get("urbanCamo_zoom", 1);
 
 const DEFAULT_KEYS = { forward: "KeyW", back: "KeyS", left: "KeyA", right: "KeyD", sample: "KeyE", dropper: "KeyQ", pose: "KeyR", lock: "KeyF", scan: "KeyE", pulse: "KeyT", view: "KeyV", jump: "Space", zoomin: "Equal", zoomout: "Minus" };
@@ -46,40 +49,206 @@ const settings = {
 
 const audio = new AudioMan();
 
-// ---------------- renderer / scene ----------------
-const canvas = $("gameCanvas");
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.0;
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// ---------------- renderer / scene (WebGL + WebGPU ULTRA+ tier) ----------------
+let canvas = $("gameCanvas");
+let renderer = null;
+let activeBackend = null; // "webgpu" | "webgl"
+let hdrTex = null;
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(0xa66c46, 0.014);
 const camera = new THREE.PerspectiveCamera(62, 1, 0.08, 300);
 let post = null;
-
-function applyGfx() {
-  const ultra = gfx === "ULTRA";
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ultra ? 1.75 : 1.25));
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  if (sun) {
-    const s = ultra ? 2048 : 1024;
-    sun.shadow.mapSize.set(s, s);
-    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
-  }
-  if (ultra && !post) { try { post = createPost(renderer); } catch (e) { post = null; } }
-  resizePost(post, gfx);
-  document.querySelectorAll("#gfxLabel, .gfxName").forEach((e) => (e.textContent = gfx));
-  store.set("urbanCamo_gfx", gfx);
-}
+let webgpuPost = null;
+let ambientLife = null;
+let volumetricShafts = null;
+let dynResScale = 1.0;
+let gfxBusy = false;
 let sun = null, hemi = null;
+
+function bindCanvasListeners(el) {
+  el.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && e.clientX < window.innerWidth * 0.4) return; dragging = true; lastPX = e.clientX; lastPY = e.clientY; audio.ensure(); });
+  el.addEventListener("wheel", (e) => { setZoom(zoom * (e.deltaY > 0 ? 1.08 : 0.92)); e.preventDefault(); }, { passive: false });
+}
+
+function replaceCanvas() {
+  const old = $("gameCanvas");
+  const fresh = document.createElement("canvas");
+  fresh.id = "gameCanvas";
+  old.replaceWith(fresh);
+  canvas = fresh;
+  bindCanvasListeners(canvas);
+  return canvas;
+}
+
+async function detectWebGPU() {
+  try {
+    if (typeof navigator === "undefined" || !navigator.gpu) return false;
+    const adapter = await navigator.gpu.requestAdapter();
+    if (!adapter) return false;
+    const forceWgpu = new URLSearchParams(location.search).get("forceWebGPU") === "1";
+    webgpuSoftware = !!(adapter.isFallbackAdapter || (adapter.info && /swiftshader|llvmpipe|software/i.test((adapter.info.architecture || "") + " " + (adapter.info.description || ""))));
+    // Reject software/fallback WebGPU adapters automatically so browsers without hardware WebGPU stay fast on WebGL
+    if (webgpuSoftware && !forceWgpu) {
+      console.info("Software WebGPU adapter detected; falling back to WebGL.");
+      return false;
+    }
+    gpuMod = await import("./webgpu.js");
+    return true;
+  } catch (e) {
+    console.warn("WebGPU unavailable, falling back to WebGL:", e && e.message);
+    gpuMod = null;
+    return false;
+  }
+}
+
+function updateEnvForRenderer() {
+  if (!hdrTex || !renderer) return;
+  try {
+    if (activeBackend === "webgpu" && gpuMod) {
+      const skyTex = gpuMod.createGoldenHourSkyTexture(G.mapId || "alley");
+      const pmrem = new gpuMod.THREE_GPU.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromEquirectangular(skyTex).texture;
+      pmrem.dispose();
+      scene.background = skyTex;
+      scene.backgroundBlurriness = 0.02;
+    } else {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromEquirectangular(hdrTex).texture;
+      scene.background = hdrTex;
+      scene.backgroundBlurriness = 0.02;
+      pmrem.dispose();
+    }
+  } catch (e) {
+    scene.background = hdrTex;
+  }
+}
+
+function disposeWebGPUExtras() {
+  if (webgpuPost) { try { webgpuPost.dispose(); } catch (_) {} webgpuPost = null; }
+  if (ambientLife) { try { ambientLife.dispose(); } catch (_) {} ambientLife = null; }
+  if (volumetricShafts) { try { volumetricShafts.dispose(); } catch (_) {} volumetricShafts = null; }
+}
+
+function attachWebGPUExtras(mapId) {
+  disposeWebGPUExtras();
+  if (activeBackend === "webgpu" && gpuMod && renderer) {
+    try { webgpuPost = gpuMod.createWebGPUPost(renderer, scene, camera); }
+    catch (e) { console.warn("WebGPU PostProcessing fallback:", e); webgpuPost = null; }
+    try { volumetricShafts = gpuMod.createVolumetricShafts(scene, mapId); } catch (_) { volumetricShafts = null; }
+    try { ambientLife = gpuMod.createAmbientLife(scene, mapId); } catch (_) { ambientLife = null; }
+  } else if (gfx === "ULTRA") {
+    try { volumetricShafts = createWebGLVolumetricShafts(scene, mapId); } catch (_) { volumetricShafts = null; }
+    try { ambientLife = createWebGLAmbientLife(scene, mapId); } catch (_) { ambientLife = null; }
+  }
+}
+
+async function initRendererForBackend(wantWebGPU) {
+  const targetBackend = wantWebGPU && webgpuSupported && gpuMod ? "webgpu" : "webgl";
+  if (renderer && activeBackend === targetBackend) return;
+
+  disposeWebGPUExtras();
+  if (post) {
+    try { post.sceneRT.dispose(); post.bloomRT1.dispose(); post.bloomRT2.dispose(); } catch (_) {}
+    post = null;
+  }
+  if (renderer) {
+    try { renderer.dispose(); } catch (_) {}
+    renderer = null;
+    replaceCanvas();
+  }
+
+  if (targetBackend === "webgpu") {
+    try {
+      renderer = await gpuMod.createWebGPURenderer(canvas, {
+        onDeviceLost: () => {
+          console.warn("WebGPU device lost; falling back to WebGL ULTRA.");
+          webgpuSupported = false;
+          gfx = window.innerWidth >= 900 && !isMobile ? "ULTRA" : "STD";
+          applyGfx();
+        }
+      });
+      activeBackend = "webgpu";
+      setRenderBackend("webgpu", gpuMod);
+    } catch (e) {
+      console.warn("WebGPURenderer init failed, falling back to WebGL:", e);
+      webgpuSupported = false;
+      gfx = window.innerWidth >= 900 && !isMobile ? "ULTRA" : "STD";
+      replaceCanvas();
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+      activeBackend = "webgl";
+      setRenderBackend("webgl", null);
+    }
+  } else {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+    activeBackend = "webgl";
+    setRenderBackend("webgl", null);
+  }
+
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.02;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  updateEnvForRenderer();
+}
+
+async function applyGfx() {
+  if (gfxBusy) return;
+  gfxBusy = true;
+  try {
+    if (gfx === "ULTRA+" && !webgpuSupported) gfx = window.innerWidth >= 900 && !isMobile ? "ULTRA" : "STD";
+    const wantWebGPU = gfx === "ULTRA+";
+    const prevBackend = activeBackend;
+    await initRendererForBackend(wantWebGPU);
+    const backendChanged = prevBackend && prevBackend !== activeBackend;
+
+    const ultraPlus = activeBackend === "webgpu" && gfx === "ULTRA+";
+    const ultra = gfx === "ULTRA";
+    dynResScale = 1.0;
+    const baseDpr = ultraPlus ? Math.min(window.devicePixelRatio || 1, 1.5) : Math.min(window.devicePixelRatio || 1, ultra ? 1.75 : 1.25);
+    renderer.setPixelRatio(baseDpr);
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    if (sun) {
+      const s = ultraPlus ? (webgpuSoftware ? 2048 : 4096) : ultra ? 2048 : 1024;
+      sun.shadow.mapSize.set(s, s);
+      if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+      sun.shadow.radius = ultraPlus ? 3.5 : 2.0;
+    }
+
+    if (backendChanged && assetsReady && G.mapId) {
+      // Rebuild map & rigs so all triplanar materials match the new backend
+      const savedPlayers = G.players.slice();
+      loadMap(G.mapId);
+      for (const p of savedPlayers) {
+        p.rig = null;
+        ensureRig(p);
+      }
+    } else if (ultraPlus && assetsReady) {
+      if (!webgpuPost) attachWebGPUExtras(G.mapId || "alley");
+    } else {
+      if (ultra) {
+        if (!post) { try { post = createPost(renderer); } catch (e) { post = null; } }
+        if (assetsReady && !ambientLife) attachWebGPUExtras(G.mapId || "alley");
+      } else {
+        disposeWebGPUExtras();
+      }
+      resizePost(post, gfx);
+    }
+
+    if (G.mapId) setLighting(G.mapId);
+    document.querySelectorAll("#gfxLabel, .gfxName").forEach((e) => (e.textContent = gfx));
+    store.set("urbanCamo_gfx", gfx);
+  } finally {
+    gfxBusy = false;
+  }
+}
 
 function resize() {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  resizePost(post, gfx);
+  if (renderer) renderer.setSize(window.innerWidth, window.innerHeight);
+  if (activeBackend === "webgl") resizePost(post, gfx);
 }
 window.addEventListener("resize", resize);
 
@@ -88,31 +257,35 @@ const models = {};
 let assetsReady = false;
 async function loadAll() {
   const setLoad = (p, t) => { $("loadBar").style.width = Math.round(p * 100) + "%"; if (t) $("loadText").textContent = t; };
-  setLoad(0.05, "Loading HD textures");
-  await loadTextures((p) => setLoad(0.05 + p * 0.45));
+  setLoad(0.03, "Checking graphics engine");
+  webgpuSupported = await detectWebGPU();
+  if (!gfx || (gfx === "ULTRA+" && !webgpuSupported)) {
+    gfx = (!isMobile && window.innerWidth >= 900) ? (webgpuSupported ? "ULTRA+" : "ULTRA") : "STD";
+  }
+  await initRendererForBackend(gfx === "ULTRA+");
+
+  setLoad(0.08, "Loading HD textures");
+  await loadTextures((p) => setLoad(0.08 + p * 0.42));
   setLoad(0.5, "Loading golden-hour sky");
-  const hdr = await new Promise((res, rej) => new RGBELoader().load("./assets/hdri/venice_sunset.hdr", res, undefined, rej));
-  hdr.mapping = THREE.EquirectangularReflectionMapping;
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromEquirectangular(hdr).texture;
-  scene.background = hdr;
-  scene.backgroundBlurriness = 0.02;
-  pmrem.dispose();
+  hdrTex = await new Promise((res, rej) => new RGBELoader().load("./assets/hdri/venice_sunset.hdr", res, undefined, rej));
+  hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+  updateEnvForRenderer();
+
   setLoad(0.65, "Loading 3D models");
   const gl = new GLTFLoader();
   const names = ["hider", "seeker", "vending_machine", "lantern", "plant_pot", "pipes", "crate", "ac_unit", "barrel", "stall", "bench", "washer", "trash_bin", "water_tank"];
   let n = 0;
   await Promise.all(names.map((nm) => new Promise((res, rej) => gl.load(`./assets/models/${nm}.glb`, (g) => { models[nm] = g.scene; n++; setLoad(0.65 + (n / names.length) * 0.3); res(); }, undefined, rej))));
-  sun = new THREE.DirectionalLight(0xffc48a, 3.2);
-  sun.position.set(-14, 9, -18);
+  sun = new THREE.DirectionalLight(0xffb46b, 3.8);
+  sun.position.set(9, 5.8, 24);
   sun.castShadow = true;
   sun.shadow.camera.left = -24; sun.shadow.camera.right = 24; sun.shadow.camera.top = 24; sun.shadow.camera.bottom = -24;
   sun.shadow.camera.near = 1; sun.shadow.camera.far = 80;
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03;
+  sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.025;
   sun.target.position.set(0, 0, 0);
   scene.add(sun); scene.add(sun.target);
   hemi = new THREE.HemisphereLight(0xffb878, 0x263858, 0.62); scene.add(hemi);
-  applyGfx();
+  await applyGfx();
   resize();
   assetsReady = true;
   setLoad(1, "Ready");
@@ -163,9 +336,11 @@ function clearMap() {
 
 function setLighting(mapId) {
   if (mapId === "alley") {
-    sun.color.set(0xff963a); sun.intensity = 4.4; sun.position.set(9, 5.8, 24);
-    if (hemi) { hemi.color.set(0xffb878); hemi.groundColor.set(0x263858); hemi.intensity = 0.62; }
-    scene.fog.color.set(0xa66c46); scene.fog.density = 0.014; renderer.toneMappingExposure = 1.02;
+    const up = activeBackend === "webgpu";
+    sun.color.set(up ? 0xff9d47 : 0xff963a); sun.intensity = up ? 4.8 : 4.4; sun.position.set(8.5, 5.2, 24);
+    if (hemi) { hemi.color.set(0xffbc7d); hemi.groundColor.set(0x223354); hemi.intensity = up ? 0.56 : 0.62; }
+    scene.fog.color.set(0xb3744a); scene.fog.density = up ? 0.016 : 0.014;
+    if (renderer) renderer.toneMappingExposure = up ? 1.04 : 1.02;
   } else if (mapId === "market") {
     sun.color.set(0x8fa4ff); sun.intensity = 0.75; sun.position.set(-10, 18, -10);
     if (hemi) { hemi.color.set(0x8fa8ff); hemi.groundColor.set(0x1f182c); hemi.intensity = 0.55; }
@@ -182,6 +357,8 @@ function loadMap(mapId) {
   G.mapId = mapId;
   G.map = buildMap(mapId, scene, models);
   setLighting(mapId);
+  if (activeBackend === "webgpu") updateEnvForRenderer();
+  attachWebGPUExtras(mapId);
 }
 
 // ---------------- character visuals ----------------
@@ -268,10 +445,10 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => pressed.delete(e.code));
 let dragging = false, lastPX = 0, lastPY = 0;
-canvas.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && e.clientX < window.innerWidth * 0.4) return; dragging = true; lastPX = e.clientX; lastPY = e.clientY; audio.ensure(); });
+bindCanvasListeners(canvas);
 window.addEventListener("pointermove", (e) => { if (!dragging) return; camYaw -= (e.clientX - lastPX) * 0.005; camPitch = clamp(camPitch + (e.clientY - lastPY) * 0.004, -0.6, 1.1); lastPX = e.clientX; lastPY = e.clientY; });
 window.addEventListener("pointerup", () => { dragging = false; });
-canvas.addEventListener("wheel", (e) => { setZoom(zoom * (e.deltaY > 0 ? 1.08 : 0.92)); e.preventDefault(); }, { passive: false });
+
 function setZoom(z) { zoom = clamp(z, 0.55, 2.0); store.set("urbanCamo_zoom", zoom); }
 
 // touch sticks
@@ -490,7 +667,9 @@ function doScan() {
   audio.scan();
   if (me.rig) {
     const bm = me.rig.root.getObjectByName("scannerBeam");
-    if (bm && bm.material) { bm.material.opacity = 0.52; setTimeout(() => { if (bm.material) bm.material.opacity = 0.18; }, 420); }
+    if (bm && bm.material) { bm.material.opacity = 0.58; setTimeout(() => { if (bm.material) bm.material.opacity = 0.16; }, 420); }
+    const sl = me.rig.root.getObjectByName("scannerLight");
+    if (sl) { sl.intensity = 8.5; setTimeout(() => { if (sl) sl.intensity = 1.2; }, 420); }
   }
   if (pick.player && pick.player.pos.distanceTo(me.pos) < 8.0 && pick.player.role === "hider" && !pick.player.found && !pick.player.escaped) {
     if (G.online) net.send({ type: "tag", target: pick.player.id });
@@ -1135,7 +1314,7 @@ $("btnBugSend").onclick = () => {
   $("bugThanks").classList.remove("hidden");
   setTimeout(() => { $("bugThanks").classList.add("hidden"); $("bugNote").value = ""; showOverlay("pauseOverlay"); }, 1200);
 };
-function toggleGfx() { gfx = gfx === "ULTRA" ? "STD" : "ULTRA"; applyGfx(); }
+function toggleGfx() { const order = webgpuSupported ? ["STD", "ULTRA", "ULTRA+"] : ["STD", "ULTRA"]; gfx = order[(order.indexOf(gfx) + 1) % order.length]; applyGfx(); }
 $("btnGfx").onclick = toggleGfx;
 $("btnGfxMenu").onclick = toggleGfx;
 $("btnMute").onclick = () => { audio.setMuted(!audio.muted); $("btnMute").textContent = audio.muted ? "🔇" : "🔊"; };
@@ -1442,11 +1621,37 @@ function tick() {
     }
   }
 
-  if (gfx === "ULTRA" && post) renderPost(renderer, scene, camera, post);
-  else { renderer.setRenderTarget(null); renderer.render(scene, camera); }
+  if (activeBackend === "webgpu") {
+    if (volumetricShafts) volumetricShafts.update(t);
+    if (ambientLife) ambientLife.update(renderer, dt, t, G.players);
+    if (webgpuPost) webgpuPost.render();
+    else renderer.render(scene, camera);
+  } else if (gfx === "ULTRA" && post) {
+    if (volumetricShafts) volumetricShafts.update(t);
+    if (ambientLife) ambientLife.update(renderer, dt, t, G.players);
+    renderPost(renderer, scene, camera, post);
+  } else if (renderer) {
+    renderer.setRenderTarget(null);
+    renderer.render(scene, camera);
+  }
 
   fpsAcc += dt; fpsN++;
-  if (fpsAcc > 1) { $("fpsPill").textContent = Math.round(fpsN / fpsAcc) + " FPS · " + gfx; fpsAcc = 0; fpsN = 0; }
+  if (fpsAcc > 1) {
+    const fps = Math.round(fpsN / fpsAcc);
+    $("fpsPill").textContent = fps + " FPS · " + gfx;
+    // Dynamic resolution scale for ULTRA+ targeting 60 FPS on desktop GPUs (skip if software-rendered <12 FPS)
+    if (activeBackend === "webgpu" && gfx === "ULTRA+" && fps >= 12) {
+      const baseDpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      if (fps < 48 && dynResScale > 0.78) {
+        dynResScale = Math.max(0.78, dynResScale - 0.08);
+        renderer.setPixelRatio(baseDpr * dynResScale);
+      } else if (fps > 58 && dynResScale < 1.0) {
+        dynResScale = Math.min(1.0, dynResScale + 0.05);
+        renderer.setPixelRatio(baseDpr * dynResScale);
+      }
+    }
+    fpsAcc = 0; fpsN = 0;
+  }
 }
 
 // ---------------- QA API ----------------
@@ -1487,7 +1692,10 @@ window.__URBAN_CAMO_QA__ = {
   renderer: () => renderer,
   G: () => G,
   net: () => net,
-  setGfx(g) { gfx = g; applyGfx(); },
+  async setGfx(g) { gfx = g; await applyGfx(); },
+  get webgpuSupported() { return webgpuSupported; },
+  get backend() { return activeBackend; },
+  birdsState() { return ambientLife ? ambientLife.qaState() : null; },
   endReveal() { showResults(); },
 };
 

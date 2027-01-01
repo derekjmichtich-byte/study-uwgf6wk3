@@ -497,7 +497,7 @@
       {
         "slug": "urban-camo",
         "title": "Urban Camo",
-        "note": "Urban Camo v1.1.0 \u00b7 Upgraded sleek white visor hiders, hooded yellow-raincoat seeker with glowing scanner, golden-hour sunset alley, collapsible mobile Paint Sampler, CPU bots & online rooms!",
+        "note": "Urban Camo v1.2.0 \u00b7 New ULTRA+ WebGPU graphics tier (GTAO, SSR, Bloom, GPU compute pigeons & dust motes), procedural golden-hour city skyline, sculpted raincoat seeker & automatic WebGL fallback!",
         "localPath": "games/urban-camo/index.html"
       }
     ]
