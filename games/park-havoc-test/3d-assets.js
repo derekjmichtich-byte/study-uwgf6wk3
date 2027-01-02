@@ -258,15 +258,30 @@ export class AssetManager3D {
             tick("Baked AO Map");
           })
         );
-        promises.push(
-          fetch("./assets/foliage/leaf_anchors.json").then(r => r.ok ? r.json() : {}).then(j => { this.leafAnchors = j || {}; }).catch(() => {})
-        );
-        for (const k of ["broadleaf", "spreading", "jacaranda", "bush"]) {
-          promises.push(this._loadTex("./assets/foliage/leaf_" + k + ".webp", { isColor: true, wrap: false }).then(t => { if (t) this.leafMaps[k] = t; }));
-        }
-        for (const k of ["brick", "glass", "stone", "concrete"]) {
-          promises.push(this._loadTex("./assets/city/facade_" + k + ".webp", { isColor: true, wrap: false }).then(t => { if (t) this.cityTex[k] = t; }));
-        }
+        promises.push(Promise.all([
+          ...["tree_broadleaf", "tree_spreading", "tree_jacaranda"].map(async (k) => {
+            try {
+              const res = await fetch("./assets/foliage/" + k + "_anchors.json");
+              this.leafAnchors[k] = res.ok ? await res.json() : [];
+            } catch {
+              this.leafAnchors[k] = [];
+            }
+          }),
+          ...[
+            ["tree_broadleaf", "leaf_jacaranda"],
+            ["tree_spreading", "leaf_jacaranda"],
+            ["tree_jacaranda", "leaf_jacaranda"],
+          ].map(([k, file]) =>
+            this._loadTex("./assets/foliage/" + file + ".webp", { isColor: true, wrap: false }).then((t) => {
+              this.leafMaps[k] = t;
+            })
+          ),
+          ...["brick_brown", "brick_red", "brick_church", "brick_tan", "asphalt", "sidewalk", "roof", "brick_brown_n", "asphalt_n"].map((name) =>
+            this._loadTex("./assets/city/" + name + ".webp", { isColor: !name.endsWith("_n") }).then((t) => {
+              this.cityTex[name] = t;
+            })
+          ),
+        ]));
       }
     } else {
       this.envMap = isShip ? this.shipyardEnvMap : this.parkEnvMap;
