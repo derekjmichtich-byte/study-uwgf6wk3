@@ -121,7 +121,7 @@ postPipeline.bodycamEnabled = bodycamFxOn;
 const assetMgr = new AssetManager3D(renderer, gfxTier);
 let assetsReady = false;
 let arena = null;
-let vfx = new Vfx3D(scene, assetMgr);
+let vfx = new Vfx3D(scene, assetMgr, { tier: gfxTier });
 let fpView = null;
 let lastYaw = 0;
 let lastPitch = 0;
@@ -282,13 +282,13 @@ function removeActor(id) {
 
 function clearWorld() {
   for (const id of Array.from(state.actors.keys())) removeActor(id);
-  for (const pr of state.projectiles) scene.remove(pr.mesh);
+  for (const pr of state.projectiles) releaseProjectileMesh(pr.mesh);
   state.projectiles = [];
   state.pendingEvents = [];
   if (arena) arena.dispose();
   if (vfx) vfx.dispose();
   arena = new ParkArena3D(scene, assetMgr, { tier: gfxTier });
-  vfx = new Vfx3D(scene, assetMgr);
+  vfx = new Vfx3D(scene, assetMgr, { tier: gfxTier });
 }
 
 // ---- Networking (16P Online 3D FFA) ----
@@ -616,7 +616,7 @@ function triggerBlast(attacker, x, y, z, radius, craterDepth, dmg, color, moveNa
 }
 
 // ---- Hitscan Ray & Projectile Spawning ----
-function castRayAttack(attacker, origin, dir, maxRange, dmg, color, radius, moveName, isRail = false, remoteVisualOnly = false) {
+function castRayAttack(attacker, origin, dir, maxRange, dmg, color, radius, moveName, isRail = false, remoteVisualOnly = false, visualOrigin = null, isPellet = false) {
   let bestDist = maxRange;
   let hitActor = null;
   let hitProp = null;
@@ -669,37 +669,66 @@ function castRayAttack(attacker, origin, dir, maxRange, dmg, color, radius, move
   const end = new THREE.Vector3().copy(origin).addScaledVector(dir, bestDist);
 
   if (isRail) {
-    vfx.spawnOrbitalRailshot(origin, end);
+    vfx.spawnOrbitalRailshot(visualOrigin || origin, end);
     if (!remoteVisualOnly) {
       triggerBlast(attacker, end.x, end.y, end.z, 8.5, 3.0, dmg, "#22d3ee", moveName, false);
     }
   } else {
-    vfx.spawnBeam(origin, end, color, radius, 0.18);
+    vfx.spawnBeam(visualOrigin || origin, end, color, radius, 0.18);
     if (!remoteVisualOnly) {
       if (hitActor) {
         applyDamage(attacker, hitActor, dmg, new THREE.Vector3(dir.x * 7, 4.5, dir.z * 7), moveName);
-        vfx.spawnExplosion(end.x, end.y, end.z, 1.4, color);
+        // v2.0.2: pellet/bullet hits use a small pooled spark instead of a mini explosion with a flash light.
+        if (isPellet) vfx.spawnImpact(end.x, end.y, end.z, color, 1.0);
+        else vfx.spawnExplosion(end.x, end.y, end.z, 1.4, color);
       } else if (hitProp) {
         arena.damageProp(hitProp, dmg * 1.4, vfx, audio, (propId) => {
           if (state.isOnline && attacker.isSelf) net.send({ type: "prop_destroy", propId });
         });
-        vfx.spawnExplosion(end.x, end.y, end.z, 1.3, "#ffd166");
+        if (isPellet) vfx.spawnImpact(end.x, end.y, end.z, "#ffd166", 0.9);
+        else vfx.spawnExplosion(end.x, end.y, end.z, 1.3, "#ffd166");
       }
     }
   }
 }
 
+// v2.0.2: pooled projectile meshes (unit geometries + a small material cache) so firing never allocates or disposes GPU resources.
+const _projSphereGeo = new THREE.SphereGeometry(1, 8, 6);
+const _projNukeGeo = new THREE.CylinderGeometry(0.6, 0.85, 3.4, 8);
+const _projMatCache = new Map();
+const _projFree = { sphere: [], nuke: [] };
+function _projMaterial(color, isNuke) {
+  const key = (isNuke ? "n:" : "s:") + color;
+  let m = _projMatCache.get(key);
+  if (!m) {
+    m = new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: isNuke ? 1.1 : 0.75, roughness: 0.25 });
+    _projMatCache.set(key, m);
+  }
+  return m;
+}
+function acquireProjectileMesh(isNuke, radius, color) {
+  const pool = isNuke ? _projFree.nuke : _projFree.sphere;
+  let mesh = pool.pop();
+  if (!mesh) {
+    mesh = new THREE.Mesh(isNuke ? _projNukeGeo : _projSphereGeo, _projMaterial(color, isNuke));
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.userData.poolKind = isNuke ? "nuke" : "sphere";
+  } else {
+    mesh.material = _projMaterial(color, isNuke);
+  }
+  if (!isNuke) mesh.scale.setScalar(radius);
+  mesh.visible = true;
+  return mesh;
+}
+function releaseProjectileMesh(mesh) {
+  scene.remove(mesh);
+  mesh.visible = false;
+  _projFree[mesh.userData.poolKind || "sphere"].push(mesh);
+}
+
 function spawnProjectile({ attacker, x, y, z, vx, vy, vz, gravity = 0, radius = 0.35, color = "#ff9f1c", blastRadius = 5.5, craterDepth = 1.8, dmg = 34, moveName = "Rocket", bounces = 0, life = 4.0, isNuke = false, remoteVisualOnly = false }) {
-  const geo = isNuke
-    ? new THREE.CylinderGeometry(0.6, 0.85, 3.4, 8)
-    : new THREE.SphereGeometry(radius, 8, 6);
-  const mat = new THREE.MeshStandardMaterial({
-    color,
-    emissive: color,
-    emissiveIntensity: isNuke ? 1.1 : 0.75,
-    roughness: 0.25,
-  });
-  const mesh = new THREE.Mesh(geo, mat);
+  const mesh = acquireProjectileMesh(isNuke, radius, color);
   mesh.position.set(x, y, z);
   scene.add(mesh);
 
@@ -742,12 +771,21 @@ function findAimTargetPoint(origin, dir, maxDist = 145) {
   return new THREE.Vector3(ex, arena.getGroundY(ex, ez), ez);
 }
 
+// v2.0.2: tracers and projectiles from the local player in first-person start at the visible viewmodel muzzle.
+const _tracerOrigin = new THREE.Vector3();
+function getLocalVisualMuzzle(actor, muzzle) {
+  if (!actor || !actor.isSelf || camMode !== "fp" || !fpView || !fpView.visible || !fpView.getScreenAlignedMuzzle) return null;
+  return fpView.getScreenAlignedMuzzle(camera, _tracerOrigin);
+}
+
 // ---- Execute Moves (Local, Bot & Remote Visual) ----
 function executeMoveVisualAndProj(actor, moveId, opts = {}) {
   const remoteVisualOnly = Boolean(opts.remoteVisualOnly);
   const muzzle = opts.origin || actor.meshCtrl.getMuzzleWorldPos(new THREE.Vector3());
   const dir = opts.dir || getForwardVector(actor.yaw, actor.pitch);
   const targetPt = opts.target || findAimTargetPoint(muzzle, dir, 145);
+  const visualMuzzle = remoteVisualOnly ? null : getLocalVisualMuzzle(actor, muzzle);
+  const shotOrigin = visualMuzzle || muzzle;
   actor.recoil = 1.0;
   if (actor.isSelf) {
     if (fpView) fpView.triggerFire(actor.isMech ? "#ff9824" : "#ff8a24");
@@ -761,7 +799,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
   switch (moveId) {
     case "sniper":
       audio.playSniper();
-      castRayAttack(actor, muzzle, dir, 240, 36, "#ff4d6d", 0.08, "Sniper", false, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 240, 36, "#ff4d6d", 0.08, "Sniper", false, remoteVisualOnly, visualMuzzle);
       break;
     case "shotgun":
     case "buckshot": {
@@ -774,7 +812,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
         d.y += (Math.random() - 0.5) * 0.1;
         d.z += (Math.random() - 0.5) * 0.14;
         d.normalize();
-        castRayAttack(actor, muzzle, d, 32, dmgEach, "#ffd166", 0.05, moveId === "buckshot" ? "Buckshot" : "Shotgun", false, remoteVisualOnly);
+        castRayAttack(actor, muzzle, d, 32, dmgEach, "#ffd166", 0.05, moveId === "buckshot" ? "Buckshot" : "Shotgun", false, remoteVisualOnly, visualMuzzle, true);
       }
       break;
     }
@@ -782,7 +820,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       audio.playGrenadeThrow();
       spawnProjectile({
         attacker: actor,
-        x: muzzle.x, y: muzzle.y, z: muzzle.z,
+        x: shotOrigin.x, y: shotOrigin.y, z: shotOrigin.z,
         vx: dir.x * 26, vy: dir.y * 20 + 9.5, vz: dir.z * 26,
         gravity: 26, radius: 0.34, color: "#38d97c",
         blastRadius: 7.2, craterDepth: 2.2, dmg: 34, moveName: "Frag Grenade",
@@ -791,14 +829,14 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       break;
     case "railshot":
       audio.playRailshot();
-      castRayAttack(actor, muzzle, dir, 260, 58, "#22d3ee", 0.3, "Orbital Railshot", true, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 260, 58, "#22d3ee", 0.3, "Orbital Railshot", true, remoteVisualOnly, visualMuzzle);
       addKillFeed(`⚡ ${actor.name} fired Orbital Railshot!`, "#22d3ee");
       break;
     case "plasma":
       audio.playPlasma();
       spawnProjectile({
         attacker: actor,
-        x: muzzle.x, y: muzzle.y, z: muzzle.z,
+        x: shotOrigin.x, y: shotOrigin.y, z: shotOrigin.z,
         vx: dir.x * 54, vy: dir.y * 54, vz: dir.z * 54,
         gravity: 0, radius: 0.25, color: "#38bdf8",
         blastRadius: 2.6, craterDepth: 0.45, dmg: 14, moveName: "Dual Plasma",
@@ -809,7 +847,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       audio.playBazooka();
       spawnProjectile({
         attacker: actor,
-        x: muzzle.x, y: muzzle.y, z: muzzle.z,
+        x: shotOrigin.x, y: shotOrigin.y, z: shotOrigin.z,
         vx: dir.x * 34, vy: dir.y * 34 + 1.2, vz: dir.z * 34,
         gravity: 4.5, radius: 0.42, color: "#ff7b00",
         blastRadius: 8.0, craterDepth: 2.6, dmg: 38, moveName: "Bazooka",
@@ -842,13 +880,13 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       break;
     case "rifle":
       audio.playRifle();
-      castRayAttack(actor, muzzle, dir, 160, 17, "#ffd166", 0.06, "Tactical Burst", false, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 160, 17, "#ffd166", 0.06, "Tactical Burst", false, remoteVisualOnly, visualMuzzle);
       break;
     case "airstrike": {
       audio.playAirStrike();
       const yaw = actor.yaw;
       vfx.spawnTargetMarker(targetPt.x, targetPt.y, targetPt.z, 10, "#ff4d6d", 2.0);
-      vfx.spawnFighterJet(targetPt.x, targetPt.z, yaw);
+      vfx.spawnFighterJet(targetPt.x, targetPt.z);
       addKillFeed(`✈️ [Jet incoming!] ${actor.name} called Air Strike!`, "#ff4d6d");
       const dirX = Math.sin(yaw);
       const dirZ = Math.cos(yaw);
@@ -914,7 +952,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       break;
     case "autocannon":
       audio.playMechCannon();
-      castRayAttack(actor, muzzle, dir, 170, actor.isMech ? 21 : 15, "#22d3ee", actor.isMech ? 0.14 : 0.07, "Autocannon", false, remoteVisualOnly);
+      castRayAttack(actor, muzzle, dir, 170, actor.isMech ? 21 : 15, "#22d3ee", actor.isMech ? 0.14 : 0.07, "Autocannon", false, remoteVisualOnly, visualMuzzle);
       break;
     case "micromissiles":
       audio.playMissileLaunch();
@@ -1107,7 +1145,7 @@ function finishLocalMatch(winner) {
   if (document.pointerLockElement) document.exitPointerLock();
   const self = state.actors.get(state.selfId);
   $("victoryTitle").textContent = winner.isSelf ? "🏆 3D PARK VICTORY!" : `💥 ${winner.name} WINS!`;
-  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v2.0.1`;
+  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v2.0.2`;
   $("statKOs").textContent = String(self ? self.kills : 0);
   $("statCraters").textContent = String(arena.craterCount);
   $("statProps").textContent = `${arena.getDestroyedPropCount()}/${arena.props.length}`;
@@ -1243,13 +1281,14 @@ function updateBot(bot, dt) {
   integrateActorPhysics(bot, dt);
 }
 
+const _colScratch = { x: 0, z: 0 };
 function integrateActorPhysics(a, dt) {
   a.vy -= 28 * dt;
   a.x += a.vx * dt;
   a.y += a.vy * dt;
   a.z += a.vz * dt;
 
-  const col = arena.resolvePropCollision(a.x, a.z, a.isMech ? 1.6 : 0.8);
+  const col = arena.resolvePropCollision(a.x, a.z, a.isMech ? 1.6 : 0.8, _colScratch);
   a.x = col.x;
   a.z = col.z;
 
@@ -1321,9 +1360,7 @@ function updateProjectiles(dt) {
     }
 
     if (explode) {
-      scene.remove(pr.mesh);
-      pr.mesh.geometry.dispose();
-      pr.mesh.material.dispose();
+      releaseProjectileMesh(pr.mesh);
       state.projectiles.splice(i, 1);
 
       if (pr.isNuke) {
@@ -1393,6 +1430,8 @@ function syncCamZoomUi() {
 
 // ---- Over-the-Shoulder Third-Person Chase Camera ----
 const camPosSmooth = new THREE.Vector3(0, 6, 12);
+const _camScratch = new THREE.Vector3();
+const _lookScratch = new THREE.Vector3();
 const camLookSmooth = new THREE.Vector3(0, 2, 0);
 
 function syncCamModeUi() {
@@ -1521,9 +1560,9 @@ function updateCamera(self, dt) {
     const clampX = Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, desiredX));
     const clampZ = Math.max(-ARENA_HALF + 2, Math.min(ARENA_HALF - 2, desiredZ));
 
-    camPosSmooth.lerp(new THREE.Vector3(clampX, desiredY, clampZ), Math.min(1, 16 * dt));
+    camPosSmooth.lerp(_camScratch.set(clampX, desiredY, clampZ), Math.min(1, 16 * dt));
 
-    const lookTarget = new THREE.Vector3(
+    const lookTarget = _lookScratch.set(
       self.x + cosY * (rightOff * 0.4) + fwd.x * 48,
       self.y + (self.isMech ? 3.5 : 1.85) + fwd.y * 48,
       self.z - sinY * (rightOff * 0.4) + fwd.z * 48
@@ -1671,10 +1710,47 @@ function updateHud(self) {
 
 // ---- Main Animation Loop ----
 let lastTs = performance.now();
+// ---- v2.0.2 Dynamic resolution scaling ----
+// Drops render scale when frames run long (> 20 ms) and restores it once frames are comfortably fast.
+const basePixelRatio = Math.min(window.devicePixelRatio || 1, dprCap);
+const DRS_STEPS = [1.0, 0.85, 0.72, 0.6];
+let drsIndex = 0;
+let drsSlowMs = 0;
+let drsFastMs = 0;
+let drsCooldown = 0;
+let drsWarmup = 2.0;
+function applyRenderScale() {
+  const pr = Math.max(0.5, basePixelRatio * DRS_STEPS[drsIndex]);
+  if (Math.abs(renderer.getPixelRatio() - pr) < 0.001) return;
+  renderer.setPixelRatio(pr);
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  postPipeline.setSize(window.innerWidth, window.innerHeight);
+}
+function updateDynamicResolution(frameMs) {
+  if (!Number.isFinite(frameMs) || frameMs <= 0 || frameMs > 2000) return;
+  if (drsWarmup > 0) { drsWarmup -= frameMs / 1000; return; }
+  if (drsCooldown > 0) { drsCooldown -= frameMs / 1000; return; }
+  if (frameMs > 20) { drsSlowMs += frameMs; drsFastMs = 0; }
+  else if (frameMs < 17.2) { drsFastMs += frameMs; drsSlowMs = Math.max(0, drsSlowMs - frameMs); }
+  if (drsSlowMs > 250 && drsIndex < DRS_STEPS.length - 1) {
+    drsIndex++;
+    drsSlowMs = 0;
+    drsCooldown = 1.0;
+    applyRenderScale();
+  } else if (drsFastMs > 3000 && drsIndex > 0) {
+    drsIndex--;
+    drsFastMs = 0;
+    drsCooldown = 1.5;
+    applyRenderScale();
+  }
+}
+
 function animate(ts) {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, (ts - lastTs) / 1000);
+  const rawFrameMs = ts - lastTs;
+  const dt = Math.min(0.05, rawFrameMs / 1000);
   lastTs = ts;
+  updateDynamicResolution(rawFrameMs);
   state.time += dt;
 
   if (arena) arena.update(dt, state.time);
@@ -1778,7 +1854,7 @@ function animate(ts) {
     const hh = String(Math.floor(sec / 3600)).padStart(2, "0");
     const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
     const ss = String(sec % 60).padStart(2, "0");
-    clk.textContent = `${hh}:${mm}:${ss} · ${gfxTier.toUpperCase()} · v2.0.1`;
+    clk.textContent = `${hh}:${mm}:${ss} · ${gfxTier.toUpperCase()} · v2.0.2`;
   }
   postPipeline.render(scene, camera, {
     time: state.time,
@@ -2173,7 +2249,7 @@ window.__PARK3D__ = {
     vfx.spawnMushroomCloud(x, gy, z);
     triggerBlast(self || { id: "qa", isSelf: true, name: "Commander" }, x, gy, z, 18, 5.0, 70, "#ffd166", "Tactical Nuke", false);
   },
-  spawnJetAt: (x, z, yaw = 0.6) => vfx.spawnFighterJet(x, z, yaw),
+  spawnJetAt: (x, z) => vfx.spawnFighterJet(x, z),
   spawnFireballAt: (x, z, r = 9.5) => {
     const gy = arena.getGroundY(x, z);
     vfx.spawnExplosion(x, gy, z, r, "#ff7b00");
@@ -2193,7 +2269,7 @@ window.__PARK3D__ = {
   },
 };
 
-// ---- v2.0.1 HUD Toggles (FP/3P, STD/ULTRA, Bodycam FX) & Async Photoreal Asset Boot ----
+// ---- v2.0.2 HUD Toggles (FP/3P, STD/ULTRA, Bodycam FX) & Async Photoreal Asset Boot ----
 syncCamModeUi();
 const btnTier = $("btnTier");
 if (btnTier) {
@@ -2239,6 +2315,38 @@ if (btnFx) {
   });
 }
 
+// v2.0.2: compile every material/effect variant behind the loading bar (explosions, beams, mech suits, spawn shields, viewmodel)
+async function prewarmShaders() {
+  const restore = [];
+  const show = (o) => { if (o && !o.visible) { restore.push(o); o.visible = true; } };
+  if (vfx && vfx.prewarm) vfx.prewarm();
+  // Hidden mech suits / shields on a temporary titan so their programs compile before the first transformation.
+  let tempActor = null;
+  try {
+    tempActor = createFighterMesh("titan", "#22d3ee", "prewarm", false, assetMgr);
+    tempActor.root.position.set(0, -400, 0);
+    scene.add(tempActor.root);
+    tempActor.root.traverse(show);
+  } catch (e) { /* ignore */ }
+  if (fpView) {
+    fpView.vmScene.traverse(show);
+    if (fpView.muzzleFlashMesh) fpView.muzzleFlashMesh.visible = true;
+  }
+  const compile = async (sc, cam) => {
+    if (renderer.compileAsync) await renderer.compileAsync(sc, cam);
+    else renderer.compile(sc, cam);
+  };
+  await compile(scene, camera);
+  if (fpView && fpView.vmScene) await compile(fpView.vmScene, fpView.vmCamera);
+  // Render one offscreen frame through the post stack so post-pass programs and render targets are ready.
+  try {
+    postPipeline.render(scene, camera, { time: 0, camMode: "fp", viewmodel: fpView });
+  } catch (e) { /* ignore */ }
+  for (const o of restore) o.visible = false;
+  if (tempActor) scene.remove(tempActor.root);
+  if (fpView && fpView.muzzleFlashMesh) fpView.muzzleFlashMesh.visible = false;
+}
+
 (async function bootPhotorealAssets() {
   const tierBadge = $("loadTierBadge");
   if (tierBadge) tierBadge.textContent = `TIER: ${gfxTier.toUpperCase()}`;
@@ -2252,11 +2360,10 @@ if (btnFx) {
   });
   assetsReady = true;
   arena = new ParkArena3D(scene, assetMgr, { tier: gfxTier });
-  vfx = new Vfx3D(scene, assetMgr);
+  vfx = new Vfx3D(scene, assetMgr, { tier: gfxTier });
   fpView = new FirstPersonViewmodel(camera, assetMgr);
   try {
-    if (renderer.compileAsync) await renderer.compileAsync(scene, camera);
-    else renderer.compile(scene, camera);
+    await prewarmShaders();
   } catch (e) { /* compile warmup is best-effort */ }
   const ov = $("loadingOverlay");
   if (ov) ov.classList.add("hidden");
@@ -2283,7 +2390,7 @@ window.__PH_DEBUG = {
     return out;
   },
   getState: () => ({
-    version: "2.0.1",
+    version: "2.0.2",
     deathLog: () => deathLog.slice(),
     motionBlur: () => motionBlurSetting,
     tier: gfxTier,

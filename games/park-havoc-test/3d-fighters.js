@@ -283,6 +283,9 @@ export function createFighterMesh(fighterId, colorHex, name, isSelf = false, ass
 // ---- First-Person Bodycam Weapon + Gloved Hands Viewmodel (v2.0.1) ----
 // Uses the Meshy model that already includes gloved hands gripping a rifle.
 // Rendered later on its own camera (FOV ~57) so it stays a natural lower-right size.
+const _vmMuzzle = new THREE.Vector3();
+const _vmView = new THREE.Vector3();
+
 export class FirstPersonViewmodel {
   constructor(camera, assets) {
     this.camera = camera;
@@ -413,6 +416,23 @@ export class FirstPersonViewmodel {
     coil.visible = false;
     coil.layers.set(1);
     this.weaponHolder.add(coil);
+  }
+
+  // v2.0.2: world-space point that projects to the same screen pixel as the visible first-person muzzle.
+  // The viewmodel is drawn with its own camera (FOV 57) on top of the world (FOV ~78), so the world
+  // muzzle of the hidden third-person body does not line up with the gun you see.
+  getScreenAlignedMuzzle(worldCamera, out = new THREE.Vector3()) {
+    this.vmCamera.updateMatrixWorld(true);
+    this.muzzleFlashMesh.getWorldPosition(_vmMuzzle);
+    _vmMuzzle.applyMatrix4(this.vmCamera.matrixWorldInverse);
+    if (_vmMuzzle.z > -0.05) _vmMuzzle.z = -0.05;
+    const tv = Math.tan(THREE.MathUtils.degToRad(this.vmCamera.fov) / 2);
+    const tw = Math.tan(THREE.MathUtils.degToRad(worldCamera.fov) / 2);
+    const k = tv / tw;
+    const depth = 1.3;
+    _vmView.set((_vmMuzzle.x / -_vmMuzzle.z) * k * depth, (_vmMuzzle.y / -_vmMuzzle.z) * k * depth, -depth);
+    worldCamera.updateMatrixWorld(true);
+    return out.copy(_vmView).applyMatrix4(worldCamera.matrixWorld);
   }
 
   triggerFire(colorHex = "#ffb15a") {

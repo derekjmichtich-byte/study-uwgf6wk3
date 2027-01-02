@@ -598,8 +598,10 @@ roughnessFactor = mix(clamp(rBlend * 0.95, 0.35, 0.96), 0.09, wetPatch);
       inst.castShadow = ultra;
       inst.receiveShadow = true;
       inst.customDepthMaterial = depth;
-      inst.frustumCulled = false;
+      // v2.0.2: leaves are split into spatial chunks (below) so off-screen chunks are frustum-culled.
+      inst.frustumCulled = true;
       let n = 0;
+      const leafEntries = [];
       const size = cardSize[key] || 0.8;
       for (const t of mine) {
         const mdl = t.group.children[0];
@@ -618,14 +620,39 @@ roughnessFactor = mix(clamp(rBlend * 0.95, 0.35, 0.96), 0.09, wetPatch);
             const s = size * sc * (0.82 + ((i + c) % 4) * 0.08);
             dummy.scale.set(s, s * 0.92, s);
             dummy.updateMatrix();
-            inst.setMatrixAt(n++, dummy.matrix);
+            leafEntries.push({ m: dummy.matrix.clone(), x: dummy.position.x, z: dummy.position.z, tree: t });
+            n++;
           }
           placed++;
         }
       }
-      inst.count = n;
-      inst.instanceMatrix.needsUpdate = true;
-      this.root.add(inst);
+      // Split the leaves into a 4x4 grid of chunks. Each chunk is its own InstancedMesh with a tight
+      // bounding sphere, so chunks outside the view are skipped. Same leaves, same look.
+      const CH = 4;
+      const chunkSize = (ARENA_SIZE) / CH;
+      const chunks = new Map();
+      for (const e of leafEntries) {
+        const cx = Math.max(0, Math.min(CH - 1, Math.floor((e.x + ARENA_HALF) / chunkSize)));
+        const cz = Math.max(0, Math.min(CH - 1, Math.floor((e.z + ARENA_HALF) / chunkSize)));
+        const ck = cz * CH + cx;
+        if (!chunks.has(ck)) chunks.set(ck, []);
+        chunks.get(ck).push(e);
+      }
+      this.leafChunks = this.leafChunks || [];
+      for (const list of chunks.values()) {
+        const chunk = new THREE.InstancedMesh(leafGeo, mat, list.length);
+        chunk.castShadow = ultra;
+        chunk.receiveShadow = true;
+        chunk.customDepthMaterial = depth;
+        chunk.frustumCulled = true;
+        list.forEach((e, i) => chunk.setMatrixAt(i, e.m));
+        chunk.instanceMatrix.needsUpdate = true;
+        chunk.computeBoundingSphere();
+        if (chunk.boundingSphere) chunk.boundingSphere.radius += 1.0; // wind sway margin
+        this.root.add(chunk);
+        this.leafChunks.push(chunk);
+      }
+      inst.geometry = leafGeo; // unused template kept out of the scene
     }
 
     // Bushes and hedges from the CC0 shrub, along paths
@@ -934,6 +961,33 @@ roughnessFactor = mix(clamp(rBlend * 0.95, 0.35, 0.96), 0.09, wetPatch);
     return prop;
   }
 
+  // Local normal recompute matching THREE.PlaneGeometry triangle layout (rotated flat).
+  _recomputeNormalsRegion(x0, x1, z0, z1) {
+    const pos = this.groundGeo.attributes.position;
+    let nrm = this.groundGeo.attributes.normal;
+    if (!nrm) { this.groundGeo.computeVertexNormals(); return; }
+    const h = this.heights;
+    const cell = ARENA_SIZE / SEG;
+    for (let iz = z0; iz <= z1; iz++) {
+      for (let ix = x0; ix <= x1; ix++) {
+        const idx = iz * GRID + ix;
+        const hl = h[ix > 0 ? idx - 1 : idx];
+        const hr = h[ix < SEG ? idx + 1 : idx];
+        const hd = h[iz > 0 ? idx - GRID : idx];
+        const hu = h[iz < SEG ? idx + GRID : idx];
+        const sx = (ix > 0 && ix < SEG) ? 2 * cell : cell;
+        const sz = (iz > 0 && iz < SEG) ? 2 * cell : cell;
+        // plane rotated -90deg about X: local (x, y, z) -> world (x, z, -y); normal from heightfield
+        let nx = -(hr - hl) / sx;
+        let nz = -(hu - hd) / sz;
+        let ny = 1;
+        const len = Math.hypot(nx, ny, nz) || 1;
+        nrm.setXYZ(idx, nx / len, ny / len, nz / len);
+      }
+    }
+    nrm.needsUpdate = true;
+  }
+
   getGroundY(x, z) {
     const fx = ((x + ARENA_HALF) / ARENA_SIZE) * SEG;
     const fz = ((z + ARENA_HALF) / ARENA_SIZE) * SEG;
@@ -996,7 +1050,9 @@ roughnessFactor = mix(clamp(rBlend * 0.95, 0.35, 0.96), 0.09, wetPatch);
       this.craterCount++;
       pos.needsUpdate = true;
       col.needsUpdate = true;
-      this.groundGeo.computeVertexNormals();
+      // v2.0.2: recompute normals only around the crater instead of the whole 128x128 terrain (was a CPU spike per explosion).
+      this._recomputeNormalsRegion(Math.max(0, minX - 2), Math.min(SEG, maxX + 2), Math.max(0, minZ - 2), Math.min(SEG, maxZ + 2));
+      this.shadowDirty = true;
     }
   }
 
@@ -1049,7 +1105,7 @@ roughnessFactor = mix(clamp(rBlend * 0.95, 0.35, 0.96), 0.09, wetPatch);
     return n;
   }
 
-  resolvePropCollision(x, z, actorRadius = 1.0) {
+  resolvePropCollision(x, z, actorRadius = 1.0, out = null) {
     let outX = x;
     let outZ = z;
     for (const p of this.props) {
@@ -1065,6 +1121,7 @@ roughnessFactor = mix(clamp(rBlend * 0.95, 0.35, 0.96), 0.09, wetPatch);
         outZ += (dz / d) * push;
       }
     }
+    if (out) { out.x = outX; out.z = outZ; return out; }
     return { x: outX, z: outZ };
   }
 

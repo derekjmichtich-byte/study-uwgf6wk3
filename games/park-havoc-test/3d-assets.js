@@ -17,7 +17,7 @@ export const MODEL_KEYS = [
   "prop_bench",
   "prop_lamppost",
   "prop_trashcan",
-  "prop_oak_tree",
+  // v2.0.2: prop_oak_tree (288k triangles, ~4.5 MB HD) is no longer placed in the arena, so it is not preloaded.
   "tree_broadleaf",
   "tree_spreading",
   "tree_jacaranda",
