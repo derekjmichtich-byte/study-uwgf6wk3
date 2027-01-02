@@ -119,7 +119,21 @@ export function createFighterMesh(fighterId, colorHex, name, isSelf = false, ass
 
   // ---- Human Tactical Exosuit Group ----
   const human = new THREE.Group();
-  const exoModel = assets?.cloneModel("fighter_exosuit", { cloneMaterials: true });
+  const soldierKey = fighterId === "deadeye" ? "soldier_recon" : (fighterId === "commander" ? "soldier_specops" : "soldier_ranger");
+  const riggedModel = assets?.cloneModel(soldierKey, { cloneMaterials: false });
+  const exoModel = riggedModel || assets?.cloneModel("fighter_exosuit", { cloneMaterials: true });
+  let mixer = null;
+  const actions = {};
+  let activeAction = null;
+  if (riggedModel) {
+    const clips = assets?.getAnimations?.(soldierKey) || [];
+    if (clips.length) {
+      mixer = new THREE.AnimationMixer(riggedModel);
+      for (const c of clips) actions[c.name.toLowerCase()] = mixer.clipAction(c);
+      activeAction = actions["idle"] || actions["aim-idle"] || Object.values(actions)[0] || null;
+      if (activeAction) activeAction.play();
+    }
+  }
   if (exoModel) {
     // Subtle class accent tint so each fighter is distinguishable while keeping realistic PBR grime
     const tint = new THREE.Color(colorHex || f.color).lerp(new THREE.Color("#ffffff"), 0.72);
@@ -155,7 +169,20 @@ export function createFighterMesh(fighterId, colorHex, name, isSelf = false, ass
   const humanMuzzle = new THREE.Object3D();
   humanMuzzle.position.set(0, 0.05, -0.82);
   gunPivot.add(humanMuzzle);
-  human.add(gunPivot);
+  let rightHandBone = null;
+  if (riggedModel) {
+    riggedModel.traverse((o) => {
+      if (!rightHandBone && (o.name === "RightHand" || /righthand/i.test(o.name || ""))) rightHandBone = o;
+    });
+  }
+  if (rightHandBone) {
+    gunPivot.position.set(0.03, 0.08, 0.05);
+    gunPivot.rotation.set(-Math.PI * 0.44, Math.PI * 0.5, 0.08);
+    gunPivot.scale.setScalar(0.85);
+    rightHandBone.add(gunPivot);
+  } else {
+    human.add(gunPivot);
+  }
 
   // Subtle tactical visor beacon on opponents
   if (!isSelf) {
@@ -200,7 +227,7 @@ export function createFighterMesh(fighterId, colorHex, name, isSelf = false, ass
   // ---- Spawn Shield Aura ----
   const shieldMesh = new THREE.Mesh(
     new THREE.SphereGeometry(1.5, 16, 12),
-    new THREE.MeshBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.16, wireframe: true })
+    new THREE.MeshBasicMaterial({ color: "#38bdf8", transparent: true, opacity: 0.09, depthWrite: false })
   );
   shieldMesh.position.y = 1.15;
   shieldMesh.visible = false;
@@ -258,6 +285,16 @@ export function createFighterMesh(fighterId, colorHex, name, isSelf = false, ass
       tex.needsUpdate = true;
     },
     animate(dt, { speed = 0, airborne = false, recoil = 0, pitch = 0, time = 0 } = {}) {
+      if (mixer) {
+        const wantName = airborne ? "jump" : (recoil > 0.25 ? "fire" : (speed > 2.5 ? "run" : (speed > 0.35 ? "walk" : "idle")));
+        const nextAct = actions[wantName] || actions["idle"] || activeAction;
+        if (nextAct && nextAct !== activeAction) {
+          nextAct.reset().fadeIn(0.14).play();
+          if (activeAction) activeAction.fadeOut(0.14);
+          activeAction = nextAct;
+        }
+        mixer.update(dt);
+      }
       const moving = speed > 0.8 && !airborne;
       if (isMechMode) {
         const stride = moving ? Math.sin(time * 7.2) : Math.sin(time * 1.8) * 0.15;

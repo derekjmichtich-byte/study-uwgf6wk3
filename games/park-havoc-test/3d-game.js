@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { SoundEngine } from "./audio.js";
 import { ParkArena3D, ARENA_SIZE, ARENA_HALF, PLAY_LIMIT, getZoneName } from "./3d-arena.js";
+import { ShipyardArena3D, SHIPYARD_PLAY_LIMIT, getShipyardZoneName } from "./3d-shipyard.js";
 import { FIGHTERS, FIGHTER_ORDER, createFighterMesh, FirstPersonViewmodel } from "./3d-fighters.js";
 import { Vfx3D } from "./3d-vfx.js";
 import { ParkNet3DClient } from "./3d-net.js";
@@ -43,6 +44,9 @@ initHubConventions();
 const TIER_KEY = "parkHavoc3d_tier";
 const CAM_MODE_KEY = "parkHavoc3d_camMode";
 const BODYCAM_FX_KEY = "parkHavoc3d_bodycamFx";
+const MAP_KEY = "parkHavoc3d_map";
+const urlParams = new URLSearchParams(location.search);
+let selectedMap = urlParams.get("map") === "park" ? "park" : "shipyard";
 
 let gfxTier = window.innerWidth >= 900 ? "ultra" : "std";
 try {
@@ -56,7 +60,7 @@ try {
   if (savedCam === "fp" || savedCam === "tp") camMode = savedCam;
 } catch {}
 
-let bodycamFxOn = true;
+let bodycamFxOn = false;
 const MOTION_BLUR_KEY = "parkHavoc3d_motionBlur";
 let motionBlurSetting = "off";
 try {
@@ -68,7 +72,7 @@ let lastDeathKiller = "";
 let deathStartedAt = 0;
 try {
   const savedFx = localStorage.getItem(BODYCAM_FX_KEY);
-  if (savedFx === "0") bodycamFxOn = false;
+  if (savedFx === "1") bodycamFxOn = true; else if (savedFx === "0") bodycamFxOn = false;
 } catch {}
 
 // ---- Three.js WebGL2 Scene, Camera & Golden-Hour Lighting ----
@@ -119,6 +123,45 @@ const postPipeline = new BodycamPostPipeline(renderer, { tier: gfxTier });
 postPipeline.bodycamEnabled = bodycamFxOn;
 
 const assetMgr = new AssetManager3D(renderer, gfxTier);
+function applyMapEnvironment(mapId) {
+  const isShip = mapId === "shipyard";
+  postPipeline.setMapPreset(mapId);
+  if (isShip) {
+    scene.background = assetMgr.shipyardBgTex || new THREE.Color("#111926");
+    scene.backgroundIntensity = 0.28;
+    scene.environmentIntensity = 0.65;
+    scene.environment = assetMgr.shipyardEnvMap || null;
+    scene.fog = new THREE.FogExp2("#1b2638", 0.0058);
+    hemiLight.color.set("#6288b8");
+    hemiLight.groundColor.set("#2c2824");
+    hemiLight.intensity = 0.92;
+    SUN_OFFSET.set(-85, 28, -42);
+    SUN_DIR.copy(SUN_OFFSET).normalize();
+    sunLight.position.copy(SUN_OFFSET);
+    sunLight.color.set("#ff9448");
+    sunLight.intensity = 2.15;
+  } else {
+    scene.background = assetMgr.parkBgTex || new THREE.Color("#c9a57b");
+    scene.backgroundIntensity = 1.0;
+    scene.environmentIntensity = 1.0;
+    scene.environment = assetMgr.parkEnvMap || null;
+    scene.fog = new THREE.FogExp2("#6f5f4a", 0.0052);
+    hemiLight.color.set("#b7cbe0");
+    hemiLight.groundColor.set("#3a4630");
+    hemiLight.intensity = 0.72;
+    SUN_OFFSET.set(-76, 44, -58);
+    SUN_DIR.copy(SUN_OFFSET).normalize();
+    sunLight.position.copy(SUN_OFFSET);
+    sunLight.color.set("#ffc27a");
+    sunLight.intensity = 3.15;
+  }
+}
+function createArenaForMap(mapId) {
+  applyMapEnvironment(mapId);
+  return mapId === "shipyard"
+    ? new ShipyardArena3D(scene, assetMgr, { tier: gfxTier })
+    : new ParkArena3D(scene, assetMgr, { tier: gfxTier });
+}
 let assetsReady = false;
 let arena = null;
 let vfx = new Vfx3D(scene, assetMgr, { tier: gfxTier });
@@ -211,6 +254,11 @@ function getForwardVector(yaw, pitch) {
 }
 
 function pickLocalSpawn(idx) {
+  if (arena && typeof arena.getSpawnPoints === "function") {
+    const list = arena.getSpawnPoints();
+    const sp = list[Math.abs(idx) % list.length];
+    return { x: sp.x, y: sp.y, z: sp.z, yaw: sp.yaw };
+  }
   if (idx === 0) {
     const x = 14, z = 20;
     return { x, y: arena ? arena.getGroundY(x, z) : 0, z, yaw: 0.62 };
@@ -285,10 +333,20 @@ function clearWorld() {
   for (const pr of state.projectiles) releaseProjectileMesh(pr.mesh);
   state.projectiles = [];
   state.pendingEvents = [];
-  if (arena) arena.dispose();
-  if (vfx) vfx.dispose();
-  arena = new ParkArena3D(scene, assetMgr, { tier: gfxTier });
-  vfx = new Vfx3D(scene, assetMgr, { tier: gfxTier });
+  const sameMap = arena && (Boolean(arena.isShipyard) === (selectedMap === "shipyard"));
+  if (sameMap && typeof arena.reset === "function") {
+    arena.reset();
+    applyMapEnvironment(selectedMap);
+  } else {
+    if (arena) arena.dispose();
+    arena = createArenaForMap(selectedMap);
+  }
+  if (vfx && typeof vfx.reset === "function") {
+    vfx.reset();
+  } else {
+    if (vfx) vfx.dispose();
+    vfx = new Vfx3D(scene, assetMgr, { tier: gfxTier });
+  }
 }
 
 // ---- Networking (16P Online 3D FFA) ----
@@ -480,7 +538,7 @@ const net = new ParkNet3DClient({
 
     if (msg.type === "round_reset") {
       arena.dispose();
-      arena = new ParkArena3D(scene);
+      arena = createArenaForMap(selectedMap);
       state.roundEndsAt = msg.room.roundEndsAt || Date.now() + 300000;
       for (const p of msg.players || []) {
         const a = state.actors.get(p.id);
@@ -678,7 +736,7 @@ function castRayAttack(attacker, origin, dir, maxRange, dmg, color, radius, move
     if (!remoteVisualOnly) {
       if (hitActor) {
         applyDamage(attacker, hitActor, dmg, new THREE.Vector3(dir.x * 7, 4.5, dir.z * 7), moveName);
-        // v2.0.2: pellet/bullet hits use a small pooled spark instead of a mini explosion with a flash light.
+        // v2.3.0: pellet/bullet hits use a small pooled spark instead of a mini explosion with a flash light.
         if (isPellet) vfx.spawnImpact(end.x, end.y, end.z, color, 1.0);
         else vfx.spawnExplosion(end.x, end.y, end.z, 1.4, color);
       } else if (hitProp) {
@@ -692,7 +750,7 @@ function castRayAttack(attacker, origin, dir, maxRange, dmg, color, radius, move
   }
 }
 
-// v2.0.2: pooled projectile meshes (unit geometries + a small material cache) so firing never allocates or disposes GPU resources.
+// v2.3.0: pooled projectile meshes (unit geometries + a small material cache) so firing never allocates or disposes GPU resources.
 const _projSphereGeo = new THREE.SphereGeometry(1, 8, 6);
 const _projNukeGeo = new THREE.CylinderGeometry(0.6, 0.85, 3.4, 8);
 const _projMatCache = new Map();
@@ -771,7 +829,7 @@ function findAimTargetPoint(origin, dir, maxDist = 145) {
   return new THREE.Vector3(ex, arena.getGroundY(ex, ez), ez);
 }
 
-// v2.0.2: tracers and projectiles from the local player in first-person start at the visible viewmodel muzzle.
+// v2.3.0: tracers and projectiles from the local player in first-person start at the visible viewmodel muzzle.
 const _tracerOrigin = new THREE.Vector3();
 function getLocalVisualMuzzle(actor, muzzle) {
   if (!actor || !actor.isSelf || camMode !== "fp" || !fpView || !fpView.visible || !fpView.getScreenAlignedMuzzle) return null;
@@ -886,7 +944,7 @@ function executeMoveVisualAndProj(actor, moveId, opts = {}) {
       audio.playAirStrike();
       const yaw = actor.yaw;
       vfx.spawnTargetMarker(targetPt.x, targetPt.y, targetPt.z, 10, "#ff4d6d", 2.0);
-      vfx.spawnFighterJet(targetPt.x, targetPt.z);
+      vfx.spawnFighterJet(targetPt.x, targetPt.z, yaw);
       addKillFeed(`✈️ [Jet incoming!] ${actor.name} called Air Strike!`, "#ff4d6d");
       const dirX = Math.sin(yaw);
       const dirZ = Math.cos(yaw);
@@ -1130,7 +1188,7 @@ async function startOnlineMatch(kind, customCode = "") {
       code,
       name,
       fighterId: state.selectedFighter,
-      zone: "fountain",
+      zone: selectedMap === "shipyard" ? "shipyard" : "fountain",
       isPublic,
     });
   } catch (err) {
@@ -1145,7 +1203,7 @@ function finishLocalMatch(winner) {
   if (document.pointerLockElement) document.exitPointerLock();
   const self = state.actors.get(state.selfId);
   $("victoryTitle").textContent = winner.isSelf ? "🏆 3D PARK VICTORY!" : `💥 ${winner.name} WINS!`;
-  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v2.0.2`;
+  $("victorySub").textContent = `Mode: ${state.mode === "ai_ffa" ? "4P Bot FFA" : "1v1 Bot"} · Park Havoc 3D v2.3.0`;
   $("statKOs").textContent = String(self ? self.kills : 0);
   $("statCraters").textContent = String(arena.craterCount);
   $("statProps").textContent = `${arena.getDestroyedPropCount()}/${arena.props.length}`;
@@ -1246,14 +1304,65 @@ function updateBot(bot, dt) {
 
     const def = FIGHTERS[bot.fighterId];
     const spd = (bot.isMech ? 9.5 : def.speed * 0.78);
+    // Multi-level nav-graph traversal when on Shipyard
+    const nav = arena && typeof arena.getNavGraph === "function" ? arena.getNavGraph() : null;
+    if (nav && nav.nodes.length) {
+      if (bot.navNodeIdx == null || bot.navTargetIdx == null || Math.random() < 0.008) {
+        // Find nearest node to bot
+        let bestI = 0, bestD2 = 1e9;
+        for (let i = 0; i < nav.nodes.length; i++) {
+          const n = nav.nodes[i];
+          const d2 = (n.x - bot.x) ** 2 + (n.z - bot.z) ** 2 + ((n.y - bot.y) * 2.5) ** 2;
+          if (d2 < bestD2) { bestD2 = d2; bestI = i; }
+        }
+        bot.navNodeIdx = bestI;
+        // Pick a neighbor that moves toward target (or random patrol across levels)
+        const nbrs = nav.adj[bestI] || [];
+        if (nbrs.length) {
+          let pick = nbrs[Math.floor(Math.random() * nbrs.length)];
+          if (Math.random() < 0.65 && target) {
+            let bestTD = 1e9;
+            for (const ni of nbrs) {
+              const nn = nav.nodes[ni];
+              const td = Math.hypot(nn.x - target.x, nn.z - target.z) + Math.abs(nn.y - target.y) * 2.2;
+              if (td < bestTD) { bestTD = td; pick = ni; }
+            }
+          }
+          bot.navTargetIdx = pick;
+        }
+      }
+      const wp = nav.nodes[bot.navTargetIdx];
+      if (wp) {
+        const wdx = wp.x - bot.x, wdz = wp.z - bot.z;
+        const wd = Math.hypot(wdx, wdz);
+        if (wd < 2.6 && Math.abs(wp.y - bot.y) < 2.2) {
+          bot.navNodeIdx = bot.navTargetIdx;
+          const nbrs = nav.adj[bot.navNodeIdx] || [];
+          bot.navTargetIdx = nbrs.length ? nbrs[Math.floor(Math.random() * nbrs.length)] : null;
+        } else if (Math.abs(target.y - bot.y) > 2.0 || bestD > 26) {
+          // Follow nav waypoint smoothly across ramps/stairs/gangways
+          const wYaw = Math.atan2(-wdx, -wdz);
+          const nx = wdx / Math.max(0.01, wd), nz = wdz / Math.max(0.01, wd);
+          bot.vx += (nx * spd - bot.vx) * Math.min(1, 7 * dt);
+          bot.vz += (nz * spd - bot.vz) * Math.min(1, 7 * dt);
+          bot._navActive = true;
+        } else {
+          bot._navActive = false;
+        }
+      }
+    } else {
+      bot._navActive = false;
+    }
     const idealDist = bot.fighterId === "deadeye" ? 28 : 17;
     const fwd = bestD > idealDist + 4 ? 1 : (bestD < idealDist - 5 ? -0.7 : 0);
     const strafe = bot.botStrafeDir * 0.75;
 
     const sinY = Math.sin(bot.yaw);
     const cosY = Math.cos(bot.yaw);
-    bot.vx += ((-sinY * fwd + cosY * strafe) * spd - bot.vx) * Math.min(1, 8 * dt);
-    bot.vz += ((-cosY * fwd - sinY * strafe) * spd - bot.vz) * Math.min(1, 8 * dt);
+    if (!bot._navActive) {
+      bot.vx += ((-sinY * fwd + cosY * strafe) * spd - bot.vx) * Math.min(1, 8 * dt);
+      bot.vz += ((-cosY * fwd - sinY * strafe) * spd - bot.vz) * Math.min(1, 8 * dt);
+    }
 
     bot.botTimer -= dt;
     if (bot.botTimer <= 0) {
@@ -1288,11 +1397,11 @@ function integrateActorPhysics(a, dt) {
   a.y += a.vy * dt;
   a.z += a.vz * dt;
 
-  const col = arena.resolvePropCollision(a.x, a.z, a.isMech ? 1.6 : 0.8, _colScratch);
+  const col = arena.resolvePropCollision(a.x, a.z, a.isMech ? 1.6 : 0.8, _colScratch, a.y);
   a.x = col.x;
   a.z = col.z;
 
-  const gy = arena.getGroundY(a.x, a.z);
+  const gy = arena.getGroundY(a.x, a.z, a.y);
   if (a.y <= gy) {
     a.y = gy;
     if (a.stompActive) {
@@ -1320,7 +1429,14 @@ function updateProjectiles(dt) {
     let explode = pr.life <= 0 || Math.abs(pr.x) > ARENA_HALF || Math.abs(pr.z) > ARENA_HALF;
 
     // Ground hit
-    const gy = arena.getGroundY(pr.x, pr.z);
+    const gy = arena.getGroundY(pr.x, pr.z, pr.y);
+    if (!explode && arena.checkRaySolid && pr.bounces === 0) {
+      const stepDist = Math.hypot(pr.vx, pr.vy, pr.vz) * dt;
+      if (stepDist > 0.01) {
+        const hitT = arena.checkRaySolid(pr.x - pr.vx * dt, pr.y - pr.vy * dt, pr.z - pr.vz * dt, pr.vx / stepDist * dt, pr.vy / stepDist * dt, pr.vz / stepDist * dt, stepDist + pr.radius);
+        if (hitT > 0) explode = true;
+      }
+    }
     if (!explode && pr.y <= gy + pr.radius) {
       if (pr.bounces > 0) {
         pr.y = gy + pr.radius;
@@ -1710,7 +1826,7 @@ function updateHud(self) {
 
 // ---- Main Animation Loop ----
 let lastTs = performance.now();
-// ---- v2.0.2 Dynamic resolution scaling ----
+// ---- v2.3.0 Dynamic resolution scaling ----
 // Drops render scale when frames run long (> 20 ms) and restores it once frames are comfortably fast.
 const basePixelRatio = Math.min(window.devicePixelRatio || 1, dprCap);
 const DRS_STEPS = [1.0, 0.85, 0.72, 0.6];
@@ -1840,8 +1956,10 @@ function animate(ts) {
     deathStartedAt = 0;
   }
   if (selfAct && state.running) {
+    const hmt = $("hudMapTitle");
+    if (hmt) hmt.textContent = selectedMap === "shipyard" ? "SHIPYARD" : "PARK HAVOC";
     const hz = $("hudZone");
-    if (hz) hz.textContent = getZoneName(selfAct.x, selfAct.z);
+    if (hz) hz.textContent = selectedMap === "shipyard" ? getShipyardZoneName(selfAct.x, selfAct.z, selfAct.y) : getZoneName(selfAct.x, selfAct.z);
     const ac = $("ammoCur"), ar = $("ammoRes"), aw = $("ammoWpn");
     const def = FIGHTERS[selfAct.fighterId] || FIGHTERS.arsenal;
     if (ac) ac.textContent = String(ammoCur);
@@ -1854,7 +1972,7 @@ function animate(ts) {
     const hh = String(Math.floor(sec / 3600)).padStart(2, "0");
     const mm = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
     const ss = String(sec % 60).padStart(2, "0");
-    clk.textContent = `${hh}:${mm}:${ss} · ${gfxTier.toUpperCase()} · v2.0.2`;
+    clk.textContent = `${hh}:${mm}:${ss} · ${gfxTier.toUpperCase()} · v2.3.0`;
   }
   postPipeline.render(scene, camera, {
     time: state.time,
@@ -1866,6 +1984,8 @@ function animate(ts) {
     deadStatic: isDead && deathStartedAt && (performance.now() - deathStartedAt) < 1200 ? 1.0 : 0.0,
     motionBlur: (motionBlurSetting === "low" && gfxTier !== "std" && window.innerWidth >= 900) ? 1.0 : 0.0,
     scoped: Boolean(state.scoped && selfAct && selfAct.fighterId === "deadeye"),
+    adsAmount: state.scoped ? 1.0 : 0.0,
+    belowDeck: Boolean(selectedMap === "shipyard" && selfAct && selfAct.x >= 18 && selfAct.y < 1.6),
     viewmodel: fpView,
   });
 }
@@ -2225,10 +2345,7 @@ window.__PARK3D__ = {
     const btn = document.querySelector(`[data-fighter="${fId}"]`);
     if (btn) btn.click();
   },
-  startOffline: (mode = "ai_ffa") => {
-    state.mode = mode;
-    startOfflineMatch();
-  },
+  startOffline: (mode = "ai_ffa", map = null) => window.__PH_DEBUG.startOffline(mode, map || selectedMap),
   startOnlinePrivate: (code) => startOnlineMatch("join", code),
   createOnlinePrivate: () => startOnlineMatch("create"),
   toggleMech: () => toggleMechFor(state.actors.get(state.selfId)),
@@ -2269,7 +2386,7 @@ window.__PARK3D__ = {
   },
 };
 
-// ---- v2.0.2 HUD Toggles (FP/3P, STD/ULTRA, Bodycam FX) & Async Photoreal Asset Boot ----
+// ---- v2.3.0 HUD Toggles (FP/3P, STD/ULTRA, Bodycam FX) & Async Photoreal Asset Boot ----
 syncCamModeUi();
 const btnTier = $("btnTier");
 if (btnTier) {
@@ -2315,11 +2432,43 @@ if (btnFx) {
   });
 }
 
-// v2.0.2: compile every material/effect variant behind the loading bar (explosions, beams, mech suits, spawn shields, viewmodel)
+// v2.3.0: compile every material/effect variant behind the loading bar (explosions, beams, mech suits, spawn shields, viewmodel)
 async function prewarmShaders() {
   const restore = [];
   const show = (o) => { if (o && !o.visible) { restore.push(o); o.visible = true; } };
   if (vfx && vfx.prewarm) vfx.prewarm();
+  // Pre-upload every loaded texture to GPU so first draw never stalls on texture upload
+  if (renderer.initTexture && assetMgr) {
+    const texList = [assetMgr.envMap, assetMgr.bgTex, assetMgr.lightmap, assetMgr.aoMap, assetMgr.shipyardLightmap, assetMgr.shipyardAo];
+    for (const set of Object.values(assetMgr.textures || {})) {
+      if (set?.diff) texList.push(set.diff);
+      if (set?.normal) texList.push(set.normal);
+      if (set?.rough) texList.push(set.rough);
+    }
+    for (const vt of Object.values(assetMgr.vfxTex || {})) if (vt) texList.push(vt);
+    for (const t of texList) { if (t) try { renderer.initTexture(t); } catch {} }
+  }
+  // Activate at least 1 live particle in every VFX flipbook/debris/beam/light batch during prewarm
+  if (vfx) {
+    try {
+      vfx.spawnExplosion(0, -300, 0, 4.0, "#ff7b1c");
+      vfx.spawnBeam(new THREE.Vector3(0, -300, 0), new THREE.Vector3(0, -300, -5), "#ffd166", 0.08, 0.1);
+      vfx.spawnTargetMarker(0, -300, 0, 3.0, "#ff4d6d", 0.1);
+      vfx.spawnFighterJet(0, -300, 0);
+      vfx.update(0.016, () => -300);
+    } catch {}
+  }
+  // Temporary instances of all 3 non-titan fighters too so every soldier skin & weapon compiles!
+  const tempFighters = [];
+  for (const fid of ["deadeye", "arsenal", "commander"]) {
+    try {
+      const tf = createFighterMesh(fid, "#ffffff", "prewarm", false, assetMgr);
+      tf.root.position.set(0, -400, 0);
+      scene.add(tf.root);
+      tf.root.traverse(show);
+      tempFighters.push(tf);
+    } catch {}
+  }
   // Hidden mech suits / shields on a temporary titan so their programs compile before the first transformation.
   let tempActor = null;
   try {
@@ -2344,6 +2493,8 @@ async function prewarmShaders() {
   } catch (e) { /* ignore */ }
   for (const o of restore) o.visible = false;
   if (tempActor) scene.remove(tempActor.root);
+  for (const tf of tempFighters) scene.remove(tf.root);
+  if (vfx && vfx.reset) vfx.reset();
   if (fpView && fpView.muzzleFlashMesh) fpView.muzzleFlashMesh.visible = false;
 }
 
@@ -2357,9 +2508,9 @@ async function prewarmShaders() {
     if (fill) fill.style.width = pct + "%";
     if (lbl) lbl.textContent = `Loading ${label}...`;
     if (pEl) pEl.textContent = pct + "%";
-  });
+  }, selectedMap);
   assetsReady = true;
-  arena = new ParkArena3D(scene, assetMgr, { tier: gfxTier });
+  arena = createArenaForMap(selectedMap);
   vfx = new Vfx3D(scene, assetMgr, { tier: gfxTier });
   fpView = new FirstPersonViewmodel(camera, assetMgr);
   try {
@@ -2368,6 +2519,41 @@ async function prewarmShaders() {
   const ov = $("loadingOverlay");
   if (ov) ov.classList.add("hidden");
 })();
+
+
+// ---- Map Picker UI Wiring ----
+function syncMapButtons() {
+  const seg = $("mapSeg");
+  if (!seg) return;
+  seg.querySelectorAll(".seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.map === selectedMap);
+  });
+}
+syncMapButtons();
+const mapSegEl = $("mapSeg");
+if (mapSegEl) {
+  mapSegEl.addEventListener("click", async (e) => {
+    const btn = e.target.closest("[data-map]");
+    if (!btn) return;
+    const nextMap = btn.dataset.map === "park" ? "park" : "shipyard";
+    if (nextMap === selectedMap) return;
+    selectedMap = nextMap;
+    try { localStorage.setItem(MAP_KEY, selectedMap); } catch {}
+    syncMapButtons();
+    const ov = $("loadingOverlay");
+    if (ov) ov.classList.remove("hidden");
+    await assetMgr.ensureMapAssets(selectedMap, ({ pct, label }) => {
+      const fill = $("loadFill"), lbl = $("loadLabel"), pEl = $("loadPct");
+      if (fill) fill.style.width = pct + "%";
+      if (lbl) lbl.textContent = "Loading " + label + "...";
+      if (pEl) pEl.textContent = pct + "%";
+    });
+    if (arena) arena.dispose();
+    arena = createArenaForMap(selectedMap);
+    try { await prewarmShaders(); } catch {}
+    if (ov) ov.classList.add("hidden");
+  });
+}
 
 // QA & Diagnostic hook
 window.__PH_DEBUG = {
@@ -2390,7 +2576,9 @@ window.__PH_DEBUG = {
     return out;
   },
   getState: () => ({
-    version: "2.0.2",
+    version: "2.3.0",
+    map: selectedMap,
+    shaderPrograms: renderer.info.programs ? renderer.info.programs.length : 0,
     deathLog: () => deathLog.slice(),
     motionBlur: () => motionBlurSetting,
     tier: gfxTier,
@@ -2406,6 +2594,37 @@ window.__PH_DEBUG = {
     })(),
   }),
   setCamMode: (m) => setCamMode(m, false),
+  startOffline: async (mode = "ai_ffa", map = "shipyard") => {
+    const nextMap = map === "park" ? "park" : "shipyard";
+    if (nextMap !== selectedMap) {
+      selectedMap = nextMap;
+      syncMapButtons();
+      await assetMgr.ensureMapAssets(selectedMap);
+      if (arena) arena.dispose();
+      arena = createArenaForMap(selectedMap);
+      try { await prewarmShaders(); } catch {}
+    }
+    state.mode = mode;
+    startOfflineMatch();
+  },
+  setScoped: (b) => { state.scoped = Boolean(b); },
+  teleport: (x, y, z, yaw = 0, pitch = 0) => {
+    const self = state.actors.get(state.selfId);
+    if (!self) return;
+    self.x = x; self.y = y; self.z = z; self.vx = self.vy = self.vz = 0;
+    self.yaw = yaw; self.pitch = pitch;
+  },
+  spawnExplosionAt: (x, y, z, r = 8.5) => {
+    if (vfx) vfx.spawnExplosion(x, y, z, r, "#ff7b1c");
+  },
+  getBotLevels: () => {
+    const out = [];
+    for (const a of state.actors.values()) {
+      if (a.isBot) out.push({ id: a.id, x: Math.round(a.x), y: Math.round(a.y * 10) / 10, z: Math.round(a.z), zone: getShipyardZoneName(a.x, a.z, a.y) });
+    }
+    return out;
+  },
+  getShaderCount: () => (renderer.info.programs ? renderer.info.programs.length : 0),
   toggleMech: () => toggleMechFor(state.actors.get(state.selfId)),
   firePrimary: () => triggerActorMove(state.actors.get(state.selfId), 0),
   spawnHeroScene: () => {

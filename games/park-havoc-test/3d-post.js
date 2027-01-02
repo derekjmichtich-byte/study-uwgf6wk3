@@ -110,6 +110,8 @@ uniform float uSunVisible;    // 0..1 sun facing factor
 uniform float uDamagePulse;   // 0..1 red impact pulse
 uniform float uDeadStatic;    // 0..1 CAM DISCONNECTED static
 uniform float uExposure;
+uniform float uMapPreset;
+uniform float uAdsAmount;
 varying vec2 vUv;
 
 float hash12(vec2 p) {
@@ -152,7 +154,7 @@ vec3 sampleScene(vec2 uv) {
     col *= mix(1.0, ao, 0.85);
   }
   if (uUseBloom > 0.5) {
-    col += texture2D(tBloom, uv).rgb * 0.68;
+    col += texture2D(tBloom, uv).rgb * mix(0.62, 0.44, uMapPreset);
   }
   return col;
 }
@@ -229,13 +231,12 @@ void main() {
 
   // Golden-hour bodycam cinematic color grade (warm sunlit highlights, crisp cool-teal deep shadows)
   float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-  vec3 shadowTint = vec3(0.95, 0.98, 1.04);
-  vec3 highTint   = vec3(1.06, 1.01, 0.94);
-  col *= mix(shadowTint, highTint, smoothstep(0.15, 0.78, luma));
-  // Slight saturation boost + film contrast S-curve
-  col = mix(vec3(luma), col, 1.14);
-  // Gentle contrast so golden-hour shadows stay deep without crushing.
-  col = clamp((col - 0.5) * 1.16 + 0.48, 0.0, 1.0);
+  vec3 shadowTint = mix(vec3(0.95, 0.98, 1.04), vec3(0.93, 0.95, 1.00), uMapPreset);
+  vec3 highTint   = mix(vec3(1.06, 1.01, 0.94), vec3(1.08, 1.01, 0.91), uMapPreset);
+  col *= mix(shadowTint, highTint, smoothstep(0.16, 0.76, luma));
+  col = mix(vec3(luma), col, mix(1.14, 0.94, uMapPreset));
+  col = clamp((col - 0.5) * mix(1.16, 1.06, uMapPreset) + mix(0.48, 0.495, uMapPreset), 0.0, 1.0);
+  col = max(col, vec3(0.020, 0.023, 0.028) * uMapPreset);
   col = clamp(col, 0.0, 1.0);
 
   // Optical cos^4 lens vignette
@@ -249,9 +250,13 @@ void main() {
     col = mix(col, vec3(0.85, 0.08, 0.08), dmgRing * 0.58);
   }
 
-  // 35mm bodycam sensor film grain
-  if (uBodycam > 0.05) {
-    float grain = (hash12(vUv * uResolution + fract(uTime * 17.3) * 100.0) - 0.5) * (0.019 * uBodycam);
+  if (uAdsAmount > 0.01) {
+    float adsVig = smoothstep(0.32, 0.95, rDist) * uAdsAmount;
+    col *= (1.0 - adsVig * 0.34);
+  }
+  float grainAmt = max(0.019 * uBodycam, 0.012 * uMapPreset);
+  if (grainAmt > 0.002) {
+    float grain = (hash12(vUv * uResolution + fract(uTime * 17.3) * 100.0) - 0.5) * grainAmt;
     col += grain * (1.15 - luma * 0.5);
   }
 
@@ -274,7 +279,10 @@ export class BodycamPostPipeline {
   constructor(renderer, { tier = "ultra" } = {}) {
     this.renderer = renderer;
     this.tier = tier === "std" ? "std" : "ultra";
-    this.bodycamEnabled = true;
+    this.bodycamEnabled = false;
+    this.mapPreset = "shipyard";
+    this.adsAmount = 0.0;
+    this._adaptExposure = 1.08;
     this.width = 1;
     this.height = 1;
 
@@ -355,7 +363,7 @@ export class BodycamPostPipeline {
         tSSAO: { value: null },
         uResolution: { value: new THREE.Vector2(1, 1) },
         uTime: { value: 0 },
-        uBodycam: { value: 1.0 },
+        uBodycam: { value: 0.0 },
         uUseSSAO: { value: 1.0 },
         uUseBloom: { value: 1.0 },
         uMotionVec: { value: new THREE.Vector2(0, 0) },
@@ -364,7 +372,9 @@ export class BodycamPostPipeline {
         uSunVisible: { value: 0.0 },
         uDamagePulse: { value: 0.0 },
         uDeadStatic: { value: 0.0 },
-        uExposure: { value: 0.92 },
+        uExposure: { value: 1.08 },
+        uMapPreset: { value: 1.0 },
+        uAdsAmount: { value: 0.0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -375,6 +385,13 @@ export class BodycamPostPipeline {
     this.fsScene.add(this.fsQuad);
 
     this.setSize(window.innerWidth, window.innerHeight);
+  }
+
+  setMapPreset(preset) {
+    this.mapPreset = preset === "park" ? "park" : "shipyard";
+    const isShip = this.mapPreset === "shipyard";
+    this.compositeMat.uniforms.uMapPreset.value = isShip ? 1.0 : 0.0;
+    this.bloomThreshMat.uniforms.uThreshold.value = isShip ? 1.42 : 1.35;
   }
 
   setTier(tier) {
@@ -483,6 +500,15 @@ export class BodycamPostPipeline {
       this.blurMat.uniforms.uDir.value.set(0, by);
       this.renderer.setRenderTarget(this.bloomRT1);
       this.renderer.render(this.fsScene, this.fsCam);
+      // Second wider multi-scale bloom pass for dusk floodlights & explosions
+      this.blurMat.uniforms.tDiffuse.value = this.bloomRT1.texture;
+      this.blurMat.uniforms.uDir.value.set(bx * 2.35, 0);
+      this.renderer.setRenderTarget(this.bloomRT2);
+      this.renderer.render(this.fsScene, this.fsCam);
+      this.blurMat.uniforms.tDiffuse.value = this.bloomRT2.texture;
+      this.blurMat.uniforms.uDir.value.set(0, by * 2.35);
+      this.renderer.setRenderTarget(this.bloomRT1);
+      this.renderer.render(this.fsScene, this.fsCam);
     }
 
     let sunVis = 0;
@@ -508,6 +534,10 @@ export class BodycamPostPipeline {
     u.tSSAO.value = this.ssaoRT.texture;
     u.uTime.value = time;
     u.uBodycam.value = bodycamStrength;
+    u.uAdsAmount.value = opts.adsAmount || this.adsAmount || 0.0;
+    const targetExp = this.mapPreset === "shipyard" ? (opts.belowDeck ? 1.42 : 0.88) : 0.94;
+    this._adaptExposure += (targetExp - this._adaptExposure) * 0.045;
+    u.uExposure.value = this._adaptExposure;
     u.uUseSSAO.value = isUltra ? 1.0 : 0.0;
     u.uUseBloom.value = isUltra ? 1.0 : 0.0;
     u.uMotionVec.value.set(motionX, motionY);

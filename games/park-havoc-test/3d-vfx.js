@@ -20,11 +20,13 @@ const BILLBOARD_VERT = /* glsl */ `
 attribute vec3 iCenter;
 attribute float iScale;
 attribute vec4 iColor;
+attribute float iFrame;
+uniform float uFlipGrid;
 varying vec2 vUvP;
 varying vec4 vColP;
 #include <fog_pars_vertex>
 void main() {
-  vUvP = uv;
+  if (uFlipGrid > 1.5) { float f = floor(clamp(iFrame, 0.0, uFlipGrid * uFlipGrid - 1.0)); float col = mod(f, uFlipGrid); float row = floor(f / uFlipGrid); vec2 insetUv = mix(vec2(0.004), vec2(0.996), uv); vUvP = vec2((col + insetUv.x) / uFlipGrid, 1.0 - (row + (1.0 - insetUv.y)) / uFlipGrid); } else { vUvP = uv; }
   vColP = iColor;
   vec4 mvPosition = modelViewMatrix * vec4(iCenter, 1.0);
   mvPosition.xy += position.xy * iScale;
@@ -47,7 +49,7 @@ void main() {
 }`;
 
 class BillboardBatch {
-  constructor(root, tex, additive, capacity) {
+  constructor(root, tex, additive, capacity, flipGrid = 1.0) {
     this.capacity = capacity;
     this.count = 0;
     const base = new THREE.PlaneGeometry(1, 1);
@@ -58,13 +60,16 @@ class BillboardBatch {
     this.centers = new Float32Array(capacity * 3);
     this.scales = new Float32Array(capacity);
     this.colors = new Float32Array(capacity * 4);
+    this.frames = new Float32Array(capacity);
+    this.flipGrid = flipGrid;
     geo.setAttribute("iCenter", new THREE.InstancedBufferAttribute(this.centers, 3).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute("iScale", new THREE.InstancedBufferAttribute(this.scales, 1).setUsage(THREE.DynamicDrawUsage));
     geo.setAttribute("iColor", new THREE.InstancedBufferAttribute(this.colors, 4).setUsage(THREE.DynamicDrawUsage));
+    geo.setAttribute("iFrame", new THREE.InstancedBufferAttribute(this.frames, 1).setUsage(THREE.DynamicDrawUsage));
     geo.instanceCount = 0;
     this.geo = geo;
     const mat = new THREE.ShaderMaterial({
-      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: null } }]),
+      uniforms: THREE.UniformsUtils.merge([THREE.UniformsLib.fog, { uMap: { value: null }, uFlipGrid: { value: flipGrid } }]),
       vertexShader: BILLBOARD_VERT,
       fragmentShader: BILLBOARD_FRAG,
       transparent: true,
@@ -139,6 +144,8 @@ class BillboardBatch {
       this.geo.attributes.iCenter.needsUpdate = true;
       this.geo.attributes.iScale.needsUpdate = true;
       this.geo.attributes.iColor.needsUpdate = true;
+      this.geo.attributes.iFrame.needsUpdate = true;
+    this.geo.attributes.iFrame.needsUpdate = true;
     }
   }
 }
@@ -241,19 +248,21 @@ export class Vfx3D {
 
     this._boxGeo = new THREE.BoxGeometry(1, 1, 1);
     this._rockGeo = new THREE.DodecahedronGeometry(1, 0);
-    this._ringGeo = new THREE.RingGeometry(0.76, 1.0, 32);
+    this._ringGeo = new THREE.RingGeometry(0.78, 1.0, 32);
     this._ringGeo.rotateX(-Math.PI / 2);
+    this._markerRingGeo = new THREE.RingGeometry(0.93, 1.0, 36);
+    this._markerRingGeo.rotateX(-Math.PI / 2);
     this._beamGeo = new THREE.CylinderGeometry(1, 1, 1, 6);
     this._beamGeo.rotateX(Math.PI / 2);
 
-    this.fireTex = makeRadialSpriteTex([
+    this.fireTex = (assets && assets.vfxTex && assets.vfxTex.explosion_fireball) || makeRadialSpriteTex([
       [0.0, "rgba(255,255,240,1)"],
       [0.24, "rgba(255,196,76,0.96)"],
       [0.55, "rgba(235,88,18,0.78)"],
       [0.82, "rgba(90,22,8,0.28)"],
       [1.0, "rgba(0,0,0,0)"],
     ]);
-    this.smokeTex = makeRadialSpriteTex([
+    this.smokeTex = (assets && assets.vfxTex && assets.vfxTex.smoke_puff) || makeRadialSpriteTex([
       [0.0, "rgba(44,40,36,0.92)"],
       [0.45, "rgba(58,52,46,0.72)"],
       [0.78, "rgba(72,66,58,0.28)"],
@@ -265,8 +274,8 @@ export class Vfx3D {
       [1.0, "rgba(255,120,20,0)"],
     ]);
 
-    this.fireBatch = new BillboardBatch(this.root, this.fireTex, true, std ? 160 : 320);
-    this.smokeBatch = new BillboardBatch(this.root, this.smokeTex, false, std ? 160 : 320);
+    this.fireBatch = new BillboardBatch(this.root, this.fireTex, true, std ? 160 : 320, (assets && assets.vfxTex && assets.vfxTex.explosion_fireball) ? 8.0 : 1.0);
+    this.smokeBatch = new BillboardBatch(this.root, this.smokeTex, false, std ? 160 : 320, (assets && assets.vfxTex && assets.vfxTex.smoke_puff) ? 8.0 : 1.0);
     this.sparkBatch = new BillboardBatch(this.root, this.sparkTex, true, std ? 80 : 160);
 
     const chunkMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 });
@@ -292,7 +301,7 @@ export class Vfx3D {
     this.ringPool = [];
     for (let i = 0; i < 28; i++) this.ringPool.push(this._makePooledMesh(this._ringGeo, true));
     this.markerPool = [];
-    for (let i = 0; i < 8; i++) this.markerPool.push(this._makePooledMesh(this._ringGeo, false));
+    for (let i = 0; i < 8; i++) this.markerPool.push(this._makePooledMesh(this._markerRingGeo, false));
 
     this.nukePool = [];
     for (let i = 0; i < 3; i++) {
@@ -498,24 +507,28 @@ export class Vfx3D {
     }
   }
 
-  spawnTargetMarker(x, y, z, radius = 9, colorHex = "#ff4d6d", life = 1.6) {
+  spawnTargetMarker(x, y, z, radius = 9, colorHex = "#e05a3a", life = 1.6) {
     const m = this._acquire(this.markerPool);
     m.active = true;
     m.mesh.visible = true;
-    m.mat.color.set(colorHex);
-    m.mat.opacity = 0.72;
-    m.mesh.position.set(x, y + 0.25, z);
+    m.mat.color.set(colorHex === "#ff4d6d" ? "#e05a3a" : colorHex);
+    m.mat.opacity = 0.36;
+    const clampedY = Math.min(y, 3.35) + 0.12;
+    m.mesh.position.set(x, clampedY, z);
     m.mesh.scale.setScalar(radius);
     m.life = life;
     m.maxLife = life;
     m.x = x; m.z = z; m.color = colorHex; m.baseScale = radius;
   }
 
-  spawnFighterJet(targetX, targetZ, onDrop) {
+  spawnFighterJet(targetX, targetZ, yawOrDrop = null, onDropArg = null) {
+    const onDrop = typeof yawOrDrop === "function" ? yawOrDrop : onDropArg;
+    const hasYaw = typeof yawOrDrop === "number" && Number.isFinite(yawOrDrop);
     const g = new THREE.Group();
     const jetMdl = this.assets?.cloneModel("fighter_jet");
     if (jetMdl) {
       jetMdl.scale.setScalar(2.4);
+      jetMdl.rotation.y = Math.PI / 2; // Align X-axis Meshy jet nose with +Z flight direction
       g.add(jetMdl);
     } else {
       const body = new THREE.Mesh(
@@ -532,12 +545,15 @@ export class Vfx3D {
       ab.position.set(sx, 0, -4.4);
       g.add(ab);
     }
-    const ang = Math.random() * Math.PI * 2;
+    const dirX = hasYaw ? Math.sin(yawOrDrop) : Math.cos(Math.random() * Math.PI * 2);
+    const dirZ = hasYaw ? Math.cos(yawOrDrop) : Math.sin(Math.random() * Math.PI * 2);
+    const dLen = Math.hypot(dirX, dirZ) || 1;
+    const fx = dirX / dLen, fz = dirZ / dLen;
     const dist = 165;
-    const startX = targetX - Math.cos(ang) * dist;
-    const startZ = targetZ - Math.sin(ang) * dist;
-    const endX = targetX + Math.cos(ang) * dist;
-    const endZ = targetZ + Math.sin(ang) * dist;
+    const startX = targetX - fx * dist;
+    const startZ = targetZ - fz * dist;
+    const endX = targetX + fx * dist;
+    const endZ = targetZ + fz * dist;
     const alt = 38;
     g.position.set(startX, alt, startZ);
     g.lookAt(endX, alt, endZ);
@@ -656,6 +672,23 @@ export class Vfx3D {
     for (const b of [this.fireBatch, this.smokeBatch, this.sparkBatch]) b.update(0.001);
     for (const d of [this.rockBatch, this.boxBatch, this.emberBatch]) d.update(0.001);
     for (const s of this.lightPool) { s.life = 0; s.light.intensity = 0; }
+  }
+
+  reset() {
+    this.fireBatch.count = 0; this.fireBatch.geo.instanceCount = 0;
+    this.smokeBatch.count = 0; this.smokeBatch.geo.instanceCount = 0;
+    this.sparkBatch.count = 0; this.sparkBatch.geo.instanceCount = 0;
+    this.rockBatch.count = 0; this.rockBatch.mesh.count = 0;
+    this.boxBatch.count = 0; this.boxBatch.mesh.count = 0;
+    this.emberBatch.count = 0; this.emberBatch.mesh.count = 0;
+    for (const b of this.beamPool) { b.active = false; b.mesh.visible = false; }
+    for (const r of this.ringPool) { r.active = false; r.mesh.visible = false; }
+    for (const m of this.markerPool) { m.active = false; m.mesh.visible = false; }
+    for (const n of this.nukePool) { n.active = false; n.group.visible = false; }
+    for (const l of this.lightPool) { l.active = false; l.light.intensity = 0; }
+    for (const j of this.jets) this.root.remove(j.group);
+    this.jets.length = 0;
+    this.nukes.length = 0;
   }
 
   dispose() {
