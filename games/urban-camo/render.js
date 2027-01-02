@@ -1,4 +1,4 @@
-// Urban Camo v1.2.1 — rendering core: WebGL & WebGPU TSL triplanar PBR, seeker upgrade, post-processing, rigs & poses
+// Urban Camo v1.2.2 — rendering core: WebGL & WebGPU TSL triplanar PBR, seeker upgrade, post-processing, rigs & poses
 import * as THREE from "three";
 import { GLTFLoader } from "./vendor/jsm/loaders/GLTFLoader.js";
 import { HDRLoader as RGBELoader } from "./vendor/jsm/loaders/HDRLoader.js";
@@ -13,12 +13,14 @@ export function setRenderBackend(mode, gpuMod = null) {
 }
 export function getRenderBackend() { return _backend; }
 
-// ---------------- Material library (CC0 Poly Haven sets, bundled locally) ----------------
+// ---------------- Material library (CC0 Poly Haven 2K & STD PBR sets, bundled locally) ----------------
+export const HD_TEX_SETS = new Set(["worn_brick_wall", "worn_asphalt", "wet_mossy_concrete_wall", "rust_coarse_01"]);
 export const MATS = [
-  { id: "brick", name: "Brick", set: "brick_wall_006", scale: 0.5, rough: 0.92, metal: 0.0, normalScale: 1.35 },
+  { id: "brick", name: "Brick", set: "worn_brick_wall", scale: 0.42, rough: 0.90, metal: 0.0, tint: 0xdab9a5, normalScale: 1.55 },
   { id: "redbrick", name: "Red Brick", set: "red_brick", scale: 0.5, rough: 0.9, metal: 0.0, normalScale: 1.35 },
-  { id: "concrete", name: "Concrete", set: "concrete_wall_006", scale: 0.45, rough: 0.88, metal: 0.0, normalScale: 0.8 },
-  { id: "rust", name: "Rusty Metal", set: "rusty_metal_02", scale: 0.8, rough: 0.7, metal: 0.55, normalScale: 0.9 },
+  { id: "concrete", name: "Asphalt", set: "worn_asphalt", scale: 0.36, rough: 0.84, metal: 0.0, tint: 0xc2beb8, normalScale: 1.15 },
+  { id: "mossconcrete", name: "Weathered Concrete", set: "wet_mossy_concrete_wall", scale: 0.44, rough: 0.86, metal: 0.0, tint: 0xc8c5be, normalScale: 1.25 },
+  { id: "rust", name: "Rusty Metal", set: "rust_coarse_01", scale: 0.85, rough: 0.72, metal: 0.62, normalScale: 1.45 },
   { id: "moss", name: "Moss", set: "concrete_moss", scale: 0.6, rough: 0.95, metal: 0.0, normalScale: 1.35 },
   { id: "mosswood", name: "Mossy Wood", set: "moss_wood", scale: 0.7, rough: 0.9, metal: 0.0, normalScale: 1.35 },
   { id: "wood", name: "Wood", set: "wood_planks", scale: 0.6, rough: 0.7, metal: 0.0, normalScale: 0.8 },
@@ -26,8 +28,8 @@ export const MATS = [
   { id: "floortile", name: "Floor Tile", set: "square_tiles", scale: 0.6, rough: 0.45, metal: 0.0, normalScale: 0.7 },
   { id: "shutter", name: "Painted Metal", set: "painted_metal_shutter", scale: 0.9, rough: 0.5, metal: 0.45, normalScale: 0.9 },
   { id: "corrugated", name: "Corrugated Iron", set: "rusty_corrugated_iron", scale: 0.7, rough: 0.65, metal: 0.5, normalScale: 1.35 },
-  { id: "vendblue", name: "Vending Blue", set: "painted_metal_shutter", scale: 0.9, rough: 0.28, metal: 0.35, tint: 0x2f6fd0, normalScale: 0.35 },
-  { id: "vendred", name: "Vending Red", set: "painted_metal_shutter", scale: 0.9, rough: 0.28, metal: 0.35, tint: 0xc8322a, normalScale: 0.35 },
+  { id: "vendblue", name: "Vending Blue", set: "painted_metal_shutter", scale: 0.9, rough: 0.30, metal: 0.38, tint: 0x265cb2, normalScale: 0.42 },
+  { id: "vendred", name: "Vending Red", set: "painted_metal_shutter", scale: 0.9, rough: 0.30, metal: 0.38, tint: 0xb82c24, normalScale: 0.42 },
   { id: "plaster", name: "Plaster", set: "grey_tiles", scale: 0.35, rough: 0.85, metal: 0.0, tint: 0xd8c7a8, normalScale: 0.4 },
   { id: "awning", name: "Awning Cloth", set: "moss_wood", scale: 0.5, rough: 0.95, metal: 0.0, tint: 0xd8453a, normalScale: 0.5 },
   { id: "teal", name: "Teal Paint", set: "painted_metal_shutter", scale: 0.9, rough: 0.4, metal: 0.3, tint: 0x2a9d8f, normalScale: 0.35 },
@@ -35,7 +37,35 @@ export const MATS = [
 export const MAT_BY_ID = Object.fromEntries(MATS.map((m, i) => [m.id, { ...m, index: i }]));
 
 export const TEX = {};
-export async function loadTextures(onProgress) {
+export const BAKED_MAPS = { alleyLM: null, alleyAO: null, tier: "NONE" };
+let _loadedTexTier = "NONE";
+
+export async function loadTextures(onProgress, tier = "STD") {
+  const loader = new THREE.TextureLoader();
+  const sets = [...new Set(MATS.map((m) => m.set))];
+  let done = 0;
+  const total = sets.length * 3;
+  const load = (url, srgb) => new Promise((res, rej) => loader.load(url, (t) => {
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = tier === "STD" ? 4 : 8;
+    done++; onProgress && onProgress(done / total);
+    res(t);
+  }, undefined, rej));
+  await Promise.all(sets.map(async (s) => {
+    const dir = tier === "STD" ? "textures_std" : (HD_TEX_SETS.has(s) ? "textures_hd" : "textures");
+    const [diff, nor, rough] = await Promise.all([
+      load(`./assets/${dir}/${s}_diff.jpg`, true),
+      load(`./assets/${dir}/${s}_nor_gl.jpg`, false),
+      load(`./assets/${dir}/${s}_rough.jpg`, false),
+    ]);
+    TEX[s] = { diff, nor, rough };
+  }));
+  _loadedTexTier = tier;
+}
+
+export async function upgradeTexturesHD(onProgress) {
+  if (_loadedTexTier === "HD") return false;
   const loader = new THREE.TextureLoader();
   const sets = [...new Set(MATS.map((m) => m.set))];
   let done = 0;
@@ -48,13 +78,38 @@ export async function loadTextures(onProgress) {
     res(t);
   }, undefined, rej));
   await Promise.all(sets.map(async (s) => {
+    const dir = HD_TEX_SETS.has(s) ? "textures_hd" : "textures";
     const [diff, nor, rough] = await Promise.all([
-      load(`./assets/textures/${s}_diff.jpg`, true),
-      load(`./assets/textures/${s}_nor_gl.jpg`, false),
-      load(`./assets/textures/${s}_rough.jpg`, false),
+      load(`./assets/${dir}/${s}_diff.jpg`, true),
+      load(`./assets/${dir}/${s}_nor_gl.jpg`, false),
+      load(`./assets/${dir}/${s}_rough.jpg`, false),
     ]);
     TEX[s] = { diff, nor, rough };
   }));
+  _loadedTexTier = "HD";
+  return true;
+}
+
+export async function loadBakedMaps(tier = "STD") {
+  const want = tier === "STD" ? "STD" : "HD";
+  if (BAKED_MAPS.tier === want && BAKED_MAPS.alleyLM && BAKED_MAPS.alleyAO) return BAKED_MAPS;
+  const loader = new THREE.TextureLoader();
+  const suf = want === "HD" ? "2k" : "std";
+  const loadLM = (url, srgb) => new Promise((res, rej) => loader.load(url, (t) => {
+    t.flipY = false; // glTF UV origin is top-left
+    t.channel = 1;   // glTF TEXCOORD_1 = Blender UVMap_LM non-overlapping lightmap atlas
+    t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    t.anisotropy = 4;
+    res(t);
+  }, undefined, rej));
+  const [lm, ao] = await Promise.all([
+    loadLM(`./assets/lightmaps/alley_lightmap_${suf}.jpg`, true),
+    loadLM(`./assets/lightmaps/alley_ao_${suf}.jpg`, false),
+  ]);
+  BAKED_MAPS.alleyLM = lm;
+  BAKED_MAPS.alleyAO = ao;
+  BAKED_MAPS.tier = want;
+  return BAKED_MAPS;
 }
 
 // CPU-side diffuse pixel reader for the eyedropper
@@ -134,7 +189,13 @@ export function makeTriplanarMaterial(opts = {}, extraOpts = {}) {
   if (_backend === "webgpu" && _gpuMod) {
     return _gpuMod.makeTriplanarNodeMaterial(opts, MATS, MAT_BY_ID, TEX, srgbToLinear, extraOpts);
   }
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
+  const m = new THREE.MeshStandardMaterial({
+    color: 0xffffff, roughness: 1, metalness: 1,
+    lightMap: extraOpts.lightMap || null,
+    lightMapIntensity: extraOpts.lightMapIntensity ?? 1.25,
+    aoMap: extraOpts.aoMap || null,
+    aoMapIntensity: extraOpts.aoMapIntensity ?? 0.92,
+  });
   const u = {
     uUcDiff: { value: null }, uUcNor: { value: null }, uUcRoughMap: { value: null },
     uUcScale: { value: 0.5 }, uUcTint: { value: new THREE.Color(1, 1, 1) }, uUcSolid: { value: 0 },
@@ -201,7 +262,7 @@ export function applyPaint(material, paint) {
     const t = TEX[MATS[0].set];
     u.uUcDiff.value = t.diff; u.uUcNor.value = t.nor; u.uUcRoughMap.value = t.rough;
     u.uUcSolid.value = 1;
-    u.uUcTint.value.setRGB(0.9, 0.9, 0.88);
+    u.uUcTint.value.setRGB(0.76, 0.76, 0.74);
     u.uUcRough.value = p.rough ?? 0.42;
     u.uUcMetal.value = p.metal ?? 0;
     return;
@@ -420,7 +481,7 @@ export function createPost(renderer) {
   const baseVS = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }";
   const brightMat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { tDiffuse: { value: sceneRT.texture }, uThreshold: { value: 0.90 } },
+    uniforms: { tDiffuse: { value: sceneRT.texture }, uThreshold: { value: 1.08 } },
     vertexShader: baseVS,
     fragmentShader: `uniform sampler2D tDiffuse; uniform float uThreshold; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); float luma = dot(c.rgb, vec3(0.2126,0.7152,0.0722)); float w = smoothstep(uThreshold, uThreshold + 0.5, luma); gl_FragColor = vec4(c.rgb * w, 1.0); }`,
   });
@@ -429,7 +490,7 @@ export function createPost(renderer) {
   const blurVMat = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { tDiffuse: { value: bloomRT2.texture }, uStep: { value: new THREE.Vector2(0, 1.6 / bh) } }, vertexShader: baseVS, fragmentShader: blurFS });
   const compositeMat = new THREE.ShaderMaterial({
     depthTest: false, depthWrite: false,
-    uniforms: { tScene: { value: sceneRT.texture }, tBloom: { value: bloomRT1.texture }, uBloomStrength: { value: 0.62 }, uExposure: { value: 1.0 } },
+    uniforms: { tScene: { value: sceneRT.texture }, tBloom: { value: bloomRT1.texture }, uBloomStrength: { value: 0.44 }, uExposure: { value: 1.02 } },
     vertexShader: baseVS,
     fragmentShader: `uniform sampler2D tScene; uniform sampler2D tBloom; uniform float uBloomStrength; uniform float uExposure; varying vec2 vUv; void main(){ vec3 base = texture2D(tScene, vUv).rgb; vec3 bloom = texture2D(tBloom, vUv).rgb; vec3 col = (base + bloom * uBloomStrength) * uExposure; float lum = dot(col, vec3(0.299, 0.587, 0.114)); col += mix(vec3(-0.012, 0.002, 0.022), vec3(0.032, 0.010, -0.016), smoothstep(0.15, 0.85, lum)) * 0.55; col = max(col, 0.0); vec2 d = vUv - 0.5; col *= clamp(1.0 - dot(d,d)*0.28, 0.78, 1.0); col = (col * (2.51 * col + 0.03)) / (col * (2.43 * col + 0.59) + 0.14); col = pow(clamp(col, 0.0, 1.0), vec3(1.0/2.2)); gl_FragColor = vec4(col, 1.0); }`,
   });

@@ -1,4 +1,4 @@
-// Urban Camo v1.2.1 — WebGPU ULTRA+ engine: TSL triplanar PBR, GTAO + SSR + Bloom + FXAA, GPU compute birds & dust motes, volumetric golden-hour shafts
+// Urban Camo v1.2.2 — WebGPU ULTRA+ engine: TSL triplanar PBR, GTAO + SSR + Bloom + FXAA, GPU compute birds & dust motes, volumetric golden-hour shafts
 import * as THREE_GPU from "three/webgpu";
 import {
   Fn, If, uniform, uniformArray, texture, positionWorld, normalWorld,
@@ -6,7 +6,7 @@ import {
   pow, abs, max, min, clamp, mix, sin, cos, dot, normalize, length, distance,
   smoothstep, fract, pass, mrt, output, normalView, metalness, roughness,
   transformNormalToView, instanceIndex, instancedArray, cameraPosition,
-  mx_fractal_noise_float, mx_noise_float, acesFilmicToneMapping
+  mx_fractal_noise_float, mx_noise_float, renderOutput
 } from "three/tsl";
 import { bloom } from "./vendor/jsm/tsl/display/BloomNode.js";
 import { ao } from "./vendor/jsm/tsl/display/GTAONode.js";
@@ -43,7 +43,13 @@ export async function createWebGPURenderer(canvas, opts = {}) {
 
 // ---------------- TSL World-Space Triplanar PBR Material ----------------
 export function makeTriplanarNodeMaterial(opts, MATS, MAT_BY_ID, TEX, srgbToLinear, extraOpts = {}) {
-  const m = new THREE_GPU.MeshStandardNodeMaterial({ color: 0xffffff, roughness: 1, metalness: 1 });
+  const m = new THREE_GPU.MeshStandardNodeMaterial({
+    color: 0xffffff, roughness: 1, metalness: 1,
+    lightMap: extraOpts.lightMap || null,
+    lightMapIntensity: extraOpts.lightMapIntensity ?? 1.25,
+    aoMap: extraOpts.aoMap || null,
+    aoMapIntensity: extraOpts.aoMapIntensity ?? 0.92,
+  });
   const fallbackTex = TEX[MATS[0].set];
 
   const uScale = uniform(0.5);
@@ -171,70 +177,106 @@ export function applyPaintNode(material, paint, MATS, MAT_BY_ID, TEX, srgbToLine
 }
 
 // ---------------- WebGPU Post-Processing (GTAO + SSR + Bloom + Golden Grade + FXAA) ----------------
-export function createWebGPUPost(renderer, scene, camera) {
+// v1.2.2: every effect can be toggled (gpudebug overlay / graceful degradation).
+export const ULTRAPLUS_EFFECTS = ["mrt", "ao", "ssr", "bloom", "grade", "fxaa"];
+
+export function createWebGPUPost(renderer, scene, camera, opts = {}) {
+  const fx = { mrt: true, ao: true, ssr: true, bloom: true, grade: true, fxaa: true, ...(opts.effects || {}) };
+  if (!fx.mrt) { fx.ao = false; fx.ssr = false; } // AO + SSR need the normal / metal-rough MRT attachments
   const pipeline = new THREE_GPU.RenderPipeline(renderer);
   const scenePass = pass(scene, camera, { samples: 0 });
   // Pack metalness & roughness into 1 attachment (3 MRTs total = 24 bytes/sample, within WebGPU 32B limit!)
-  scenePass.setMRT(mrt({
-    output,
-    normal: normalView,
-    mr: vec2(metalness, roughness),
-  }));
+  if (fx.mrt) {
+    scenePass.setMRT(mrt({
+      output,
+      normal: normalView,
+      mr: vec2(metalness, roughness),
+    }));
+  }
 
   const sceneColor = scenePass.getTextureNode("output");
-  const sceneDepth = scenePass.getTextureNode("depth");
-  const sceneNormal = scenePass.getTextureNode("normal");
-  const sceneMR = scenePass.getTextureNode("mr");
-  const sceneMetalness = sceneMR.r;
-  const sceneRoughness = sceneMR.g;
+  let color = vec4(sceneColor.rgb, sceneColor.a);
+  let aoPass = null, ssrPass = null, bloomPass = null;
 
-  const aoPass = ao(sceneDepth, sceneNormal, camera);
-  aoPass.resolutionScale = 0.5;
-  aoPass.samples.value = 12;
-  aoPass.radius.value = 0.42;
-  aoPass.distanceExponent.value = 1.6;
-  aoPass.scale.value = 1.35;
+  if (fx.ao || fx.ssr) {
+    const sceneDepth = scenePass.getTextureNode("depth");
+    const sceneNormal = scenePass.getTextureNode("normal");
+    const sceneMR = scenePass.getTextureNode("mr");
+    let lit = color;
+    if (fx.ao) {
+      aoPass = ao(sceneDepth, sceneNormal, camera);
+      aoPass.resolutionScale = 0.5;
+      aoPass.samples.value = 12;
+      aoPass.radius.value = 0.42;
+      aoPass.distanceExponent.value = 1.6;
+      aoPass.scale.value = 1.35;
+      // NaN-safe: a NaN AO sample falls back to "no occlusion" instead of poisoning the frame
+      const aoRaw = aoPass.getTextureNode().r;
+      const aoSafe = aoRaw.notEqual(aoRaw).select(float(1.0), clamp(aoRaw, float(0.0), float(1.0)));
+      const aoFactor = mix(float(1.0), aoSafe, float(0.82));
+      lit = vec4(sceneColor.rgb.mul(aoFactor), sceneColor.a);
+    }
+    if (fx.ssr) {
+      ssrPass = ssr(sceneColor, sceneDepth, sceneNormal, {
+        camera,
+        metalnessNode: sceneMR.r,
+        roughnessNode: sceneMR.g,
+        reflectNonMetals: true,
+      });
+      ssrPass.resolutionScale = 0.5;
+      ssrPass.maxDistance.value = 14;
+      ssrPass.intensity.value = 0.85;
+      ssrPass.thickness.value = 0.14;
+      const ssrRgb = ssrPass.rgb;
+      const ssrA = ssrPass.a;
+      const safeRgb = ssrRgb.notEqual(ssrRgb).select(vec3(0.0), max(ssrRgb, vec3(0.0)));
+      const safeA = ssrA.notEqual(ssrA).select(float(0.0), clamp(ssrA, float(0.0), float(1.0)));
+      lit = vec4(mix(lit.rgb, safeRgb, safeA.mul(0.85)), float(1.0));
+    }
+    color = lit;
+  }
 
-  const ssrPass = ssr(sceneColor, sceneDepth, sceneNormal, {
-    camera,
-    metalnessNode: sceneMetalness,
-    roughnessNode: sceneRoughness,
-    reflectNonMetals: true,
-  });
-  ssrPass.resolutionScale = 0.5;
-  ssrPass.maxDistance.value = 14;
-  ssrPass.intensity.value = 0.85;
-  ssrPass.thickness.value = 0.14;
+  let hdrCol = color.rgb;
+  if (fx.bloom) {
+    bloomPass = bloom(color, 0.42, 0.48, 0.88);
+    const b = bloomPass.rgb;
+    hdrCol = color.rgb.add(b.notEqual(b).select(vec3(0.0), max(b, vec3(0.0))));
+  }
 
-  const aoFactor = mix(float(1.0), aoPass.getTextureNode().r, float(0.82));
-  const lit = vec4(sceneColor.rgb.mul(aoFactor), sceneColor.a);
-  const reflLit = vec4(mix(lit.rgb, ssrPass.rgb, ssrPass.a.mul(0.85)), float(1.0));
+  let outNode;
+  if (fx.grade) {
+    outNode = Fn(() => {
+      const col = hdrCol.toVar();
+      const lum = dot(col, vec3(0.299, 0.587, 0.114));
+      const shadowTint = vec3(-0.014, -0.002, 0.026);
+      const highTint = vec3(0.036, 0.012, -0.018);
+      col.addAssign(mix(shadowTint, highTint, smoothstep(float(0.12), float(0.88), lum)).mul(0.55));
+      col.assign(max(col, vec3(0.0)));
+      const d = screenUV.sub(vec2(0.5, 0.5));
+      const vig = clamp(float(1.0).sub(dot(d, d).mul(0.34)), float(0.74), float(1.0));
+      col.mulAssign(vig);
+      return vec4(col, float(1.0));
+    })();
+  } else {
+    outNode = vec4(hdrCol, float(1.0));
+  }
 
-  const bloomPass = bloom(reflLit, 0.42, 0.48, 0.88);
-  const hdrCol = reflLit.rgb.add(bloomPass.rgb);
-
-  const graded = Fn(() => {
-    const col = hdrCol.toVar();
-    const lum = dot(col, vec3(0.299, 0.587, 0.114));
-    const shadowTint = vec3(-0.014, -0.002, 0.026);
-    const highTint = vec3(0.036, 0.012, -0.018);
-    col.addAssign(mix(shadowTint, highTint, smoothstep(float(0.12), float(0.88), lum)).mul(0.55));
-    col.assign(max(col, vec3(0.0)));
-    const d = screenUV.sub(vec2(0.5, 0.5));
-    const vig = clamp(float(1.0).sub(dot(d, d).mul(0.34)), float(0.74), float(1.0));
-    col.mulAssign(vig);
-    const mapped = acesFilmicToneMapping(col);
-    return vec4(mapped, float(1.0));
-  })();
-
-  pipeline.outputNode = fxaa(graded);
+  // v1.2.2 ROOT-CAUSE FIX: v1.2.0/v1.2.1 called acesFilmicToneMapping(col) without its required exposure
+  // argument, so the generated shader contained "* null" and failed to compile -> black canvas.
+  // renderOutput applies the renderer's tone mapping (with exposure) and the sRGB output conversion.
+  let finalNode = renderOutput(outNode);
+  if (fx.fxaa) finalNode = fxaa(finalNode); // FXAA expects tone-mapped, sRGB-encoded input
+  pipeline.outputNode = finalNode;
   pipeline.outputColorTransform = false;
+  pipeline.needsUpdate = true;
 
   return {
     pipeline,
+    scenePass,
     aoPass,
     ssrPass,
     bloomPass,
+    effects: fx,
     render() { pipeline.render(); },
     dispose() {
       try { aoPass.dispose(); } catch (_) {}

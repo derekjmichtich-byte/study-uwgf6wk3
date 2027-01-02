@@ -497,7 +497,7 @@
       {
         "slug": "urban-camo",
         "title": "Urban Camo",
-        "note": "Urban Camo v1.2.1 · Safety update: starts on ULTRA (WebGL) by default again; ULTRA+ stays selectable and switches back to ULTRA automatically if it shows a black screen. Procedural golden-hour city skyline, sculpted raincoat seeker, CPU bots & online rooms!",
+        "note": "Urban Camo v1.3.0 · New Rooftop Alley art with real 3D props, detailed textures and baked lighting, plus the ULTRA+ black-screen fix. Starts on ULTRA (WebGL) by default; ULTRA+ stays selectable. CPU bots & online rooms!",
         "localPath": "games/urban-camo/index.html"
       }
     ]

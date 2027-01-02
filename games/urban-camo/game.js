@@ -1,8 +1,8 @@
-// Urban Camo v1.2.1 — gameplay, bots, UI, networking, WebGPU ULTRA+ tier
-import { THREE, GLTFLoader, RGBELoader, MATS, MAT_BY_ID, TEX, loadTextures, makeTriplanarMaterial, applyPaint, triplanarColor, createPost, resizePost, renderPost, POSES, POSE_BY_ID, rigFromScene, applyPose, AudioMan, setRenderBackend, getRenderBackend, createWebGLVolumetricShafts, createWebGLAmbientLife } from "./render.js";
+// Urban Camo v1.2.2 — gameplay, bots, UI, networking, WebGPU ULTRA+ tier
+import { THREE, GLTFLoader, RGBELoader, MATS, MAT_BY_ID, TEX, BAKED_MAPS, loadTextures, upgradeTexturesHD, loadBakedMaps, makeTriplanarMaterial, applyPaint, triplanarColor, createPost, resizePost, renderPost, POSES, POSE_BY_ID, rigFromScene, applyPose, AudioMan, setRenderBackend, getRenderBackend, createWebGLVolumetricShafts, createWebGLAmbientLife } from "./render.js";
 import { MAPS, buildMap } from "./maps.js";
 
-const VERSION = "1.2.1";
+const VERSION = "1.3.0";
 const MP_BASE = "https://urban-camo-mp.boring-hub.workers.dev";
 const $ = (id) => document.getElementById(id);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -72,6 +72,12 @@ let webgpuPost = null;
 let ambientLife = null;
 let volumetricShafts = null;
 let dynResScale = 1.0;
+// v1.2.2 ULTRA+ pipeline state: "full" (all enabled post effects), "reduced" (some effects off), "plain" (no post)
+const GPUDEBUG = params.get("gpudebug") === "1";
+const ultraPlusFx = { mrt: true, ao: true, ssr: true, bloom: true, grade: true, fxaa: true };
+let ultraPlusStage = "full";
+let ultraPlusPlain = false; // plain WebGPU render, no post-processing
+let gpuAdapterInfo = null;
 let gfxBusy = false;
 let sun = null, hemi = null;
 
@@ -95,6 +101,12 @@ async function detectWebGPU() {
     if (typeof navigator === "undefined" || !navigator.gpu) return false;
     const adapter = await navigator.gpu.requestAdapter();
     if (!adapter) return false;
+    try {
+      const info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : null);
+      gpuAdapterInfo = info ? { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description, fallback: !!adapter.isFallbackAdapter } : { fallback: !!adapter.isFallbackAdapter };
+      gpuAdapterInfo.features = [...adapter.features].join(", ");
+      gpuAdapterInfo.maxColorAttachmentBytesPerSample = adapter.limits && adapter.limits.maxColorAttachmentBytesPerSample;
+    } catch (_) {}
     const forceWgpu = new URLSearchParams(location.search).get("forceWebGPU") === "1";
     webgpuSoftware = !!(adapter.isFallbackAdapter || (adapter.info && /swiftshader|llvmpipe|software/i.test((adapter.info.architecture || "") + " " + (adapter.info.description || ""))));
     // Reject software/fallback WebGPU adapters automatically so browsers without hardware WebGPU stay fast on WebGL
@@ -142,8 +154,17 @@ function disposeWebGPUExtras() {
 function attachWebGPUExtras(mapId) {
   disposeWebGPUExtras();
   if (activeBackend === "webgpu" && gpuMod && renderer) {
-    try { webgpuPost = gpuMod.createWebGPUPost(renderer, scene, camera); }
-    catch (e) { console.warn("WebGPU PostProcessing fallback:", e); webgpuPost = null; }
+    if (ultraPlusPlain) webgpuPost = null;
+    else {
+      try { webgpuPost = gpuMod.createWebGPUPost(renderer, scene, camera, { effects: ultraPlusFx }); }
+      catch (e) {
+        console.warn("WebGPU PostProcessing setup failed, using plain WebGPU:", e);
+        gpuErrors.push("post setup: " + (e && e.message));
+        webgpuPost = null;
+        ultraPlusPlain = true;
+        ultraPlusStage = "plain";
+      }
+    }
     try { volumetricShafts = gpuMod.createVolumetricShafts(scene, mapId); } catch (_) { volumetricShafts = null; }
     try { ambientLife = gpuMod.createAmbientLife(scene, mapId); } catch (_) { ambientLife = null; }
   } else if (gfx === "ULTRA") {
@@ -224,7 +245,12 @@ async function applyGfx() {
       sun.shadow.radius = ultraPlus ? 3.5 : 2.0;
     }
 
-    if (backendChanged && assetsReady && G.mapId) {
+    let hdJustLoaded = false;
+    if ((ultra || ultraPlus) && !hdPackLoaded && assetsReady) {
+      toast("Loading HD art pack & 2K baked lighting…");
+      hdJustLoaded = await ensureHDPack();
+    }
+    if ((backendChanged || hdJustLoaded) && assetsReady && G.mapId) {
       // Rebuild map & rigs so all triplanar materials match the new backend
       const savedPlayers = G.players.slice();
       loadMap(G.mapId);
@@ -275,14 +301,14 @@ function hookGpuErrors(r) {
     const msg = (info && (info.message || info.type)) || "GPU error";
     gpuErrors.push(String(msg).slice(0, 300));
     if (typeof prevErr === "function") { try { prevErr.call(r, info); } catch (_) {} }
-    if (activeBackend === "webgpu" && gfx === "ULTRA+") fallbackFromUltraPlus("WebGPU error: " + msg);
+    if (activeBackend === "webgpu" && gfx === "ULTRA+") onUltraPlusGpuError("WebGPU error: " + msg);
   };
   try {
     const dev = r.backend && r.backend.device;
     if (dev && dev.addEventListener) dev.addEventListener("uncapturederror", (ev) => {
       const msg = (ev.error && ev.error.message) || "uncaptured GPU error";
       gpuErrors.push(String(msg).slice(0, 300));
-      if (activeBackend === "webgpu" && gfx === "ULTRA+") fallbackFromUltraPlus("WebGPU uncaptured error");
+      if (activeBackend === "webgpu" && gfx === "ULTRA+") onUltraPlusGpuError("WebGPU uncaptured error: " + msg);
     });
   } catch (_) {}
 }
@@ -331,7 +357,53 @@ function ultraPlusWatchdogAfterRender() {
   if (w.samples.length < 3) return;
   w.done = true;
   const allBlack = w.samples.every((x) => x.max <= 6 || x.visibleFrac < 0.01);
-  if (allBlack) fallbackFromUltraPlus("black frame");
+  if (allBlack) degradeUltraPlus("black frame");
+}
+
+// v1.2.2: graceful degradation. full post -> reduced post (AO/SSR/Bloom off) -> plain WebGPU -> WebGL ULTRA.
+function currentStageName() {
+  if (ultraPlusPlain || !webgpuPost) return "plain";
+  return Object.values(ultraPlusFx).every(Boolean) ? "full" : "reduced";
+}
+
+function rebuildUltraPlusPost() {
+  if (webgpuPost) { try { webgpuPost.dispose(); } catch (_) {} webgpuPost = null; }
+  if (activeBackend !== "webgpu" || !gpuMod || ultraPlusPlain) return;
+  try { webgpuPost = gpuMod.createWebGPUPost(renderer, scene, camera, { effects: ultraPlusFx }); }
+  catch (e) {
+    gpuErrors.push("post setup: " + (e && e.message));
+    webgpuPost = null;
+    ultraPlusPlain = true;
+  }
+  ultraPlusStage = currentStageName();
+  if (activeBackend === "webgpu" && gfx === "ULTRA+") armUltraPlusWatchdog();
+  updateGpuDebug();
+}
+
+function onUltraPlusGpuError(reason) {
+  if (GPUDEBUG) { updateGpuDebug(); return; } // debug mode: keep rendering so the failing pass can be inspected
+  degradeUltraPlus(reason);
+}
+
+function degradeUltraPlus(reason) {
+  if (activeBackend !== "webgpu" || ultraPlusWatch.fallbackBusy) return;
+  if (GPUDEBUG) { gpuErrors.push("(debug, no auto-fallback) " + reason); updateGpuDebug(); return; }
+  const stage = currentStageName();
+  if (stage === "full") {
+    console.warn("ULTRA+ full post failed (" + reason + "); trying reduced post (AO/SSR/Bloom off).");
+    ultraPlusFx.ao = false; ultraPlusFx.ssr = false; ultraPlusFx.bloom = false;
+    rebuildUltraPlusPost();
+    toast("ULTRA+ effects reduced for this device");
+    return;
+  }
+  if (stage === "reduced") {
+    console.warn("ULTRA+ reduced post failed (" + reason + "); trying plain WebGPU.");
+    ultraPlusPlain = true;
+    rebuildUltraPlusPost();
+    toast("ULTRA+ post-processing off for this device");
+    return;
+  }
+  fallbackFromUltraPlus(reason);
 }
 
 async function fallbackFromUltraPlus(reason) {
@@ -356,31 +428,169 @@ async function fallbackFromUltraPlus(reason) {
   }
 }
 
+// ---------------- ULTRA+ diagnostics overlay (?gpudebug=1) ----------------
+let gpuDebugEl = null;
+let gpuDebugFps = { n: 0, t: performance.now(), fps: 0 };
+
+function gpuDebugLog(msg) {
+  if (!GPUDEBUG) return;
+  gpuErrors.push(String(msg).slice(0, 300));
+  if (gpuErrors.length > 40) gpuErrors.shift();
+}
+
+if (GPUDEBUG) {
+  window.addEventListener("error", (e) => gpuDebugLog("window error: " + (e.message || e.error)));
+  window.addEventListener("unhandledrejection", (e) => gpuDebugLog("unhandled rejection: " + (e.reason && e.reason.message || e.reason)));
+  const oe = console.error.bind(console);
+  console.error = (...a) => { gpuDebugLog("console.error: " + a.map((x) => (x && x.message) || String(x)).join(" ")); oe(...a); };
+}
+
+function buildGpuDebug() {
+  if (!GPUDEBUG || gpuDebugEl) return;
+  const el = document.createElement("div");
+  el.id = "gpuDebug";
+  el.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:9999;max-width:min(460px,94vw);max-height:70vh;overflow:auto;background:rgba(8,10,16,.88);color:#e8f0ff;font:12px/1.35 ui-monospace,Menlo,Consolas,monospace;padding:8px 10px;border:1px solid #4a5a80;border-radius:10px;pointer-events:auto";
+  el.innerHTML = '<div style="font-weight:700;margin-bottom:4px">ULTRA+ GPU diagnostics (v' + VERSION + ')</div><pre id="gpuDebugInfo" style="margin:0 0 6px;white-space:pre-wrap"></pre><div id="gpuDebugBtns" style="display:flex;flex-wrap:wrap;gap:4px"></div>';
+  document.body.appendChild(el);
+  gpuDebugEl = el;
+  const btns = el.querySelector("#gpuDebugBtns");
+  const mk = (label, fn) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.style.cssText = "min-height:44px;min-width:44px;padding:4px 8px;border-radius:8px;border:1px solid #6a7aa0;background:#1c2540;color:#fff;font:inherit";
+    b.onclick = fn;
+    btns.appendChild(b);
+    return b;
+  };
+  for (const k of ["mrt", "ao", "ssr", "bloom", "grade", "fxaa"]) {
+    const b = mk(k, () => {
+      ultraPlusFx[k] = !ultraPlusFx[k];
+      if (k === "mrt" && !ultraPlusFx.mrt) { ultraPlusFx.ao = false; ultraPlusFx.ssr = false; }
+      ultraPlusPlain = false;
+      if (gfx !== "ULTRA+") { gfx = "ULTRA+"; }
+      applyGfx().then(() => { rebuildUltraPlusPost(); updateGpuDebug(); });
+    });
+    b.dataset.fx = k;
+  }
+  mk("post OFF (plain WebGPU)", () => { ultraPlusPlain = !ultraPlusPlain; rebuildUltraPlusPost(); updateGpuDebug(); }).dataset.fx = "plain";
+  mk("all effects ON", () => { for (const k in ultraPlusFx) ultraPlusFx[k] = true; ultraPlusPlain = false; rebuildUltraPlusPost(); updateGpuDebug(); });
+  mk("use ULTRA+", () => { gfx = "ULTRA+"; applyGfx().then(updateGpuDebug); });
+  mk("use ULTRA (WebGL)", () => { gfx = "ULTRA"; applyGfx().then(updateGpuDebug); });
+  mk("clear errors", () => { gpuErrors.length = 0; updateGpuDebug(); });
+}
+
+function updateGpuDebug() {
+  if (!GPUDEBUG) return;
+  buildGpuDebug();
+  if (!gpuDebugEl) return;
+  const r = renderer;
+  const backend = activeBackend === "webgpu" ? (r && r.backend && r.backend.isWebGPUBackend ? "WebGPU" : "WebGPURenderer (WebGL2 backend)") : "WebGLRenderer";
+  const ai = gpuAdapterInfo || {};
+  let canvasInfo = "";
+  try { canvasInfo = canvas.width + "x" + canvas.height + " dpr=" + (r && r.getPixelRatio ? r.getPixelRatio().toFixed(2) : "?"); } catch (_) {}
+  const lines = [
+    "backend: " + backend + "   quality: " + gfx,
+    "ULTRA+ pipeline: " + (activeBackend === "webgpu" ? (ultraPlusPlain || !webgpuPost ? "plain (no post)" : currentStageName()) : "n/a"),
+    "adapter: " + [ai.vendor, ai.architecture, ai.device, ai.description].filter(Boolean).join(" / ") + (ai.fallback ? " (fallback adapter)" : ""),
+    "maxColorAttachmentBytesPerSample: " + (ai.maxColorAttachmentBytesPerSample ?? "?") + "   software adapter: " + webgpuSoftware,
+    "canvas: " + canvasInfo + "   FPS: " + gpuDebugFps.fps,
+    "effects: " + Object.entries(ultraPlusFx).map(([k, v]) => k + "=" + (v ? "on" : "off")).join("  "),
+    "remembered ULTRA+ failure: " + (store.get(ULTRAPLUS_FAIL_KEY, null) ? JSON.stringify(store.get(ULTRAPLUS_FAIL_KEY, null)) : "none"),
+    "GPU errors (" + gpuErrors.length + "):" + (gpuErrors.length ? "\n  " + gpuErrors.slice(-12).join("\n  ") : " none"),
+  ];
+  gpuDebugEl.querySelector("#gpuDebugInfo").textContent = lines.join("\n");
+  gpuDebugEl.querySelectorAll("button[data-fx]").forEach((b) => {
+    const k = b.dataset.fx;
+    const on = k === "plain" ? ultraPlusPlain : ultraPlusFx[k];
+    b.style.background = on ? (k === "plain" ? "#7a4a1c" : "#1f5a34") : "#1c2540";
+  });
+}
+
+function gpuDebugTick() {
+  if (!GPUDEBUG) return;
+  gpuDebugFps.n++;
+  const now = performance.now();
+  if (now - gpuDebugFps.t > 1000) {
+    gpuDebugFps.fps = Math.round(gpuDebugFps.n * 1000 / (now - gpuDebugFps.t));
+    gpuDebugFps.n = 0; gpuDebugFps.t = now;
+    updateGpuDebug();
+  }
+}
+
 // ---------------- assets ----------------
 const models = {};
 let assetsReady = false;
+let hdPackLoaded = false;
+let hdPackLoading = null;
+
+const HD_MODEL_NAMES = [
+  "ph_potted_plant_01", "ph_potted_plant_02", "ph_potted_plant_04",
+  "ph_metal_trash_can", "ph_utility_box_01",
+  "ph_utility_box_02", "ph_water_manhole_cover", "ph_barrel_01",
+  "ph_cardboard_box_01", "ph_security_light", "ph_security_camera_01",
+];
+
+async function ensureHDPack(onProgress) {
+  if (hdPackLoaded) return false;
+  if (hdPackLoading) return hdPackLoading;
+  hdPackLoading = (async () => {
+    const gl = new GLTFLoader();
+    let done = 0;
+    const totalSteps = HD_MODEL_NAMES.length + 2;
+    const bump = (msg) => { done++; onProgress && onProgress(done / totalSteps, msg); };
+    // 1. Upgrade PBR textures to 2K + 2K Cycles baked lightmaps
+    await Promise.all([
+      upgradeTexturesHD(),
+      loadBakedMaps("HD"),
+    ]);
+    bump("Loaded 2K PBR & baked lighting");
+    // 2. Load 14 photo-scanned Poly Haven CC0 models
+    await Promise.all(HD_MODEL_NAMES.map((nm) => new Promise((res) => {
+      gl.load(`./assets/models_hd/${nm}.glb`, (g) => { models[nm] = g.scene; bump("Loading HD alley props"); res(); }, undefined, () => { bump(); res(); });
+    })));
+    hdPackLoaded = true;
+    bump("HD art pack ready");
+    return true;
+  })();
+  return hdPackLoading;
+}
+
 async function loadAll() {
   const setLoad = (p, t) => { $("loadBar").style.width = Math.round(p * 100) + "%"; if (t) $("loadText").textContent = t; };
   setLoad(0.03, "Checking graphics engine");
   webgpuSupported = await detectWebGPU();
-  // v1.2.1: never auto-select ULTRA+ (it stays available in the quality toggle).
+  // v1.2.1+: never auto-select ULTRA+ (it stays available in the quality toggle).
   if (!gfx || (gfx === "ULTRA+" && !webgpuSupported)) gfx = desktopDefaultGfx();
-  // If ULTRA+ previously rendered black / failed on this device, start on ULTRA again (still selectable).
-  if (gfx === "ULTRA+" && store.get(ULTRAPLUS_FAIL_KEY, null)) gfx = desktopDefaultGfx();
+  if (gfx === "ULTRA+" && store.get(ULTRAPLUS_FAIL_KEY, null) && !GPUDEBUG) gfx = desktopDefaultGfx();
+  if (GPUDEBUG && params.get("gfx") === "ULTRA+") gfx = "ULTRA+";
   await initRendererForBackend(gfx === "ULTRA+");
 
-  setLoad(0.08, "Loading HD textures");
-  await loadTextures((p) => setLoad(0.08 + p * 0.42));
-  setLoad(0.5, "Loading golden-hour sky");
+  const wantHD = gfx === "ULTRA" || gfx === "ULTRA+";
+  setLoad(0.06, wantHD ? "Loading 2K PBR textures" : "Loading mobile textures");
+  await Promise.all([
+    loadTextures((p) => setLoad(0.06 + p * 0.28), wantHD ? "HD" : "STD"),
+    loadBakedMaps(wantHD ? "HD" : "STD"),
+  ]);
+  setLoad(0.36, "Loading golden-hour sky");
   hdrTex = await new Promise((res, rej) => new RGBELoader().load("./assets/hdri/venice_sunset.hdr", res, undefined, rej));
   hdrTex.mapping = THREE.EquirectangularReflectionMapping;
   updateEnvForRenderer();
 
-  setLoad(0.65, "Loading 3D models");
+  setLoad(0.45, "Loading core 3D models & baked alley");
   const gl = new GLTFLoader();
-  const names = ["hider", "seeker", "vending_machine", "lantern", "plant_pot", "pipes", "crate", "ac_unit", "barrel", "stall", "bench", "washer", "trash_bin", "water_tank"];
+  const coreNames = ["hider", "seeker", "vending_machine", "lantern", "plant_pot", "pipes", "crate", "ac_unit", "barrel", "stall", "bench", "washer", "trash_bin", "water_tank"];
+  const bakedHeroNames = ["alley_static_baked", "vending_machine_hd", "lantern_hd", "pipes_hd"];
   let n = 0;
-  await Promise.all(names.map((nm) => new Promise((res, rej) => gl.load(`./assets/models/${nm}.glb`, (g) => { models[nm] = g.scene; n++; setLoad(0.65 + (n / names.length) * 0.3); res(); }, undefined, rej))));
+  const totalCore = coreNames.length + bakedHeroNames.length;
+  await Promise.all([
+    ...coreNames.map((nm) => new Promise((res, rej) => gl.load(`./assets/models/${nm}.glb`, (g) => { models[nm] = g.scene; n++; setLoad(0.45 + (n / totalCore) * 0.25); res(); }, undefined, rej))),
+    ...bakedHeroNames.map((nm) => new Promise((res) => gl.load(`./assets/models_hd/${nm}.glb`, (g) => { models[nm] = g.scene; n++; setLoad(0.45 + (n / totalCore) * 0.25); res(); }, undefined, () => { n++; res(); }))),
+  ]);
+
+  if (wantHD) {
+    setLoad(0.72, "Loading photo-scanned HD alley props");
+    await ensureHDPack((p, msg) => setLoad(0.72 + p * 0.24, msg));
+  }
   sun = new THREE.DirectionalLight(0xffb46b, 3.8);
   sun.position.set(9, 5.8, 24);
   sun.castShadow = true;
@@ -442,10 +652,11 @@ function clearMap() {
 function setLighting(mapId) {
   if (mapId === "alley") {
     const up = activeBackend === "webgpu";
-    sun.color.set(up ? 0xff9d47 : 0xff963a); sun.intensity = up ? 4.8 : 4.4; sun.position.set(8.5, 5.2, 24);
-    if (hemi) { hemi.color.set(0xffbc7d); hemi.groundColor.set(0x223354); hemi.intensity = up ? 0.56 : 0.62; }
-    scene.fog.color.set(0xb3744a); scene.fog.density = up ? 0.016 : 0.014;
-    if (renderer) renderer.toneMappingExposure = up ? 1.04 : 1.02;
+    sun.color.set(up ? 0xffa652 : 0xffa24c); sun.intensity = up ? 3.1 : 2.75; sun.position.set(9.0, 5.8, 24.0);
+    if (hemi) { hemi.color.set(0xffb470); hemi.groundColor.set(0x1b2640); hemi.intensity = up ? 0.28 : 0.30; }
+    scene.environmentIntensity = 0.58;
+    scene.fog.color.set(0x9a5f3e); scene.fog.density = up ? 0.012 : 0.011;
+    if (renderer) renderer.toneMappingExposure = up ? 1.02 : 1.00;
   } else if (mapId === "market") {
     sun.color.set(0x8fa4ff); sun.intensity = 0.75; sun.position.set(-10, 18, -10);
     if (hemi) { hemi.color.set(0x8fa8ff); hemi.groundColor.set(0x1f182c); hemi.intensity = 0.55; }
@@ -620,7 +831,7 @@ function renderSwatches() {
     b.className = "swatch" + (s ? "" : " empty") + (s && i === 0 ? " active" : "");
     if (s) {
       if (s.paint.mat === "solid") b.style.background = `rgb(${s.paint.color.join(",")})`;
-      else { const def = MAT_BY_ID[s.paint.mat]; if (def) { b.style.backgroundImage = `url(./assets/textures/${def.set}_diff.jpg)`; if (def.tint) b.style.backgroundColor = "#" + def.tint.toString(16).padStart(6, "0"); b.style.backgroundBlendMode = "multiply"; } }
+      else { const def = MAT_BY_ID[s.paint.mat]; if (def) { b.style.backgroundImage = `url(./assets/textures_std/${def.set}_diff.jpg)`; if (def.tint) b.style.backgroundColor = "#" + def.tint.toString(16).padStart(6, "0"); b.style.backgroundBlendMode = "multiply"; } }
       b.innerHTML = `<span class="nm">${s.label}</span>`;
       b.setAttribute("aria-label", "Swatch " + s.label);
       b.onclick = () => applyToMe(s.paint, true);
@@ -1675,6 +1886,7 @@ let last = performance.now();
 let fpsAcc = 0, fpsN = 0;
 function tick() {
   requestAnimationFrame(tick);
+  gpuDebugTick();
   const now = performance.now();
   const dt = Math.min(0.25, (now - last) / 1000);
   last = now;
@@ -1741,7 +1953,7 @@ function tick() {
       else renderer.render(scene, camera);
     } catch (e) {
       console.warn("ULTRA+ render failed:", e);
-      fallbackFromUltraPlus("render exception: " + (e && e.message));
+      degradeUltraPlus("render exception: " + (e && e.message));
       return;
     }
     ultraPlusWatchdogAfterRender();

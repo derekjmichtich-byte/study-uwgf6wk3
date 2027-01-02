@@ -1,5 +1,5 @@
-// Urban Camo v1.2.1 — map builders with procedural skyline & alley architectural detail
-import { THREE, surfaceMaterial } from "./render.js";
+// Urban Camo v1.2.2 — map builders with procedural skyline & alley architectural detail
+import { THREE, surfaceMaterial, BAKED_MAPS } from "./render.js";
 
 export const MAPS = [
   { id: "alley", name: "Rooftop Alley", desc: "Golden-hour back alley, rooftop garden & fire escape", tip: "Brick walls, blue vending machines and mossy planters are perfect disguises." },
@@ -91,18 +91,19 @@ export class MapBuilder {
     return m;
   }
   floor(x0, x1, z0, z1, y, ramp) { this.floors.push({ x0, x1, z0, z1, y, ramp }); }
-  prop(name, x, y, z, ry = 0, scale = 1, collide = null, surfOverride = null) {
+  prop(name, x, y, z, ry = 0, scale = 1, collide = null, surfOverride = null, keepNativeMat = false) {
     const src = this.models[name];
     if (!src) return null;
     const o = src.clone(true);
     o.position.set(x, y, z); o.rotation.y = ry; o.scale.setScalar(scale);
+    const isPhotoScanned = keepNativeMat || name.startsWith("ph_");
     o.traverse((m) => {
       if (!m.isMesh) return;
       m.castShadow = true; m.receiveShadow = true;
       const mn = (m.material && m.material.name) || "";
       let sid = surfOverride;
       if (!sid) {
-        if (/vending_body|vending_trim/.test(mn)) sid = name === "vending_machine" && this.vendRed ? "vendred" : "vendblue";
+        if (/vending_body/.test(mn)) sid = (name === "vending_machine" || name === "vending_machine_hd") && this.vendRed ? "vendred" : "vendblue";
         else if (/pipe_rust|barrel/.test(mn)) sid = "rust";
         else if (/wood|crate|bench_wood|stall/.test(mn)) sid = "wood";
         else if (/pot_/.test(mn)) sid = "redbrick";
@@ -111,12 +112,26 @@ export class MapBuilder {
         else if (/bin_/.test(mn)) sid = "teal";
         else if (/stall_cloth/.test(mn)) sid = "awning";
       }
-      if (sid) {
+      if (isPhotoScanned) {
+        // Keep photo-scanned Poly Haven PBR textures! Just tag surfId so camo sampler still blends!
+        if (m.material) {
+          m.material = m.material.clone();
+          if (/leaf|foliage|plant|frond/i.test(m.name + " " + mn)) m.material.side = THREE.DoubleSide;
+        }
+        const tag = sid || (name.includes("plant") ? "moss" : name.includes("barrel") || name.includes("gutter") || name.includes("manhole") ? "rust" : name.includes("box") ? "wood" : "shutter");
+        m.userData.surfId = tag;
+        this.surfaces.push(m);
+      } else if (sid) {
         const sm = surfaceMaterial(sid);
         if (/leaf/.test(mn)) sm.side = THREE.DoubleSide;
         m.material = sm;
         m.userData.surfId = sid;
         this.surfaces.push(m);
+      } else if (/lantern_paper_hd/.test(mn)) {
+        if (m.material) {
+          m.material = m.material.clone();
+          m.material.emissiveIntensity = 2.0;
+        }
       } else if (/lantern_paper/.test(mn)) {
         m.material = new THREE.MeshStandardMaterial({ color: 0xffd9a0, emissive: 0xffa640, emissiveIntensity: 2.2, roughness: 0.8 });
       } else if (m.material) {
@@ -131,7 +146,8 @@ export class MapBuilder {
     return o;
   }
   lantern(x, y, z, light = true, scale = 1) {
-    const o = this.prop("lantern", x, y, z, 0, scale);
+    const lname = this.models["lantern_hd"] ? "lantern_hd" : "lantern";
+    const o = this.prop(lname, x, y, z, 0, scale);
     if (light && this.lanternLights.length < 10) {
       const l = new THREE.PointLight(0xffa64d, 6, 7, 1.8);
       l.position.set(x, y, z);
@@ -493,107 +509,227 @@ export function buildMap(id, scene, models) {
   return data;
 }
 
-// ---------------- Rooftop Alley ----------------
+// ---------------- Rooftop Alley (v1.3.0: Cycles-baked static GLB + CC0 Poly Haven photo-scanned props) ----------------
 function buildAlley(b, data) {
   b.bounds = { minX: -4.3, maxX: 11.2, minZ: -15.3, maxZ: 15.3 };
-  // ground (with procedural wet reflective puddles in ULTRA+ WebGPU!)
-  b.box("concrete", 9.2, 0.2, 31.4, 0, -0.1, 0, 0, false, { wetPuddles: true });
+
+  // Helper: prefer HD/Poly Haven model if loaded, else fall back to STD model
+  const pick = (hdName, stdName) => (b.models[hdName] ? hdName : stdName);
+  const lmOpts = BAKED_MAPS.alleyLM ? {
+    lightMap: BAKED_MAPS.alleyLM,
+    lightMapIntensity: 1.32,
+    aoMap: BAKED_MAPS.alleyAO,
+    aoMapIntensity: 0.94,
+  } : {};
+
+  // ---- 1. Static Alley Architecture (Blender Cycles-baked lightmaps + AO, exact v1.2.2 collision geometry!) ----
+  if (b.models["alley_static_baked"]) {
+    const baked = b.models["alley_static_baked"].clone(true);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x544a42, roughness: 0.88, metalness: 0.06, ...lmOpts });
+    const ironMat = new THREE.MeshStandardMaterial({ color: 0x252428, roughness: 0.50, metalness: 0.78, ...lmOpts });
+    const winDarkMat = new THREE.MeshStandardMaterial({ color: 0x1a161a, emissive: 0xffa852, emissiveIntensity: 0.14, roughness: 0.14, metalness: 0.85, ...lmOpts });
+    const winWarmMat = new THREE.MeshStandardMaterial({ color: 0x3b2a1e, emissive: 0xffb858, emissiveIntensity: 1.05, roughness: 0.22, metalness: 0.45, ...lmOpts });
+    const matBrick = surfaceMaterial("brick", lmOpts);
+    const matFloor = surfaceMaterial("concrete", { ...lmOpts, wetPuddles: true });
+    const matStair = surfaceMaterial("mossconcrete", lmOpts);
+    const matTiles = surfaceMaterial("tiles", lmOpts);
+
+    baked.traverse((m) => {
+      if (!m.isMesh) return;
+      m.castShadow = true;
+      m.receiveShadow = true;
+      const mn = (m.material && m.material.name) || "";
+      const nm = m.name || "";
+      if (mn.includes("surf_brick")) {
+        m.material = matBrick; m.userData.surfId = "brick"; b.surfaces.push(m);
+      } else if (mn.includes("surf_concrete")) {
+        const isFloor = nm.includes("AlleyFloor");
+        m.material = isFloor ? matFloor : matStair;
+        m.userData.surfId = isFloor ? "concrete" : "mossconcrete";
+        b.surfaces.push(m);
+      } else if (mn.includes("surf_tiles")) {
+        m.material = matTiles; m.userData.surfId = "tiles"; b.surfaces.push(m);
+      } else if (mn.includes("detail_stone")) {
+        m.material = stoneMat;
+      } else if (mn.includes("detail_iron")) {
+        m.material = ironMat;
+      } else if (mn.includes("detail_win_warm")) {
+        m.material = winWarmMat;
+      } else if (mn.includes("detail_win_dark")) {
+        m.material = winDarkMat;
+      }
+    });
+    b.group.add(baked);
+
+    // Exact static wall & parapet colliders matching v1.2.2 (unchanged!)
+    const addCol = (w, h, d, x, y, z) => b.colliders.push({ minX: x - w / 2, maxX: x + w / 2, minZ: z - d / 2, maxZ: z + d / 2, minY: y - h / 2, maxY: y + h / 2 });
+    addCol(0.6, 7.0, 31.4, -4.9, 3.5, 0);        // left wall
+    addCol(0.6, 3.4, 9.7, 4.9, 1.7, -10.85);     // right lower wall 1
+    addCol(0.6, 3.4, 7.7, 4.9, 1.7, 11.85);      // right lower wall 2
+    addCol(10.4, 7.0, 0.6, 0, 3.5, -15.9);       // near end wall
+    addCol(0.4, 1.0, 18.0, 11.5, 3.9, 1);        // rooftop parapet E
+    addCol(6.9, 1.0, 0.4, 8.05, 3.9, 10);        // rooftop parapet N
+    addCol(6.9, 1.0, 0.4, 8.05, 3.9, -8);        // rooftop parapet S
+    addCol(0.4, 1.0, 6.0, 4.6, 3.9, -5);         // rooftop parapet W
+    addCol(6.9, 3.1, 18.0, 8.05, 1.55, 1);       // fill under rooftop
+  } else {
+    // Fallback if baked GLB not present
+    b.box("concrete", 9.2, 0.2, 31.4, 0, -0.1, 0, 0, false, { wetPuddles: true });
+    b.box("brick", 0.6, 7, 31.4, -4.9, 3.5, 0);
+    b.box("brick", 0.6, 3.4, 9.7, 4.9, 1.7, -10.85);
+    b.box("brick", 0.6, 3.4, 7.7, 4.9, 1.7, 11.85);
+    b.box("concrete", 10.4, 7, 0.6, 0, 3.5, -15.9);
+    const steps = 14;
+    for (let i = 0; i < steps; i++) {
+      const z = -6 + (i + 0.5) * (8 / steps);
+      const y = ((i + 1) / steps) * 3.4;
+      b.box("mossconcrete", 1.5, y, 8 / steps, 3.75, y / 2, z, 0, false);
+    }
+    b.box("tiles", 6.9, 0.3, 18, 8.05, 3.25, 1, 0, false);
+    b.box("brick", 0.4, 1.0, 18, 11.5, 3.9, 1);
+    b.box("brick", 6.9, 1.0, 0.4, 8.05, 3.9, 10);
+    b.box("brick", 6.9, 1.0, 0.4, 8.05, 3.9, -8);
+    b.box("brick", 0.4, 1.0, 6.0, 4.6, 3.9, -5, 0);
+    b.box("brick", 6.9, 3.1, 18, 8.05, 1.55, 1, 0, true);
+  }
+
+  // Exact floors & stair ramp (unchanged!)
   b.floor(-4.6, 4.6, -15.7, 15.7, 0);
-  // left brick wall (x=-4.6) with building mass behind
-  b.box("brick", 0.6, 7, 31.4, -4.9, 3.5, 0);
-  b.box("brick", 3, 7, 31.4, -6.7, 3.5, 0, 0, false);
-  // right wall lower section (building under rooftop), z from -15.7..-6 and 8..15.7 solid brick; middle has stair opening
-  b.box("brick", 0.6, 3.4, 9.7, 4.9, 1.7, -10.85);
-  b.box("brick", 0.6, 3.4, 7.7, 4.9, 1.7, 11.85);
-  // far end open rooftop railing overlooking blazing golden sunset + procedural city skyline
-  const railMat = new THREE.MeshStandardMaterial({ color: 0x24262c, roughness: 0.45, metalness: 0.82 });
+  b.floor(3.0, 4.6, -6, 2, 0, { axis: "z", z0: -6, z1: 2, y0: 0, y1: 3.4 });
+  b.floor(4.6, 11.5, -8, 10, 3.4);
+
+  // Far end open rooftop railing overlooking blazing golden sunset + Tokyo skyline
+  const railMat = new THREE.MeshStandardMaterial({ color: 0x22242a, roughness: 0.42, metalness: 0.85 });
   b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.08, 0.08), railMat), 0, 1.08, 15.55);
   b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.05, 0.05), railMat), 0, 0.55, 15.55);
-  b.place(new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.22, 0.26), new THREE.MeshStandardMaterial({ color: 0x3b3836, roughness: 0.9 })), 0, 0.11, 15.58);
   for (let rx = -4.5; rx <= 4.51; rx += 0.45) {
     b.place(new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.05, 8), railMat), rx, 0.55, 15.55);
   }
-  // Procedural architectural details (ledges, windows, drain pipes, cable bundles, baseboard grime)
-  addAlleyArchitecturalDetail(b);
 
-  // High-density props: rusty industrial pipes, lush potted plants, AC units, hero lantern & right-wall graffiti
-  b.prop("pipes", -4.45, 0, -0.05, 0, 1.05, [0.25, 0.12, 3.4]);
-  b.prop("pipes", 4.32, 0, -1.2, Math.PI, 1.18, [0.28, 0.14, 3.8]);
-  b.prop("pipes", 4.42, 0, 8.6, Math.PI, 1.0, [0.25, 0.12, 3.2]);
+  // Overhead catenary utility cable bundles & conduit runs
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x121216, roughness: 0.7, metalness: 0.3 });
+  const bundles = [[-3.2, -1.8, 5.45, 0.55], [1.4, 2.8, 5.7, 0.62], [5.8, 4.9, 5.2, 0.48], [9.8, 10.8, 5.75, 0.68], [13.1, 12.5, 5.25, 0.42]];
+  for (const [z1, z2, yTop, sag] of bundles) {
+    for (let strand = 0; strand < 2; strand++) {
+      const dy = strand * 0.14;
+      const curve = new THREE.QuadraticBezierCurve3(
+        new THREE.Vector3(-4.58, yTop - dy, z1 + strand * 0.08),
+        new THREE.Vector3(0.1, yTop - dy - sag - strand * 0.06, (z1 + z2) * 0.5),
+        new THREE.Vector3(4.78, yTop + 0.15 - dy, z2 - strand * 0.06)
+      );
+      b.place(new THREE.Mesh(new THREE.TubeGeometry(curve, 16, 0.009, 5, false), cableMat));
+    }
+  }
+
+
+  // ---- 2. Hero Vending Machines (Blender HD with 3D cans & backlit shelves) ----
+  const vendModel = pick("vending_machine_hd", "vending_machine");
+  b.vendRed = false;
+  b.prop(vendModel, -4.1, 0, 1.2, Math.PI / 2, 1, [0.42, 0.5, 1.9]);
+  b.prop(vendModel, -4.1, 0, 2.25, Math.PI / 2, 1, [0.42, 0.5, 1.9]);
+  b.vendRed = true;
+  b.prop(vendModel, 4.1, 0, 12.6, -Math.PI / 2, 1, [0.42, 0.5, 1.9]);
+  b.vendRed = false;
+
+  // ---- 3. Rusted Industrial Pipes & Poly Haven Metal Gutters ----
+  const pipeModel = pick("pipes_hd", "pipes");
+  b.prop(pipeModel, -4.45, 0, -0.05, 0, 1.05, [0.25, 0.12, 3.4]);
+  b.prop(pipeModel, 4.32, 0, -1.2, Math.PI, 1.18, [0.28, 0.14, 3.8]);
+  b.prop(pipeModel, 4.42, 0, 8.6, Math.PI, 1.0, [0.25, 0.12, 3.2]);
+  b.prop(pipeModel, -4.45, 0, -3.5, 0, 1, [0.25, 0.12, 3.2]);
+  b.prop(pipeModel, -4.45, 0, 7.5, 0, 1, [0.25, 0.12, 3.2]);
+  b.prop(pipeModel, 4.45, 0, -13.2, Math.PI, 1, [0.25, 0.12, 3.2]);
+  // (vertical wall pipes handled cleanly by Blender pipes_hd.glb)
+
+  // ---- 4. Photo-scanned Poly Haven CC0 Lush Potted Plants (3 varieties!) ----
+  const plantPool = [
+    pick("ph_potted_plant_01", "plant_pot"),
+    pick("ph_potted_plant_02", "plant_pot"),
+    pick("ph_potted_plant_04", "plant_pot"),
+  ];
+  const heroPots = [
+    [-3.95, 0, 0.35, 0.6, 1.05, [0.27, 0.27, 0.7]],
+    [-3.9, 0, 2.95, 1.2, 0.95, [0.25, 0.25, 0.65]],
+    [3.85, 0, 1.2, 0.3, 1.15, [0.28, 0.28, 0.75]],
+    [3.9, 0, 3.6, 2.1, 1.0, [0.27, 0.27, 0.7]],
+    [3.8, 0, 6.4, 0.8, 1.1, [0.27, 0.27, 0.7]],
+    [-4.0, 0, -1.0, 0.4, 1.0, [0.27, 0.27, 0.7]],
+    [-3.9, 0, 3.4, 1.7, 1.0, [0.27, 0.27, 0.7]],
+    [-4.0, 0, 6.0, 2.4, 1.05, [0.27, 0.27, 0.7]],
+    [3.9, 0, -8.5, 0.9, 1.0, [0.27, 0.27, 0.7]],
+    [3.9, 0, 5.0, 1.5, 1.05, [0.27, 0.27, 0.7]],
+    [-3.9, 0, 11.5, 0.2, 1.0, [0.27, 0.27, 0.7]],
+    [2.8, 0, 14.8, 2.0, 1.0, [0.27, 0.27, 0.7]],
+    [-2.5, 0, -14.8, 1.1, 1.0, [0.27, 0.27, 0.7]],
+    [6.2, 3.4, 8.6, 0.5, 1.2, [0.32, 0.32, 0.8]],
+    [10.6, 3.4, -6.8, 1.3, 1.1, [0.3, 0.3, 0.8]],
+    [9.8, 3.4, 8.8, 2.2, 1.0, [0.27, 0.27, 0.7]],
+  ];
+  heroPots.forEach(([x, y, z, ry, sc, col], idx) => {
+    const pm = plantPool[idx % plantPool.length];
+    b.prop(pm, x, y, z, ry, sc * 1.32, col, "moss", pm.startsWith("ph_"));
+  });
+
+  // ---- 5. Photo-scanned Poly Haven CC0 Urban Alley Props (AC, trash cans, utility boxes, roller shutter, barrel, boxes, manhole, security lights/cam) ----
   b.prop("ac_unit", -4.55, 3.1, -1.8, Math.PI / 2, 1.05, null);
   b.prop("ac_unit", 4.55, 2.5, 9.8, -Math.PI / 2, 1.05, null);
-  b.prop("plant_pot", -3.95, 0, 0.35, 0.6, 1.05, [0.27, 0.27, 0.7]);
-  b.prop("plant_pot", -3.9, 0, 2.95, 1.2, 0.95, [0.25, 0.25, 0.65]);
-  b.prop("plant_pot", 3.85, 0, 1.2, 0.3, 1.15, [0.28, 0.28, 0.75]);
-  b.prop("plant_pot", 3.9, 0, 3.6, 2.1, 1.0, [0.27, 0.27, 0.7]);
-  b.prop("plant_pot", 3.8, 0, 6.4, 0.8, 1.1, [0.27, 0.27, 0.7]);
-  b.graffiti(4.55, 1.8, 10.6, -Math.PI / 2, 1, 2.4, 1.3);
-  b.sign(4.05, 2.7, 1.4, -Math.PI / 2, "横丁");
-  // near end wall behind seeker spawn
-  b.box("concrete", 10.4, 7, 0.6, 0, 3.5, -15.9);
-  // ---- stairs to rooftop along right wall, from z=-6 (y=0) up to z=2 (y=3.4)
-  const steps = 14;
-  for (let i = 0; i < steps; i++) {
-    const z = -6 + (i + 0.5) * (8 / steps);
-    const y = ((i + 1) / steps) * 3.4;
-    b.box("concrete", 1.5, y, 8 / steps, 3.75, y / 2, z, 0, false);
-  }
-  b.floor(3.0, 4.6, -6, 2, 0, { axis: "z", z0: -6, z1: 2, y0: 0, y1: 3.4 });
-  // rooftop slab (x 4.6..11.5, z -8..10) at y=3.4
-  b.box("tiles", 6.9, 0.3, 18, 8.05, 3.25, 1, 0, false);
-  b.floor(4.6, 11.5, -8, 10, 3.4);
-  // rooftop parapets
-  b.box("brick", 0.4, 1.0, 18, 11.5, 3.9, 1);
-  b.box("brick", 6.9, 1.0, 0.4, 8.05, 3.9, 10);
-  b.box("brick", 6.9, 1.0, 0.4, 8.05, 3.9, -8);
-  b.box("brick", 0.4, 1.0, 6.0, 4.6, 3.9, -5, 0);
-  // fill under rooftop so nobody walks there
-  b.box("brick", 6.9, 3.1, 18, 8.05, 1.55, 1, 0, true);
-
-  // ---- props left wall: vending machines
-  b.vendRed = false;
-  b.prop("vending_machine", -4.1, 0, 1.2, Math.PI / 2, 1, [0.42, 0.5, 1.9]);
-  b.prop("vending_machine", -4.1, 0, 2.25, Math.PI / 2, 1, [0.42, 0.5, 1.9]);
-  b.vendRed = true;
-  b.prop("vending_machine", 4.1, 0, 12.6, -Math.PI / 2, 1, [0.42, 0.5, 1.9]);
-  b.vendRed = false;
-  // pipes on left wall
-  b.prop("pipes", -4.45, 0, -3.5, 0, 1, [0.25, 0.12, 3.2]);
-  b.prop("pipes", -4.45, 0, 7.5, 0, 1, [0.25, 0.12, 3.2]);
-  b.prop("pipes", 4.45, 0, -13.2, Math.PI, 1, [0.25, 0.12, 3.2]);
-  // plants
-  const pots = [[-4.0, -1.0], [-3.9, 3.4], [-4.0, 6.0], [3.9, -8.5], [3.9, 5.0], [-3.9, 11.5], [2.8, 14.8], [-2.5, -14.8]];
-  for (const [x, z] of pots) b.prop("plant_pot", x, 0, z, 0, 1, [0.27, 0.27, 0.7]);
-  b.prop("plant_pot", 6.2, 3.4, 8.6, 0, 1.2, [0.32, 0.32, 0.8]);
-  b.prop("plant_pot", 10.6, 3.4, -6.8, 0, 1.1, [0.3, 0.3, 0.8]);
-  b.prop("plant_pot", 9.8, 3.4, 8.8, 0, 1, [0.27, 0.27, 0.7]);
-  // crates, bins, AC, tank
-  b.prop("crate", 3.9, 0, -3.0, 0.2, 1, [0.36, 0.36, 0.6]);
-  b.prop("crate", 3.9, 0.6, -3.0, -0.1, 0.9, null);
-  b.prop("crate", -3.9, 0, 13.8, 0.4, 1, [0.36, 0.36, 0.6]);
-  b.prop("trash_bin", 3.95, 0, 9.6, 0, 1, [0.3, 0.28, 0.86]);
-  b.prop("trash_bin", -3.95, 0, -7.0, 0, 1, [0.3, 0.28, 0.86]);
   b.prop("ac_unit", 10.9, 3.4, 3.0, -Math.PI / 2, 1.2, [0.25, 0.55, 0.8]);
-  b.prop("ac_unit", -4.55, 2.6, 4.6, Math.PI / 2, 1, null);
+  b.prop("ac_unit", -4.55, 2.6, 4.6, Math.PI / 2, 1.0, null);
+
+  const binModel = pick("ph_metal_trash_can", "trash_bin");
+  b.prop(binModel, 3.95, 0, 9.6, 0.3, 1.0, [0.3, 0.28, 0.86], "teal", binModel.startsWith("ph_"));
+  b.prop(binModel, -3.95, 0, -7.0, 1.1, 1.0, [0.3, 0.28, 0.86], "teal", binModel.startsWith("ph_"));
+
+  const barrelModel = pick("ph_barrel_01", "barrel");
+  b.prop(barrelModel, -3.9, 0, -11.0, 0.5, 1.0, [0.31, 0.31, 0.9], "rust", barrelModel.startsWith("ph_"));
+
+  const boxModel = pick("ph_cardboard_box_01", "crate");
+  b.prop(boxModel, 3.9, 0, -3.0, 0.2, 1.15, [0.36, 0.36, 0.6], "wood", boxModel.startsWith("ph_"));
+  b.prop(boxModel, 3.9, 0.52, -3.0, -0.15, 0.95, null, "wood", boxModel.startsWith("ph_"));
+  b.prop(boxModel, -3.9, 0, 13.8, 0.4, 1.15, [0.36, 0.36, 0.6], "wood", boxModel.startsWith("ph_"));
+
+  // Extra authentic Poly Haven Hidden Alley props (zero impact on walkability!)
+  if (b.models["ph_utility_box_01"]) {
+    b.prop("ph_utility_box_01", -4.46, 1.35, -2.4, Math.PI / 2, 1.0, null, "shutter", true);
+    b.prop("ph_utility_box_01", 4.46, 1.4, 8.0, -Math.PI / 2, 1.0, null, "shutter", true);
+  }
+  if (b.models["ph_utility_box_02"]) {
+    b.prop("ph_utility_box_02", -4.46, 1.45, 5.2, Math.PI / 2, 1.0, null, "shutter", true);
+    b.prop("ph_utility_box_02", 4.46, 1.35, -10.4, -Math.PI / 2, 1.0, null, "shutter", true);
+  }
+  if (b.models["ph_water_manhole_cover"]) {
+    b.prop("ph_water_manhole_cover", -0.6, 0.008, -2.2, 0.4, 1.05, null, "rust", true);
+    b.prop("ph_water_manhole_cover", 0.5, 0.008, 7.2, 1.2, 1.05, null, "rust", true);
+  }
+  b.box("shutter", 0.06, 2.2, 1.6, -4.56, 1.1, -9.0, 0, false);
+  if (b.models["ph_security_light"]) {
+    b.prop("ph_security_light", -4.44, 3.85, 1.7, Math.PI / 2, 1.0, null, "shutter", true);
+    b.prop("ph_security_light", 4.44, 3.15, 11.2, -Math.PI / 2, 1.0, null, "shutter", true);
+  }
+  if (b.models["ph_security_camera_01"]) {
+    b.prop("ph_security_camera_01", -4.42, 4.1, -5.8, Math.PI / 3, 1.0, null, "shutter", true);
+  }
+
   b.prop("water_tank", 9.6, 3.4, -2.0, 0, 1, [0.75, 0.75, 2.3]);
-  b.prop("barrel", -3.9, 0, -11.0, 0, 1, [0.31, 0.31, 0.9]);
   b.prop("bench", 7.0, 3.4, 6.5, 0, 1, [0.85, 0.3, 0.9]);
-  // moss patches on walls (thin slabs)
+
+  // Moss patches, wood door & corrugated panel (camo variety spots — unchanged!)
   b.box("moss", 0.05, 1.6, 3.2, -4.57, 0.8, 9.8, 0, false);
   b.box("moss", 0.05, 1.2, 2.2, 4.57, 0.6, -8.0, 0, false);
   b.box("mosswood", 2.6, 0.04, 2.2, 6.0, 3.42, -6.2, 0, false);
-  // wood panels / shutters
-  b.box("shutter", 0.06, 2.2, 1.6, -4.56, 1.1, -9.0, 0, false);
   b.box("wood", 0.06, 2.1, 1.1, 4.56, 1.05, 14.2, 0, false);
   b.box("corrugated", 0.06, 2.0, 2.4, -4.56, 1.0, -13.5, 0, false);
-  // graffiti
+
+  // Graffiti decals on brick walls
+  b.graffiti(4.55, 1.8, 10.6, -Math.PI / 2, 1, 2.4, 1.3);
   b.graffiti(-4.55, 2.2, 12.0, Math.PI / 2, 1);
   b.graffiti(4.55, 2.0, -12.5, -Math.PI / 2, 2, 2.0, 1.0);
   b.graffiti(-4.55, 2.4, -5.6, Math.PI / 2, 3, 2.0, 1.0);
-  // lanterns casting warm local point lights
-  for (const [x, y, z] of [[-4.0, 3.1, -2.0], [-4.0, 3.1, 5.0], [4.0, 3.1, -6.5], [4.0, 3.1, 7.0], [-4.0, 3.1, 10.5], [6.5, 5.6, 9.4]]) b.lantern(x, y, z);
-  b.sign(4.05, 3.0, 10.6, -Math.PI / 2, "小路");
-  b.sign(-4.05, 3.2, 0.2, Math.PI / 2, "灯");
+
+  // Hero Japanese Chochin Lanterns (Blender HD with 百軒店 calligraphy & warm amber point lights)
+  for (const [x, y, z] of [[-4.0, 3.1, -2.0], [-4.0, 3.1, 5.0], [4.0, 2.8, 1.4], [4.0, 3.1, -6.5], [4.0, 3.1, 7.0], [-4.0, 3.1, 10.5], [6.5, 5.6, 9.4]]) {
+    b.lantern(x, y, z, true, 1.05);
+  }
 
   skyline(b, false);
   buildAlleySunsetVista(b);
@@ -603,7 +739,7 @@ function buildAlley(b, data) {
   data.exit = new THREE.Vector3(0, 0, 14.6);
   for (let i = 0; i < 9; i++) data.hiderSpawns.push(new THREE.Vector3(-2.5 + (i % 5) * 1.2, 0, -10 + Math.floor(i / 5) * 1.2));
 
-  // hiding spots: position, facing (ry so back is toward wall), pose (unchanged)
+  // Hiding spots (100% unchanged!)
   b.spot(-4.36, 0, -1.0, Math.PI / 2, "wall", "brick");
   b.spot(-4.36, 0, 6.0, Math.PI / 2, "wall", "brick");
   b.spot(-4.36, 0, 9.8, Math.PI / 2, "wall", "moss");
@@ -623,7 +759,7 @@ function buildAlley(b, data) {
   b.spot(10.9, 3.4, 5.5, -Math.PI / 2, "wall", "brick");
   b.spot(7.0, 3.4, 6.1, 0, "sit", "wood");
   b.spot(9.6, 3.4, -1.0, 0, "crouch", "shutter");
-  b.spot(3.75, 1.7, -2.0, -Math.PI / 2, "crouch", "concrete");
+  b.spot(3.75, 1.7, -2.0, -Math.PI / 2, "crouch", "mossconcrete");
 }
 
 // ---------------- Night Market ----------------
