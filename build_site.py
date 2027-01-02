@@ -89,6 +89,8 @@ def gt_games(gt):
         if not lp.startswith("games/") or ".." in lp or "://" in lp: print("  (gameTesting: skipping bad localPath", repr(lp), ")"); continue
         if not os.path.isfile(os.path.join(ROOT, lp)): print("  (gameTesting: missing local file", lp, "- skipping)"); continue
         out.append({"slug": slug, "title": g.get("title") or slug, "note": g.get("note") or "Try this new game and tell Dad what you think!", "localPath": lp})
+        if "kids" in g:
+            out[-1]["kids"] = [str(x).lower() for x in (g.get("kids") or [])]
     return out
 def gt_kids(gt):
     return [x for x in GT_KIDS if x in [str(y).lower() for y in ((gt or {}).get("kids") or [])]]
@@ -109,6 +111,7 @@ def game_testing_card(k, gt):
     games = gt_games(gt)
     if games:
         blocks = []
+        games = [g for g in games if "kids" not in g or k in g["kids"]]
         for i, g in enumerate(games):
             sep = ' style="margin-top:18px;padding-top:14px;border-top:2px dashed #cdeeff"' if i else ""
             blocks.append(
@@ -225,6 +228,15 @@ def write_sw(gt):
         for p in [lp, d] + game_asset_files(g):
             if p not in game_paths: game_paths.append(p)
     precache = hubs + [p for p in game_paths if not p.endswith("/")]
+    # Keep the separate Park Havoc test game light: automatically precache STD;
+    # HD assets remain in GAMES and load from the network only when used.
+    def is_park_test_hd(p):
+        prefix = "games/park-havoc-test/assets/"
+        if not p.startswith(prefix): return False
+        rel = p[len(prefix):]
+        return (rel.startswith("models_hd/") or rel.startswith("textures_hd/")
+                or rel in ("env/park_golden_2k.hdr", "lightmaps/park_ao_hd.webp", "lightmaps/park_lightmap_hd.webp"))
+    precache = [p for p in precache if not is_park_test_hd(p)]
     js = SW_TEMPLATE
     for key, val in (("__ENABLED__", active), ("__CACHE__", cache), ("__PREFIX__", GT_PREFIX), ("__HUBS__", hubs), ("__GAMES__", game_paths), ("__PRECACHE__", precache)):
         js = js.replace(key, json.dumps(val))

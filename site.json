@@ -477,6 +477,16 @@
         "localPath": "games/park-havoc/index.html"
       },
       {
+        "slug": "park-havoc-test",
+        "title": "Park Havoc 2.0 (Test)",
+        "note": "Preview of Park Havoc 3D v2.0.1 with bodycam view, realistic trees and city buildings. Try it and tell Dad what you think!",
+        "localPath": "games/park-havoc-test/3d.html",
+        "kids": [
+          "owen",
+          "eli"
+        ]
+      },
+      {
         "slug": "voxel-drive-hd",
         "title": "Voxel Drive HD (Prototype)",
         "note": "Try Dad's new game and tell him what you think!",
